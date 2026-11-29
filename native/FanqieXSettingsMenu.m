@@ -71,6 +71,7 @@ static NSString *const CommentMaterialStyleKey = @"FanqieX.CommentMaterialStyle.
 static NSString *const CommentAppearanceModeKey = @"FanqieX.CommentAppearanceMode.1";
 static NSString *const CommentComposerStyleKey = @"FanqieX.CommentComposerStyle.1";
 static NSString *const BottomDisplayModeKey = @"FanqieX.BottomDisplayMode.1";
+static NSString *const DockIconStyleKey = @"FanqieX.DockIconStyle.1";
 static NSString *const DockMaterialKey = @"FanqieX.DockMaterial.1";
 static NSString *const SelectionTintStyleKey = @"FanqieX.SelectionTintStyle.1";
 static NSString *const DockSelectionTintStyleKey = @"FanqieX.DockSelectionTintStyle.1";
@@ -523,6 +524,17 @@ static void AddDockDisplayStyleRow(FQXSettingsMenu *menu, NSString *route, BOOL 
     dockModeRow.popoverKind = 1;
     dockModeRow.height = 52;
     [menu.catalog addObject:dockModeRow];
+
+    FQXSettingRow *iconStyleRow = [FQXSettingRow new];
+    iconStyleRow.title = @"底栏图标样式";
+    iconStyleRow.path = route;
+    iconStyleRow.hiddenFromSearch = hiddenFromSearch;
+    iconStyleRow.keywords = @"底栏图标样式 底栏图标 图标风格 图标样式 dock dock栏 Instagram ins 哔哩哔哩 b站 bilibili TikTok 抖音 默认 图标";
+    iconStyleRow.popoverKey = DockIconStyleKey;
+    iconStyleRow.popoverOptions = @[@"默认", @"Instagram 风格", @"哔哩哔哩风格", @"TikTok 风格"];
+    iconStyleRow.popoverValues = @[@0, @1, @2, @3];
+    iconStyleRow.height = 52;
+    [menu.catalog addObject:iconStyleRow];
 }
 
 static void AddDetachedDockModuleRow(FQXSettingsMenu *menu, NSString *route, BOOL hiddenFromSearch) {

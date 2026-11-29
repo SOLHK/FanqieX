@@ -108,6 +108,23 @@ class AudioAndPendantCleanupContractTests(unittest.TestCase):
             r"ListenPendantKey[\s\S]{0,240}FQXRefreshReaderAndAudioPendants",
         )
 
+    def test_audiobook_top_right_watch_video_coin_and_limit_suppression(self) -> None:
+        required_tokens = [
+            "FQXSyncAudioNavigationCoinUI",
+            "FQXSyncAudioPlayVCCoinUI",
+            "FQXInspectWindowAddedSubviewForAudioCoin",
+            "FQXStringIndicatesAudioCoinOrReward",
+            "看视频赚金币",
+            "FQXScanCoinViewIvarsForClass",
+            "SSNewAudioPlayNavigationView",
+            "SSWalfareGoldCoinBoxManager",
+            "SSWelfareGoldCoinBoxManager",
+            "isNeedWatchVideo",
+        ]
+        for token in required_tokens:
+            with self.subTest(token=token):
+                self.assertIn(token, self.content_cleanup)
+
 
 if __name__ == "__main__":
     unittest.main()

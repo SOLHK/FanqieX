@@ -109,6 +109,26 @@ class Round2And745ContractTests(unittest.TestCase):
             with self.subTest(gate_token=gate_token):
                 self.assertTrue(gate_token in self.content_cleanup, f"Missing {gate_token}")
 
+    def test_selectable_dock_icon_styles_and_shelf_adaptation_fallbacks(self) -> None:
+        for token in (
+            "FanqieX.DockIconStyle.1",
+            "FQXDockCustomStyleGlyph",
+            "FQXDrawInstagramDockIcon",
+            "FQXDrawBilibiliDockIcon",
+            "FQXDrawTikTokDockIcon",
+        ):
+            with self.subTest(token=token):
+                self.assertTrue(token in self.motion, f"Missing {token} in FanqieXMotion.m")
+        self.assertTrue("FanqieX.DockIconStyle.1" in self.menu)
+        self.assertTrue("Instagram 风格" in self.menu)
+        self.assertTrue("哔哩哔哩风格" in self.menu)
+        self.assertTrue("TikTok 风格" in self.menu)
+        self.assertTrue("FanqieX.DockIconStyle.1" in self.backup)
+        self.assertTrue("FanqieX.ShelfAdaptationCard.1" in self.backup)
+        for token in ("ShelfHidesAdaptationBannerEx", "ShelfViewIsAdaptationCard", "ShelfAdaptIsSectionHidden"):
+            with self.subTest(token=token):
+                self.assertTrue(token in self.cleanup, f"Missing {token} in FanqieXCleanup.m")
+
 
 if __name__ == "__main__":
     unittest.main()

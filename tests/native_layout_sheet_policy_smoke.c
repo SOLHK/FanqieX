@@ -450,6 +450,25 @@ static void test_audiobook_sheets_and_video_palette_policy(void) {
     assert(FQXShouldUseDarkInkForSurface(0, 1, 1) == 1); /* Dark ink on RoseMist pill over dark video */
     assert(FQXShouldUseDarkInkForSurface(0, 0, 1) == 0); /* White ink on normal dark glass */
     assert(FQXShouldUseDarkInkForSurface(0, 0, 0) == 1); /* Dark ink on normal light glass */
+
+    /* 6. Selectable Dock icon styles (Default / Instagram / Bilibili / TikTok), audiobook nav coin & shelf adaptation */
+    assert(FQXNormalizeDockIconStyle(0) == FQXDockIconStyleDefault);
+    assert(FQXNormalizeDockIconStyle(1) == FQXDockIconStyleInstagram);
+    assert(FQXNormalizeDockIconStyle(2) == FQXDockIconStyleBilibili);
+    assert(FQXNormalizeDockIconStyle(3) == FQXDockIconStyleTikTok);
+    assert(FQXNormalizeDockIconStyle(-1) == FQXDockIconStyleDefault);
+    assert(FQXNormalizeDockIconStyle(4) == FQXDockIconStyleDefault);
+
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, 0u, 0, 0) == 0);
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, 0u, 1, 0) == 1); /* ListenPendant alone */
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, 0u, 0, 1) == 1); /* AudioAds alone */
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, FQXLegacyAdWelfarePendantBit, 0, 0) == 1); /* Legacy gold/welfare bit */
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, FQXLegacyAdAudioPatchBit, 0, 0) == 1);     /* Legacy audio patch bit */
+
+    assert(FQXShelfAdaptationTextMatches(1, 0, 0) == 1);
+    assert(FQXShelfAdaptationTextMatches(0, 1, 1) == 1);
+    assert(FQXShelfAdaptationTextMatches(0, 1, 0) == 0);
+    assert(FQXShelfAdaptationTextMatches(0, 0, 1) == 0);
 }
 
 int main(void) {

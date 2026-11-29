@@ -32,6 +32,7 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.BottomMall.1": @YES,
         BottomIconsOnly: @NO,
         BottomDisplayMode: @0,
+        @"FanqieX.DockIconStyle.1": @0,
         @"FanqieX.DockMaterial.1": @0,
         @"FanqieX.SelectionTintStyle.1": @0,
         @"FanqieX.DockSelectionTintStyle.1": @0,
@@ -124,6 +125,7 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.ShelfHistoryFilterBtn.1": @YES,
         @"FanqieX.ShelfHistoryEditBtn.1": @YES,
         @"FanqieX.ShelfMotionComic.1": @YES,
+        @"FanqieX.ShelfAdaptationCard.1": @YES,
         @"FanqieX.ShelfReadingDuration.1": @YES,
         @"FanqieX.SidebarGames.1": @YES,
         @"FanqieX.StartupTab.1": @0,
@@ -188,6 +190,7 @@ static id ValidSetting(NSString *key, id value, NSDictionary<NSString *, id> *de
             ? @((NSInteger)number) : nil;
     }
     if ([key isEqualToString:@"FanqieX.StartupTab.1"] ||
+        [key isEqualToString:@"FanqieX.DockIconStyle.1"] ||
         [key isEqualToString:@"FanqieX.DockMaterial.1"] ||
         [key isEqualToString:@"FanqieX.SelectionTintStyle.1"] ||
         [key isEqualToString:@"FanqieX.DockSelectionTintStyle.1"] ||
@@ -214,7 +217,8 @@ static id ValidSetting(NSString *key, id value, NSDictionary<NSString *, id> *de
         [key isEqualToString:@"FanqieX.DiagCategoryFilter.1"]) {
         NSInteger maximum = [key isEqualToString:@"FanqieX.StartupTab.1"] ? 4 : 2;
         if ([key isEqualToString:@"FanqieX.DramaAlbumTitleLines.1"]) maximum = 1;
-        if ([key isEqualToString:DockCollapseMode]) maximum = 3;
+        if ([key isEqualToString:DockCollapseMode] ||
+            [key isEqualToString:@"FanqieX.DockIconStyle.1"]) maximum = 3;
         if ([key isEqualToString:@"FanqieX.DockMaterial.1"]) maximum = 5;
         if ([key isEqualToString:CommentMaterialStyle] ||
             [key isEqualToString:@"FanqieX.ShareMaterialStyle.1"] ||

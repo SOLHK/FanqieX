@@ -763,6 +763,33 @@ static inline int FQXShouldApplyDramaActionSurfaceOverlay(int glassEnabled,
     return 1;
 }
 
+enum {
+    FQXDockIconStyleDefault = 0,
+    FQXDockIconStyleInstagram = 1,
+    FQXDockIconStyleBilibili = 2,
+    FQXDockIconStyleTikTok = 3,
+};
+
+static inline int FQXNormalizeDockIconStyle(int rawStyle) {
+    return (rawStyle >= FQXDockIconStyleDefault && rawStyle <= FQXDockIconStyleTikTok)
+        ? rawStyle : FQXDockIconStyleDefault;
+}
+
+static inline int FQXShouldSuppressAudioNavCoinOrReward(int hasLegacyMask,
+                                                        unsigned int legacyMask,
+                                                        int listenPendantEnabled,
+                                                        int audioAdsSpecialEnabled) {
+    return FQXShouldSuppressReaderAudioDurationPendant(
+        hasLegacyMask, legacyMask, listenPendantEnabled, audioAdsSpecialEnabled);
+}
+
+static inline int FQXShelfAdaptationTextMatches(int hasAdaptationHeading,
+                                                int hasAdaptedFromNovel,
+                                                int hasVideoCue) {
+    if (hasAdaptationHeading) return 1;
+    return (hasAdaptedFromNovel && hasVideoCue) ? 1 : 0;
+}
+
 static inline int FQXShouldUseDarkInkForSurface(int isVideoBaseSurface,
                                                 int isVideoSelectedItem,
                                                 int darkBackdrop) {

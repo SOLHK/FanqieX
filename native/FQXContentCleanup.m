@@ -4,11 +4,15 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #import "FQXHookInstaller.h"
 #import "FQXLayoutAndSheetPolicy.h"
 #import "FanqieXDiagnosticsHub.h"
 
 extern void FQXRefreshReaderAndAudioPendants(void);
+extern void FQXSyncAudioNavigationCoinUI(UIView *nav);
+extern void FQXSyncAudioPlayVCCoinUI(UIViewController *vc);
+extern void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview);
 
 #define KEY(name) @"FanqieX." name ".1"
 typedef BOOL (*FQXGateFn)(void);
@@ -47,6 +51,13 @@ static BOOL FQXReaderAudioPendantBlocked(void) {
     int hasMask = 0;
     unsigned int mask = FQXReadLegacyAdOptionsMask(&hasMask);
     return FQXShouldSuppressReaderAudioDurationPendant(
+        hasMask, mask, On(KEY("ListenPendant")) ? 1 : 0, On(KEY("AudioAds")) ? 1 : 0) != 0;
+}
+
+static BOOL FQXAudioNavCoinAndRewardBlocked(void) {
+    int hasMask = 0;
+    unsigned int mask = FQXReadLegacyAdOptionsMask(&hasMask);
+    return FQXShouldSuppressAudioNavCoinOrReward(
         hasMask, mask, On(KEY("ListenPendant")) ? 1 : 0, On(KEY("AudioAds")) ? 1 : 0) != 0;
 }
 
@@ -619,6 +630,10 @@ static NSHashTable *sTrackedReaderPendantManagers;
 static NSHashTable *sTrackedReaderPendantInsertObjs;
 static NSHashTable *sTrackedWelfarePendantManagers;
 static NSHashTable *sTrackedPreUnlockViewManagers;
+static NSHashTable *sTrackedAudioPlayVCs;
+static NSHashTable *sTrackedAudioNavViews;
+static NSHashTable *sTrackedControlledAudioCoinViews;
+static _Atomic int sActiveAudioPlayVCCount = 0;
 
 static void TrackInWeakTable(NSHashTable * __strong *tableSlot, id obj) {
     if (!obj || !tableSlot) return;
@@ -1137,6 +1152,333 @@ static void InstallControlledViewVisibilityHooks(const char *className, const ch
     }
 }
 
+static BOOL FQXStringIndicatesAudioCoinOrReward(NSString *text) {
+    if (![text isKindOfClass:NSString.class] || !text.length) return NO;
+    return [text containsString:@"看视频赚金币"] ||
+           [text containsString:@"看视频领金币"] ||
+           [text containsString:@"看视频得金币"] ||
+           [text containsString:@"看视频领时长"] ||
+           [text containsString:@"看视频免广告"] ||
+           [text containsString:@"看视频解锁"] ||
+           [text containsString:@"看广告免广告"] ||
+           [text containsString:@"看广告攒时长"] ||
+           [text containsString:@"看广告领时长"] ||
+           [text containsString:@"看广告赚金币"] ||
+           [text containsString:@"看广告解锁"] ||
+           [text containsString:@"听书赚金币"] ||
+           [text containsString:@"朗读赚金币"] ||
+           [text containsString:@"去赚金币"] ||
+           [text containsString:@"攒听书时长"] ||
+           [text containsString:@"免费听书时长"] ||
+           [text isEqualToString:@"赚金币"];
+}
+
+static BOOL FQXLowerTokenIndicatesCoinOrReward(NSString *lower) {
+    if (!lower.length) return NO;
+    if ([lower containsString:@"chapterreward"] || [lower containsString:@"authorreward"] ||
+        [lower containsString:@"gift"]) {
+        return NO;
+    }
+    return [lower containsString:@"gold"] ||
+           [lower containsString:@"coin"] ||
+           [lower containsString:@"welfare"] ||
+           [lower containsString:@"walfare"] ||
+           [lower containsString:@"adreward"] ||
+           [lower containsString:@"ad_reward"] ||
+           [lower containsString:@"videoreward"] ||
+           [lower containsString:@"video_reward"] ||
+           [lower containsString:@"luckycat"] ||
+           [lower containsString:@"lucky_cat"] ||
+           [lower containsString:@"redpacket"] ||
+           [lower containsString:@"red_packet"] ||
+           [lower containsString:@"earn"] ||
+           [lower containsString:@"bonus"] ||
+           [lower containsString:@"pendant"] ||
+           [lower containsString:@"preunlock"] ||
+           [lower containsString:@"pre_unlock"] ||
+           [lower containsString:@"inspire"] ||
+           [lower containsString:@"watchvideo"] ||
+           [lower containsString:@"watch_video"];
+}
+
+static BOOL FQXAudioIvarNameIsCoreProtected(NSString *lower) {
+    if (!lower.length) return YES;
+    return [lower containsString:@"back"] ||
+           [lower containsString:@"more"] ||
+           [lower containsString:@"close"] ||
+           [lower containsString:@"title"] ||
+           [lower containsString:@"segment"] ||
+           [lower containsString:@"play"] ||
+           [lower containsString:@"pause"] ||
+           [lower containsString:@"menu"] ||
+           [lower containsString:@"tone"] ||
+           [lower containsString:@"book"] ||
+           [lower containsString:@"slider"] ||
+           [lower containsString:@"progress"] ||
+           [lower containsString:@"speed"] ||
+           [lower containsString:@"timing"] ||
+           [lower containsString:@"download"] ||
+           [lower containsString:@"comment"] ||
+           [lower containsString:@"shelf"] ||
+           [lower containsString:@"share"] ||
+           [lower containsString:@"blur"] ||
+           [lower containsString:@"glass"] ||
+           [lower containsString:@"split"] ||
+           [lower containsString:@"scroll"] ||
+           [lower containsString:@"delegate"] ||
+           [lower containsString:@"datasource"];
+}
+
+static NSArray<NSValue *> *FQXScanCoinViewIvarsForClass(Class cls) {
+    if (!cls) return @[];
+    NSMutableSet<NSString *> *weakIvarNames = [NSMutableSet set];
+    for (Class cur = cls; cur && cur != UIView.class && cur != UIViewController.class && cur != NSObject.class; cur = class_getSuperclass(cur)) {
+        unsigned int pCount = 0;
+        objc_property_t *props = class_copyPropertyList(cur, &pCount);
+        if (!props) continue;
+        for (unsigned int i = 0; i < pCount; ++i) {
+            char *weakAttr = property_copyAttributeValue(props[i], "W");
+            if (weakAttr) {
+                free(weakAttr);
+                char *vName = property_copyAttributeValue(props[i], "V");
+                if (vName) {
+                    [weakIvarNames addObject:[NSString stringWithUTF8String:vName]];
+                    free(vName);
+                } else {
+                    const char *pn = property_getName(props[i]);
+                    if (pn) {
+                        [weakIvarNames addObject:[NSString stringWithFormat:@"_%s", pn]];
+                        [weakIvarNames addObject:[NSString stringWithUTF8String:pn]];
+                    }
+                }
+            }
+        }
+        free(props);
+    }
+    NSMutableArray<NSValue *> *result = [NSMutableArray array];
+    for (Class cur = cls; cur && cur != UIView.class && cur != UIViewController.class && cur != NSObject.class; cur = class_getSuperclass(cur)) {
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(cur, &count);
+        if (!ivars) continue;
+        for (unsigned int i = 0; i < count; ++i) {
+            const char *name = ivar_getName(ivars[i]);
+            const char *enc = ivar_getTypeEncoding(ivars[i]);
+            if (!name || !enc || enc[0] != '@' || enc[1] != '"') continue;
+            NSString *ivarStr = [NSString stringWithUTF8String:name];
+            if ([weakIvarNames containsObject:ivarStr]) continue;
+            NSString *lower = ivarStr.lowercaseString;
+            if ([lower containsString:@"weak"] || [lower containsString:@"owner"] ||
+                [lower containsString:@"manager"] || [lower containsString:@"controller"]) continue;
+            if (FQXAudioIvarNameIsCoreProtected(lower)) continue;
+            if (FQXLowerTokenIndicatesCoinOrReward(lower)) {
+                [result addObject:[NSValue valueWithPointer:ivars[i]]];
+            }
+        }
+        free(ivars);
+    }
+    return [result copy];
+}
+
+static BOOL FQXViewClassIsProtectedAudioContent(UIView *view) {
+    if (!view) return YES;
+    if ([view isKindOfClass:UIScrollView.class] || [view isKindOfClass:UITableView.class] ||
+        [view isKindOfClass:UICollectionView.class] || [view isKindOfClass:UITextView.class] ||
+        [view isKindOfClass:UIVisualEffectView.class]) {
+        return YES;
+    }
+    NSString *cls = NSStringFromClass([view class]) ?: @"";
+    return [cls containsString:@"BookView"] ||
+           [cls containsString:@"MenuView"] ||
+           [cls containsString:@"ControlView"] ||
+           [cls containsString:@"Tone"] ||
+           [cls containsString:@"Slider"] ||
+           [cls containsString:@"Progress"] ||
+           [cls containsString:@"Background"] ||
+           [cls containsString:@"Paragraph"] ||
+           [cls containsString:@"Chapter"] ||
+           [cls containsString:@"BDReader"];
+}
+
+static BOOL FQXViewContainsAudioCoinBubbleText(UIView *view, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 5) return NO;
+    if (FQXViewClassIsProtectedAudioContent(view)) return NO;
+    NSString *text = nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *l = (UILabel *)view;
+        text = l.text.length ? l.text : l.attributedText.string;
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *b = (UIButton *)view;
+        text = [b titleForState:UIControlStateNormal] ?: b.titleLabel.text;
+    }
+    if (FQXStringIndicatesAudioCoinOrReward(text)) return YES;
+    if (view.accessibilityLabel.length && FQXStringIndicatesAudioCoinOrReward(view.accessibilityLabel)) return YES;
+    for (UIView *sub in view.subviews) {
+        if (FQXViewContainsAudioCoinBubbleText(sub, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static BOOL FQXControlOrMetaIndicatesCoinReward(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return NO;
+    NSString *clsLower = (NSStringFromClass([view class]) ?: @"").lowercaseString;
+    if (FQXLowerTokenIndicatesCoinOrReward(clsLower)) return YES;
+    NSString *accId = view.accessibilityIdentifier.lowercaseString ?: @"";
+    if (FQXLowerTokenIndicatesCoinOrReward(accId)) return YES;
+    if ([view isKindOfClass:UIControl.class]) {
+        UIControl *ctrl = (UIControl *)view;
+        for (id target in [ctrl allTargets]) {
+            NSArray<NSString *> *actions = [ctrl actionsForTarget:target forControlEvent:UIControlEventAllEvents];
+            for (NSString *act in actions) {
+                if (FQXLowerTokenIndicatesCoinOrReward(act.lowercaseString)) return YES;
+            }
+        }
+    }
+    for (UIGestureRecognizer *gr in view.gestureRecognizers) {
+        NSString *desc = gr.description.lowercaseString ?: @"";
+        if (FQXLowerTokenIndicatesCoinOrReward(desc)) return YES;
+    }
+    return NO;
+}
+
+static BOOL FQXAudioNavSubviewIsCoinOrRewardEntrance(UIView *sub, UIView *nav) {
+    if (![sub isKindOfClass:UIView.class] || ![nav isKindOfClass:UIView.class]) return NO;
+    if ([sub isKindOfClass:UIVisualEffectView.class]) return NO;
+    UIView *backBtn = Get(nav, "backBtn");
+    UIView *backView = Get(nav, "backView");
+    UIView *moreBtn = Get(nav, "moreBtn");
+    UIView *gameBtn = Get(nav, "gameEntranceBtn");
+    UIView *shopBtn = Get(nav, "shopEntranceBtn");
+    UIView *titleLabel = Get(nav, "titleLabel") ?: Get(nav, "titleView");
+    if (sub == backBtn || sub == backView || sub == moreBtn || sub == titleLabel) return NO;
+    if ([sub isKindOfClass:UILabel.class]) {
+        NSString *t = ((UILabel *)sub).text ?: @"";
+        if (FQXStringIndicatesAudioCoinOrReward(t)) return YES;
+        return NO;
+    }
+    // Check matched coin/welfare/reward ivars on nav.
+    static NSArray<NSValue *> *sNavCoinIvars = nil;
+    static dispatch_once_t navIvarOnce;
+    dispatch_once(&navIvarOnce, ^{
+        sNavCoinIvars = FQXScanCoinViewIvarsForClass(objc_lookUpClass("SSNewAudioPlayNavigationView"));
+    });
+    for (NSValue *ivVal in sNavCoinIvars) {
+        Ivar iv = (Ivar)ivVal.pointerValue;
+        id obj = iv ? object_getIvar(nav, iv) : nil;
+        if (obj == sub) return YES;
+    }
+    if (FQXControlOrMetaIndicatesCoinReward(sub)) return YES;
+    if (FQXViewContainsAudioCoinBubbleText(sub, 0)) return YES;
+    for (UIView *child in sub.subviews) {
+        if (FQXControlOrMetaIndicatesCoinReward(child)) return YES;
+        NSString *childCls = (NSStringFromClass([child class]) ?: @"").lowercaseString;
+        if ([childCls containsString:@"lottie"] || [childCls containsString:@"lotanimation"]) {
+            if (sub != gameBtn && sub != shopBtn) return YES;
+        }
+    }
+    // Fallback for unlabeled/plain UIButton or UIImageView gold-coin slot tucked beside moreBtn on right side of nav.
+    if (sub != gameBtn && sub != shopBtn &&
+        CGRectGetWidth(nav.bounds) > 120.0 &&
+        CGRectGetWidth(sub.bounds) >= 14.0 && CGRectGetWidth(sub.bounds) <= 72.0 &&
+        CGRectGetHeight(sub.bounds) >= 14.0 && CGRectGetHeight(sub.bounds) <= 72.0 &&
+        CGRectGetMidX(sub.frame) > CGRectGetWidth(nav.bounds) * 0.58) {
+        if ([moreBtn isKindOfClass:UIView.class] &&
+            CGRectGetMidX(sub.frame) >= CGRectGetMinX(moreBtn.frame) - 68.0 &&
+            CGRectGetMaxX(sub.frame) <= CGRectGetMaxX(moreBtn.frame) + 6.0) {
+            NSString *subCls = (NSStringFromClass([sub class]) ?: @"").lowercaseString;
+            if (![subCls containsString:@"segment"] && ![subCls containsString:@"category"] &&
+                ![subCls containsString:@"tab"]) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static void FQXHideOrRestoreControlledAudioCoinView(UIView *view, BOOL hide) {
+    if (![view isKindOfClass:UIView.class]) return;
+    if (hide) {
+        TrackInWeakTable(&sTrackedControlledAudioCoinViews, view);
+        FQXSyncControlledViewHidden(view, YES);
+    } else if (objc_getAssociatedObject(view, &kFQXControlledForcedHiddenKey)) {
+        FQXSyncControlledViewHidden(view, NO);
+    }
+}
+
+static void FQXSweepAudioCoinBubbleOverlayInContainer(UIView *container, BOOL hide, NSInteger maxDepth, NSInteger depth) {
+    if (![container isKindOfClass:UIView.class] || depth > maxDepth) return;
+    if (depth > 0 && FQXViewClassIsProtectedAudioContent(container)) return;
+    CGRect b = container.bounds;
+    BOOL compactOverlay = (CGRectGetWidth(b) > 20.0 && CGRectGetWidth(b) <= 280.0 &&
+                           CGRectGetHeight(b) > 16.0 && CGRectGetHeight(b) <= 130.0);
+    if (depth > 0 && compactOverlay &&
+        (FQXViewContainsAudioCoinBubbleText(container, 0) || FQXControlOrMetaIndicatesCoinReward(container))) {
+        FQXHideOrRestoreControlledAudioCoinView(container, hide);
+        return;
+    }
+    for (UIView *sub in container.subviews) {
+        FQXSweepAudioCoinBubbleOverlayInContainer(sub, hide, maxDepth, depth + 1);
+    }
+}
+
+static void FQXSweepAudioNavigationCoinUI(UIView *nav, BOOL hide) {
+    if (![nav isKindOfClass:UIView.class]) return;
+    TrackInWeakTable(&sTrackedAudioNavViews, nav);
+    static NSArray<NSValue *> *sNavCoinIvars = nil;
+    static dispatch_once_t navOnce;
+    dispatch_once(&navOnce, ^{
+        sNavCoinIvars = FQXScanCoinViewIvarsForClass(objc_lookUpClass("SSNewAudioPlayNavigationView"));
+    });
+    for (NSValue *ivVal in sNavCoinIvars) {
+        Ivar iv = (Ivar)ivVal.pointerValue;
+        id obj = iv ? object_getIvar(nav, iv) : nil;
+        if ([obj isKindOfClass:UIView.class]) {
+            FQXHideOrRestoreControlledAudioCoinView((UIView *)obj, hide);
+        }
+    }
+    for (UIView *sub in nav.subviews) {
+        if (FQXAudioNavSubviewIsCoinOrRewardEntrance(sub, nav)) {
+            FQXHideOrRestoreControlledAudioCoinView(sub, hide);
+        } else if (!hide && objc_getAssociatedObject(sub, &kFQXControlledForcedHiddenKey)) {
+            FQXHideOrRestoreControlledAudioCoinView(sub, NO);
+        }
+    }
+}
+
+static void FQXSweepAudioPlayVCCoinAndRewardUI(UIViewController *vc, BOOL hide) {
+    if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded) return;
+    TrackInWeakTable(&sTrackedAudioPlayVCs, vc);
+    static NSArray<NSValue *> *sVCCoinIvars = nil;
+    static dispatch_once_t vcOnce;
+    dispatch_once(&vcOnce, ^{
+        sVCCoinIvars = FQXScanCoinViewIvarsForClass(objc_lookUpClass("SSNewAudioPlayViewController"));
+    });
+    for (NSValue *ivVal in sVCCoinIvars) {
+        Ivar iv = (Ivar)ivVal.pointerValue;
+        id obj = iv ? object_getIvar(vc, iv) : nil;
+        if ([obj isKindOfClass:UIView.class]) {
+            FQXHideOrRestoreControlledAudioCoinView((UIView *)obj, hide);
+        }
+    }
+    UIView *nav = Get(vc, "navigationView") ?: Get(vc, "navView");
+    if ([nav isKindOfClass:UIView.class]) FQXSweepAudioNavigationCoinUI(nav, hide);
+    static Class sNavCls = Nil;
+    static dispatch_once_t navClsOnce;
+    dispatch_once(&navClsOnce, ^{ sNavCls = objc_lookUpClass("SSNewAudioPlayNavigationView"); });
+    for (UIView *sub in vc.view.subviews) {
+        if (sNavCls && [sub isKindOfClass:sNavCls]) {
+            FQXSweepAudioNavigationCoinUI(sub, hide);
+            continue;
+        }
+        FQXSweepAudioCoinBubbleOverlayInContainer(sub, hide, 3, 1);
+    }
+    if (vc.view.window) {
+        for (UIView *winSub in vc.view.window.subviews) {
+            if (winSub == vc.view || [vc.view isDescendantOfView:winSub]) continue;
+            FQXSweepAudioCoinBubbleOverlayInContainer(winSub, hide, 3, 1);
+        }
+    }
+}
+
 static void FQXWalkWindowViewsForPendantRefresh(UIView *root,
                                                 NSInteger depth,
                                                 BOOL hideReaderAudioPendant,
@@ -1144,7 +1486,7 @@ static void FQXWalkWindowViewsForPendantRefresh(UIView *root,
                                                 BOOL hideAudioGate) {
     if (![root isKindOfClass:UIView.class] || depth > 20) return;
     static Class sReaderPendantViewCls, sReaderPendantTipCls, sPreUnlockBarCls;
-    static Class sWelfarePendantCls, sWelfareCircleCls, sWelfareCouponCls;
+    static Class sWelfarePendantCls, sWelfareCircleCls, sWelfareCouponCls, sAudioNavCls;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         sReaderPendantViewCls = objc_lookUpClass("SSBizAudioAdNewReaderPendantView");
@@ -1153,8 +1495,13 @@ static void FQXWalkWindowViewsForPendantRefresh(UIView *root,
         sWelfarePendantCls    = objc_lookUpClass("SSWelfarePendant");
         sWelfareCircleCls     = objc_lookUpClass("SSWelfarePendantCircleView");
         sWelfareCouponCls     = objc_lookUpClass("SSWelfarePendantBookCouponView");
+        sAudioNavCls          = objc_lookUpClass("SSNewAudioPlayNavigationView");
     });
 
+    if (sAudioNavCls && [root isKindOfClass:sAudioNavCls]) {
+        FQXSweepAudioNavigationCoinUI(root, hideReaderAudioPendant);
+        return;
+    }
     if ((sReaderPendantViewCls && [root isKindOfClass:sReaderPendantViewCls]) ||
         (sReaderPendantTipCls && [root isKindOfClass:sReaderPendantTipCls])) {
         FQXSyncControlledViewHidden(root, hideReaderAudioPendant);
@@ -1187,6 +1534,38 @@ static int FQXCurrentPendantAndAudioGateStateMask(void) {
 
 static _Atomic int sLastObservedGateStateMask = -1;
 
+void FQXSyncAudioNavigationCoinUI(UIView *nav) {
+    if (![nav isKindOfClass:UIView.class]) return;
+    BOOL hide = FQXAudioNavCoinAndRewardBlocked();
+    FQXDiagPushPluginViewReason("FanqieX.AudioNavCoinCleanup", "FQXSyncAudioNavigationCoinUI");
+    FQXSweepAudioNavigationCoinUI(nav, hide);
+    FQXDiagPopPluginViewReason();
+}
+
+void FQXSyncAudioPlayVCCoinUI(UIViewController *vc) {
+    if (![vc isKindOfClass:UIViewController.class]) return;
+    BOOL hide = FQXAudioNavCoinAndRewardBlocked();
+    FQXDiagPushPluginViewReason("FanqieX.AudioNavCoinCleanup", "FQXSyncAudioPlayVCCoinUI");
+    FQXSweepAudioPlayVCCoinAndRewardUI(vc, hide);
+    FQXDiagPopPluginViewReason();
+}
+
+void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview) {
+    if (atomic_load_explicit(&sActiveAudioPlayVCCount, memory_order_relaxed) <= 0) return;
+    if (![subview isKindOfClass:UIView.class] || !FQXAudioNavCoinAndRewardBlocked()) return;
+    FQXDiagPushPluginViewReason("FanqieX.AudioNavCoinCleanup", "FQXInspectWindowAddedSubviewForAudioCoin");
+    FQXSweepAudioCoinBubbleOverlayInContainer(subview, YES, 4, 0);
+    FQXDiagPopPluginViewReason();
+    __weak UIView *weakSub = subview;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIView *s = weakSub;
+        if (!s || !s.window || !FQXAudioNavCoinAndRewardBlocked()) return;
+        FQXDiagPushPluginViewReason("FanqieX.AudioNavCoinCleanup", "FQXInspectWindowAddedSubviewForAudioCoin_async");
+        FQXSweepAudioCoinBubbleOverlayInContainer(s, YES, 4, 0);
+        FQXDiagPopPluginViewReason();
+    });
+}
+
 void FQXRefreshReaderAndAudioPendants(void) {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshReaderAndAudioPendants(); });
@@ -1199,9 +1578,22 @@ void FQXRefreshReaderAndAudioPendants(void) {
     BOOL hideReaderAudioPendant = FQXReaderAudioPendantBlocked();
     BOOL hideWelfarePendant = FQXWelfarePendantBlocked();
     BOOL hideAudioGate = FQXAudioAdGateBlocked();
+    BOOL hideAudioNavCoin = FQXAudioNavCoinAndRewardBlocked();
     atomic_store_explicit(&sLastObservedGateStateMask, FQXCurrentPendantAndAudioGateStateMask(), memory_order_relaxed);
 
     FQXDiagPushPluginViewReason("FanqieX.PendantAndAudioGateRefresh", "FQXRefreshReaderAndAudioPendants");
+
+    for (UIView *nav in SnapshotTracked(sTrackedAudioNavViews)) {
+        FQXSweepAudioNavigationCoinUI(nav, hideAudioNavCoin);
+    }
+    for (UIViewController *avc in SnapshotTracked(sTrackedAudioPlayVCs)) {
+        FQXSweepAudioPlayVCCoinAndRewardUI(avc, hideAudioNavCoin);
+    }
+    if (!hideAudioNavCoin) {
+        for (UIView *cv in SnapshotTracked(sTrackedControlledAudioCoinViews)) {
+            FQXHideOrRestoreControlledAudioCoinView(cv, NO);
+        }
+    }
 
     for (id mgr in SnapshotTracked(sTrackedReaderPendantManagers)) {
         id v = Get(mgr, "view");
@@ -1456,6 +1848,86 @@ static void InstallReaderAndListenPendantHooks(void) {
     GateNil0("SSReaderAIGCTaskPendantInsertObj", "insertView", NO, welfarePendantRule, FQXWelfarePendantBlocked);
 
     GateConstBool0("SSStoryPostNavigationBarConfig", "showGoldCoinProgress", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+
+    /* 3. Audiobook top-right "看视频赚金币" coin entrance & bubble suppression */
+    const char *audioCoinRule = "FanqieX.AudioNavCoinCleanup";
+    for (const char **clsNames = (const char *[]){"SSWalfareGoldCoinBoxManager", "SSWelfareGoldCoinBoxManager", NULL}; *clsNames; ++clsNames) {
+        GateBool1Obj(*clsNames, "couldShowGoldCoinBox:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+        GateConstBool0(*clsNames, "shouldShowWelfarePendant", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+        GateConstBool0(*clsNames, "shouldShowGoldCoinBox", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+        GateConstBool0(*clsNames, "canShowGoldCoinBox", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+        GateVoid0(*clsNames, "showGoldCoinBox", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+        GateVoid0(*clsNames, "tryShowGoldCoinBox", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    }
+    GateConstBool0("SSWalfareManager", "shouldShowReaderCoinBar", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateConstBool0("SSWelfareManager", "shouldShowReaderCoinBar", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    for (const char **rCls = (const char *[]){"SSReaderBonusAdRewardManager", "SSWelfareAdRewardManager",
+                                              "SSAudioAdRewardManager", "SSWelfareAudioRewardManager",
+                                              "SSWelfareAudioCoinManager", NULL}; *rCls; ++rCls) {
+        GateConstBool0(*rCls, "canShowAdReward", NO, NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+        GateConstBool0(*rCls, "shouldShowAdReward", NO, NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+        GateConstBool0(*rCls, "canShowEntrance", NO, NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+        GateConstBool0(*rCls, "shouldShowEntrance", NO, NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+        GateVoid0(*rCls, "tryShowBubble", NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+        GateVoid0(*rCls, "showRewardBubble", NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+    }
+    for (const char **navSel = (const char *[]){"showGoldCoinEntrance", "showCoinBubble", "tryShowCoinBubble",
+                                                "showRewardBubble", "tryShowWatchVideoBubble", "showAdRewardEntrance", NULL}; *navSel; ++navSel) {
+        GateVoid0("SSNewAudioPlayNavigationView", *navSel, NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+    }
+    {
+        Class navCls = objc_lookUpClass("SSNewAudioPlayNavigationView");
+        SEL sDidAdd = Sel("didAddSubview:");
+        __block IMP oDidAdd = NULL;
+        IMP hDidAdd = imp_implementationWithBlock(^(UIView *nav, UIView *sub) {
+            if (oDidAdd) ((void (*)(id, SEL, id))oDidAdd)(nav, sDidAdd, sub);
+            TrackInWeakTable(&sTrackedAudioNavViews, nav);
+            if (FQXAudioNavCoinAndRewardBlocked()) {
+                FQXSyncAudioNavigationCoinUI(nav);
+            }
+        });
+        if (!FQXInstallOwnedHook(navCls, sDidAdd, NO, "v24@0:8@16", hDidAdd, &oDidAdd)) imp_removeBlock(hDidAdd);
+    }
+    {
+        Class vcCls = objc_lookUpClass("SSNewAudioPlayViewController");
+        SEL sDidApp = Sel("viewDidAppear:");
+        __block IMP oDidApp = NULL;
+        IMP hDidApp = imp_implementationWithBlock(^(UIViewController *vc, BOOL animated) {
+            if (oDidApp) ((void (*)(id, SEL, BOOL))oDidApp)(vc, sDidApp, animated);
+            TrackInWeakTable(&sTrackedAudioPlayVCs, vc);
+            atomic_fetch_add_explicit(&sActiveAudioPlayVCCount, 1, memory_order_relaxed);
+            FQXSyncAudioPlayVCCoinUI(vc);
+            __weak UIViewController *weakVC = vc;
+            static const double delays[] = {0.35, 1.2};
+            for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    UIViewController *strongVC = weakVC;
+                    if (!strongVC || !strongVC.isViewLoaded || !strongVC.view.window) return;
+                    if (FQXAudioNavCoinAndRewardBlocked()) FQXSyncAudioPlayVCCoinUI(strongVC);
+                });
+            }
+        });
+        if (!FQXInstallOwnedHook(vcCls, sDidApp, NO, "v20@0:8B16", hDidApp, &oDidApp)) imp_removeBlock(hDidApp);
+
+        SEL sWillDis = Sel("viewWillDisappear:");
+        __block IMP oWillDis = NULL;
+        IMP hWillDis = imp_implementationWithBlock(^(UIViewController *vc, BOOL animated) {
+            if (oWillDis) ((void (*)(id, SEL, BOOL))oWillDis)(vc, sWillDis, animated);
+            int prev = atomic_fetch_sub_explicit(&sActiveAudioPlayVCCount, 1, memory_order_relaxed);
+            if (prev <= 0) atomic_store_explicit(&sActiveAudioPlayVCCount, 0, memory_order_relaxed);
+        });
+        if (!FQXInstallOwnedHook(vcCls, sWillDis, NO, "v20@0:8B16", hWillDis, &oWillDis)) imp_removeBlock(hWillDis);
+
+        SEL sDidLay = Sel("viewDidLayoutSubviews");
+        __block IMP oDidLay = NULL;
+        IMP hDidLay = imp_implementationWithBlock(^(UIViewController *vc) {
+            if (oDidLay) ((void (*)(id, SEL))oDidLay)(vc, sDidLay);
+            TrackInWeakTable(&sTrackedAudioPlayVCs, vc);
+            if (FQXAudioNavCoinAndRewardBlocked()) FQXSyncAudioPlayVCCoinUI(vc);
+        });
+        if (!FQXInstallOwnedHook(vcCls, sDidLay, NO, "v16@0:8", hDidLay, &oDidLay)) imp_removeBlock(hDidLay);
+    }
 }
 
 static void InstallAudioAdAndDurationGateHooks(void) {
@@ -1525,6 +1997,9 @@ static void InstallAudioAdAndDurationGateHooks(void) {
     GateConstBool0("SSAdSettingsBackgroundAudioConfig", "shouldPauseAudioPlayer", NO, NO, rule, FQXAudioAdGateBlocked);
 
     GateConstBool0("SSAdAudioSettingManager", "hasFreeAdProfit", NO, YES, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSAdAudioSettingManager", "isAudioAdFree", NO, YES, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSAdAudioSettingManager", "isNeedWatchVideo", NO, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSAdAudioSettingManager", "needWatchVideo", NO, NO, rule, FQXAudioAdGateBlocked);
     GateBool1UInt("SSAdAudioSettingManager", "audioAdSceneEnableWithType:", NO, rule, FQXAudioAdGateBlocked);
     {
         Class cls = objc_lookUpClass("SSAdAudioSettingManager");
@@ -1553,11 +2028,18 @@ static void InstallAudioAdAndDurationGateHooks(void) {
     GateConstBool0("SSSpeechToneAudioAdFreeManager", "shouldSkipShowAudioPatchAd", NO, YES, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSSpeechToneAudioAdFreeManager", "shouldHideAheadUnlock", NO, YES, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSSpeechToneAudioAdFreeManager", "shouldSkipReportAudioConsumeTime", NO, YES, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSSpeechToneAudioAdFreeManager", "isAdFree", NO, YES, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSSpeechToneAudioAdFreeManager", "hasFreeAdProfit", NO, YES, rule, FQXAudioAdGateBlocked);
 
     /* 3. Countdown Expiry, PreUnlock Bar, Funnel/Default Popups & AutoPlay Ad */
     GateVoid1Obj("SSBizAudioAdInspireManager", "countDownHadFinishedInCountDownView:", NO, rule, FQXAudioAdGateBlocked);
     GateVoid1Obj("SSBizAudioAdInspireManager", "setNeedAutoShowPreUnlockWithScene:", NO, rule, FQXAudioAdGateBlocked);
     GateVoid0("SSBizAudioAdInspireManager", "tryAutoShowSignInAlert", NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdInspireManager", "isNeedWatchVideo", NO, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdInspireManager", "needWatchVideo", NO, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdInspireManager", "shouldShowInspireDialog", NO, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdInspireManager", "canShowInspireDialog", NO, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdInspireManager", "shouldInterceptPlay", NO, NO, rule, FQXAudioAdGateBlocked);
 
     GateVoid0("SSBizAudioAdStartPlayPreUnlockManager", "showStartPlayInterceptInspire", YES, rule, FQXAudioAdGateBlocked);
     {
@@ -1606,6 +2088,9 @@ static void InstallAudioAdAndDurationGateHooks(void) {
     GateConstBool0("SSBizAudioAdPreUnlockViewManager", "forceShowPannel", NO, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdPreUnlockViewManager", "isShouldShowKeepUnlock", NO, NO, rule, FQXAudioAdGateBlocked);
     GateVoid0("SSBizAudioAdPreUnlockViewManager", "showAheadInspireUnlockViewAppearAnimate", NO, rule, FQXAudioAdGateBlocked);
+    GateVoid0("SSBizAudioAdPreUnlockViewManager", "tryShowAheadUnlockView", NO, rule, FQXAudioAdGateBlocked);
+    GateVoid0("SSBizAudioAdPreUnlockViewManager", "showPreUnlockBar", NO, rule, FQXAudioAdGateBlocked);
+    GateVoid0("SSBizAudioAdPreUnlockViewManager", "showPreUnlockView", NO, rule, FQXAudioAdGateBlocked);
     GateVoid1Obj("SSBizAudioAdPreUnlockViewManager", "unlockBarViewConsumeProfitHasFinishedCount:", NO, rule, FQXAudioAdGateBlocked);
     {
         Class cls = objc_lookUpClass("SSBizAudioAdPreUnlockViewManager");

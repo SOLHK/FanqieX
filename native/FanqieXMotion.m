@@ -14,6 +14,9 @@
 #import "FanqieXNaloia.h"
 #import "FQXSiriaiDockMotion.h"
 
+extern void FQXSyncAudioNavigationCoinUI(UIView *nav);
+extern void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview);
+
 static const char FQXK_DockSnapshotKey = 0;
 #define DockSnapshotKey ((const void *)&FQXK_DockSnapshotKey)
 static const char FQXK_FQXOwnedGlassElementKey = 0;
@@ -115,6 +118,7 @@ static NSString *const DockSiriaiHideLinePrefKey = @"FanqieX.DockSiriaiHideLine.
 static NSString *const DockLegacyCompactPrefKey = @"FanqieX.BottomDramaCompact.1";
 static NSString *const DockLegacyScrollZoomPrefKey = @"FanqieX.DramaDockScrollZoom.1";
 static NSString *const DockMaterialPrefKey = @"FanqieX.DockMaterial.1";
+static NSString *const DockIconStylePrefKey = @"FanqieX.DockIconStyle.1";
 static NSString *const SelectionTintStylePrefKey = @"FanqieX.SelectionTintStyle.1";
 static NSString *const DockSelectionTintStylePrefKey = @"FanqieX.DockSelectionTintStyle.1";
 static NSString *const DramaTopSelectionTintStylePrefKey = @"FanqieX.DramaTopSelectionTintStyle.1";
@@ -187,6 +191,7 @@ typedef struct {
     FQXShareMaterialStyle audioSheetMaterialStyle;
     NSInteger dramaHeaderButtonScale;
     NSInteger dockMaterialMode;
+    NSInteger dockIconStyle;
     NSInteger dockSelectionTintStyle;
     NSInteger dramaTopSelectionTintStyle;
     NSInteger dramaButtonSurfaceStyle;
@@ -264,6 +269,7 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
 
     NSInteger dockMat = [ud integerForKey:DockMaterialPrefKey];
     fresh.dockMaterialMode = FQXNormalizeDockMaterialMode((int)dockMat);
+    fresh.dockIconStyle = FQXNormalizeDockIconStyle((int)[ud integerForKey:DockIconStylePrefKey]);
     id legacySelObj = [ud objectForKey:SelectionTintStylePrefKey];
     int hasLegacySel = (legacySelObj && [legacySelObj respondsToSelector:@selector(integerValue)]) ? 1 : 0;
     int legacySelVal = hasLegacySel ? (int)[legacySelObj integerValue] : 0;
@@ -2848,7 +2854,618 @@ static UIImage *FQXDockIconCaptionImage(UIImage *icon, NSString *title, UIColor 
     return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
+static NSInteger FQXCurrentDockIconStyle(void) {
+    return FQXHotPrefsSnapshot().dockIconStyle;
+}
+
+static NSInteger FQXDockSlotKindForTitle(NSString *title) {
+    if ([title isEqualToString:@"书城"] || [title isEqualToString:@"首页"]) return 0;
+    if ([title isEqualToString:@"短剧"] || [title isEqualToString:@"视频"]) return 1;
+    if ([title isEqualToString:@"书架"]) return 2;
+    if ([title isEqualToString:@"我的"]) return 3;
+    if ([title isEqualToString:@"商城"]) return 4;
+    if ([title isEqualToString:@"短句"]) return 5;
+    return -1;
+}
+
+static UIBezierPath *FQXDockRoundedPlayTriangle(CGFloat cx, CGFloat cy, CGFloat w, CGFloat h) {
+    CGFloat xL = cx - w * 0.44;
+    CGFloat xR = cx + w * 0.56;
+    CGFloat yT = cy - h * 0.5;
+    CGFloat yB = cy + h * 0.5;
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    [p moveToPoint:CGPointMake(xL, yT + h * 0.12)];
+    [p addQuadCurveToPoint:CGPointMake(xL + w * 0.16, yT + h * 0.03)
+              controlPoint:CGPointMake(xL, yT)];
+    [p addLineToPoint:CGPointMake(xR - w * 0.10, cy - h * 0.08)];
+    [p addQuadCurveToPoint:CGPointMake(xR - w * 0.10, cy + h * 0.08)
+              controlPoint:CGPointMake(xR + w * 0.03, cy)];
+    [p addLineToPoint:CGPointMake(xL + w * 0.16, yB - h * 0.03)];
+    [p addQuadCurveToPoint:CGPointMake(xL, yB - h * 0.12)
+              controlPoint:CGPointMake(xL, yB)];
+    [p closePath];
+    return p;
+}
+
+static UIBezierPath *FQXDockShoppingBagBody(CGRect r, CGFloat cornerR) {
+    return [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:cornerR];
+}
+
+static UIBezierPath *FQXDockShoppingBagHandle(CGFloat cx, CGFloat topY, CGFloat baseY, CGFloat halfW) {
+    UIBezierPath *h = [UIBezierPath bezierPath];
+    [h moveToPoint:CGPointMake(cx - halfW, baseY)];
+    [h addCurveToPoint:CGPointMake(cx + halfW, baseY)
+         controlPoint1:CGPointMake(cx - halfW, topY)
+         controlPoint2:CGPointMake(cx + halfW, topY)];
+    return h;
+}
+
+static void FQXDrawInstagramDockIcon(CGContextRef cg, NSInteger slot, BOOL selected, UIColor *color) {
+    CGFloat sw = 1.95;
+    [color setFill];
+    [color setStroke];
+    switch (slot) {
+        case 0: { // Instagram Home: rounded pentagonal house with bottom arch doorway
+            UIBezierPath *house = [UIBezierPath bezierPath];
+            [house moveToPoint:CGPointMake(12.0, 2.3)];
+            [house addLineToPoint:CGPointMake(20.1, 8.7)];
+            [house addQuadCurveToPoint:CGPointMake(20.7, 10.1) controlPoint:CGPointMake(20.7, 9.2)];
+            [house addLineToPoint:CGPointMake(20.7, 18.0)];
+            [house addQuadCurveToPoint:CGPointMake(18.8, 19.9) controlPoint:CGPointMake(20.7, 19.9)];
+            if (selected) {
+                [house addLineToPoint:CGPointMake(5.2, 19.9)];
+            } else {
+                [house addLineToPoint:CGPointMake(14.9, 19.9)];
+                [house addLineToPoint:CGPointMake(14.9, 14.3)];
+                [house addArcWithCenter:CGPointMake(12.0, 14.3) radius:2.9 startAngle:0.0 endAngle:(CGFloat)M_PI clockwise:NO];
+                [house addLineToPoint:CGPointMake(9.1, 19.9)];
+                [house addLineToPoint:CGPointMake(5.2, 19.9)];
+            }
+            [house addQuadCurveToPoint:CGPointMake(3.3, 18.0) controlPoint:CGPointMake(3.3, 19.9)];
+            [house addLineToPoint:CGPointMake(3.3, 10.1)];
+            [house addQuadCurveToPoint:CGPointMake(3.9, 8.7) controlPoint:CGPointMake(3.3, 9.2)];
+            [house closePath];
+            house.lineWidth = sw;
+            house.lineJoinStyle = kCGLineJoinRound;
+            house.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [house fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                UIBezierPath *door = [UIBezierPath bezierPath];
+                [door moveToPoint:CGPointMake(9.1, 20.6)];
+                [door addLineToPoint:CGPointMake(9.1, 14.3)];
+                [door addArcWithCenter:CGPointMake(12.0, 14.3) radius:2.9 startAngle:(CGFloat)M_PI endAngle:0.0 clockwise:YES];
+                [door addLineToPoint:CGPointMake(14.9, 20.6)];
+                [door closePath];
+                [door fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [house stroke];
+            }
+            break;
+        }
+        case 1: { // Instagram Reels: rounded square with centered play triangle (exact 图二 #2)
+            UIBezierPath *box = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.2, 2.2, 17.6, 17.6) cornerRadius:5.0];
+            UIBezierPath *play = FQXDockRoundedPlayTriangle(12.2, 11.0, 6.2, 7.0);
+            if (selected) {
+                [box fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [play fill];
+                CGContextRestoreGState(cg);
+            } else {
+                box.lineWidth = sw;
+                [box stroke];
+                play.lineWidth = 1.75;
+                play.lineJoinStyle = kCGLineJoinRound;
+                [play stroke];
+            }
+            break;
+        }
+        case 2: { // Instagram Direct Paper Plane (exact 图二 #3)
+            UIBezierPath *plane = [UIBezierPath bezierPath];
+            [plane moveToPoint:CGPointMake(20.6, 3.6)];
+            [plane addLineToPoint:CGPointMake(3.2, 8.6)];
+            [plane addLineToPoint:CGPointMake(10.5, 11.9)];
+            [plane addLineToPoint:CGPointMake(14.5, 19.4)];
+            [plane closePath];
+            plane.lineWidth = sw;
+            plane.lineJoinStyle = kCGLineJoinRound;
+            plane.lineCapStyle = kCGLineCapRound;
+            UIBezierPath *fold = [UIBezierPath bezierPath];
+            [fold moveToPoint:CGPointMake(10.5, 11.9)];
+            [fold addLineToPoint:CGPointMake(19.6, 4.4)];
+            fold.lineWidth = 1.7;
+            fold.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [plane fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [fold stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                [plane stroke];
+                [fold stroke];
+            }
+            break;
+        }
+        case 3: { // Instagram Profile: circular ring with head + shoulder arch (exact 图二 #5)
+            CGRect outerRect = CGRectMake(3.0, 2.0, 18.0, 18.0);
+            UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:outerRect];
+            ring.lineWidth = selected ? 2.15 : sw;
+            [ring stroke];
+            CGContextSaveGState(cg);
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectInset(outerRect, 0.9, 0.9)] addClip];
+            UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(9.2, 5.9, 5.6, 5.6)];
+            head.lineWidth = 1.8;
+            UIBezierPath *shoulders = [UIBezierPath bezierPath];
+            [shoulders moveToPoint:CGPointMake(6.3, 18.6)];
+            [shoulders addQuadCurveToPoint:CGPointMake(17.7, 18.6) controlPoint:CGPointMake(12.0, 11.6)];
+            shoulders.lineWidth = 1.85;
+            shoulders.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [head fill];
+                [shoulders addLineToPoint:CGPointMake(17.7, 21.0)];
+                [shoulders addLineToPoint:CGPointMake(6.3, 21.0)];
+                [shoulders closePath];
+                [shoulders fill];
+            } else {
+                [head stroke];
+                [shoulders stroke];
+            }
+            CGContextRestoreGState(cg);
+            break;
+        }
+        case 4: { // Instagram-stroke Shopping Bag
+            UIBezierPath *bag = FQXDockShoppingBagBody(CGRectMake(4.0, 6.6, 16.0, 13.0), 3.4);
+            UIBezierPath *handle = FQXDockShoppingBagHandle(12.0, 1.8, 6.6, 3.6);
+            bag.lineWidth = sw;
+            handle.lineWidth = sw;
+            handle.lineCapStyle = kCGLineCapRound;
+            [handle stroke];
+            if (selected) {
+                [bag fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                UIBezierPath *accent = [UIBezierPath bezierPath];
+                [accent moveToPoint:CGPointMake(9.2, 10.6)];
+                [accent addQuadCurveToPoint:CGPointMake(14.8, 10.6) controlPoint:CGPointMake(12.0, 12.6)];
+                accent.lineWidth = 1.8;
+                accent.lineCapStyle = kCGLineCapRound;
+                [accent stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                [bag stroke];
+            }
+            break;
+        }
+        default: { // Instagram Search Magnifier (图二 #4)
+            UIBezierPath *lens = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(3.4, 2.4, 13.8, 13.8)];
+            lens.lineWidth = selected ? 2.55 : sw;
+            [lens stroke];
+            UIBezierPath *stem = [UIBezierPath bezierPath];
+            [stem moveToPoint:CGPointMake(15.2, 14.2)];
+            [stem addLineToPoint:CGPointMake(20.4, 19.4)];
+            stem.lineWidth = selected ? 2.65 : sw;
+            stem.lineCapStyle = kCGLineCapRound;
+            [stem stroke];
+            break;
+        }
+    }
+}
+
+static void FQXDrawBilibiliDockIcon(CGContextRef cg, NSInteger slot, BOOL selected, UIColor *color) {
+    CGFloat sw = 2.0;
+    [color setFill];
+    [color setStroke];
+    switch (slot) {
+        case 0: { // Bilibili Little TV (小电视)
+            UIBezierPath *ant = [UIBezierPath bezierPath];
+            [ant moveToPoint:CGPointMake(7.6, 2.1)];
+            [ant addLineToPoint:CGPointMake(10.2, 5.2)];
+            [ant moveToPoint:CGPointMake(16.4, 2.1)];
+            [ant addLineToPoint:CGPointMake(13.8, 5.2)];
+            ant.lineWidth = 1.9;
+            ant.lineCapStyle = kCGLineCapRound;
+            [ant stroke];
+            UIBezierPath *tv = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.8, 5.2, 18.4, 14.4) cornerRadius:4.3];
+            UIBezierPath *face = [UIBezierPath bezierPath];
+            [face moveToPoint:CGPointMake(7.2, 11.3)];
+            [face addLineToPoint:CGPointMake(9.6, 10.6)];
+            [face moveToPoint:CGPointMake(16.8, 11.3)];
+            [face addLineToPoint:CGPointMake(14.4, 10.6)];
+            [face moveToPoint:CGPointMake(10.0, 14.3)];
+            [face addQuadCurveToPoint:CGPointMake(12.0, 14.3) controlPoint:CGPointMake(11.0, 15.6)];
+            [face addQuadCurveToPoint:CGPointMake(14.0, 14.3) controlPoint:CGPointMake(13.0, 15.6)];
+            face.lineWidth = 1.75;
+            face.lineCapStyle = kCGLineCapRound;
+            face.lineJoinStyle = kCGLineJoinRound;
+            if (selected) {
+                [tv fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [face stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                tv.lineWidth = sw;
+                [tv stroke];
+                [face stroke];
+            }
+            break;
+        }
+        case 1: { // Bilibili Play-Card (exact 图三 #1 首页)
+            UIBezierPath *card = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.4, 3.6, 19.2, 14.8) cornerRadius:4.4];
+            UIBezierPath *play = FQXDockRoundedPlayTriangle(12.2, 11.0, 6.2, 7.0);
+            if (selected) {
+                [card fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [play fill];
+                CGContextRestoreGState(cg);
+            } else {
+                card.lineWidth = sw;
+                [card stroke];
+                play.lineWidth = 1.8;
+                play.lineJoinStyle = kCGLineJoinRound;
+                [play stroke];
+            }
+            break;
+        }
+        case 2: { // Bilibili Dynamics Dual-Silhouette (exact 图三 #2 动态)
+            UIBezierPath *leftHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(5.3, 5.4, 4.6, 4.6)];
+            UIBezierPath *leftBody = [UIBezierPath bezierPath];
+            [leftBody moveToPoint:CGPointMake(3.0, 18.2)];
+            [leftBody addCurveToPoint:CGPointMake(11.4, 18.2)
+                        controlPoint1:CGPointMake(3.0, 11.4)
+                        controlPoint2:CGPointMake(11.4, 11.4)];
+            [leftBody closePath];
+
+            UIBezierPath *rightHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(11.8, 3.8, 5.6, 5.6)];
+            UIBezierPath *rightBody = [UIBezierPath bezierPath];
+            [rightBody moveToPoint:CGPointMake(8.8, 18.8)];
+            [rightBody addCurveToPoint:CGPointMake(20.6, 18.8)
+                         controlPoint1:CGPointMake(8.8, 10.6)
+                         controlPoint2:CGPointMake(20.6, 10.6)];
+            [rightBody closePath];
+
+            if (selected) {
+                [leftHead fill];
+                [leftBody fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                rightHead.lineWidth = 2.2;
+                rightBody.lineWidth = 2.4;
+                [rightHead stroke];
+                [rightBody stroke];
+                CGContextRestoreGState(cg);
+                [rightHead fill];
+                [rightBody fill];
+            } else {
+                leftHead.lineWidth = 1.8;
+                leftBody.lineWidth = 1.8;
+                rightHead.lineWidth = 1.9;
+                rightBody.lineWidth = 1.9;
+                leftBody.lineJoinStyle = kCGLineJoinRound;
+                rightBody.lineJoinStyle = kCGLineJoinRound;
+                [leftHead stroke];
+                [leftBody stroke];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [rightHead fill];
+                [rightBody fill];
+                CGContextRestoreGState(cg);
+                [rightHead stroke];
+                [rightBody stroke];
+            }
+            break;
+        }
+        case 3: { // Bilibili Profile Solid-Disc Cutout Avatar (exact 图三 #3 我的)
+            CGRect discRect = CGRectMake(2.6, 1.6, 18.8, 18.8);
+            UIBezierPath *disc = [UIBezierPath bezierPathWithOvalInRect:discRect];
+            UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(9.0, 5.6, 6.0, 6.0)];
+            UIBezierPath *body = [UIBezierPath bezierPath];
+            [body moveToPoint:CGPointMake(5.8, 19.6)];
+            [body addCurveToPoint:CGPointMake(18.2, 19.6)
+                    controlPoint1:CGPointMake(6.4, 12.6)
+                    controlPoint2:CGPointMake(17.6, 12.6)];
+            [body closePath];
+            if (selected) {
+                [disc fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [disc addClip];
+                [head fill];
+                [body fill];
+                CGContextRestoreGState(cg);
+            } else {
+                disc.lineWidth = sw;
+                [disc stroke];
+                CGContextSaveGState(cg);
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectInset(discRect, 1.0, 1.0)] addClip];
+                [head fill];
+                [body fill];
+                CGContextRestoreGState(cg);
+            }
+            break;
+        }
+        case 4: { // Bilibili-style chunky Shopping Bag
+            UIBezierPath *bag = FQXDockShoppingBagBody(CGRectMake(3.6, 6.2, 16.8, 13.4), 4.0);
+            UIBezierPath *handle = FQXDockShoppingBagHandle(12.0, 1.6, 6.2, 3.8);
+            bag.lineWidth = sw;
+            handle.lineWidth = sw;
+            handle.lineCapStyle = kCGLineCapRound;
+            [handle stroke];
+            if (selected) {
+                [bag fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                UIBezierPath *dotL = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.8, 10.6, 2.2, 2.2)];
+                UIBezierPath *dotR = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(14.0, 10.6, 2.2, 2.2)];
+                [dotL fill];
+                [dotR fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [bag stroke];
+            }
+            break;
+        }
+        default: { // Bilibili-style rounded speech bubble
+            UIBezierPath *bub = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.8, 3.0, 18.4, 14.2) cornerRadius:5.0];
+            bub.lineWidth = sw;
+            if (selected) {
+                [bub fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.6, 8.9, 2.4, 2.4)] fill];
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(14.0, 8.9, 2.4, 2.4)] fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [bub stroke];
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.6, 8.9, 2.2, 2.2)] fill];
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(14.2, 8.9, 2.2, 2.2)] fill];
+            }
+            break;
+        }
+    }
+}
+
+static void FQXDrawTikTokDockIcon(CGContextRef cg, NSInteger slot, BOOL selected, UIColor *color) {
+    CGFloat sw = 1.95;
+    [color setFill];
+    [color setStroke];
+    switch (slot) {
+        case 0: { // TikTok Home: geometric house with centered vertical pill door cutout (exact 图四 #1)
+            UIBezierPath *house = [UIBezierPath bezierPath];
+            [house moveToPoint:CGPointMake(12.0, 2.2)];
+            [house addLineToPoint:CGPointMake(20.6, 9.4)];
+            [house addQuadCurveToPoint:CGPointMake(20.6, 10.6) controlPoint:CGPointMake(21.0, 9.8)];
+            [house addLineToPoint:CGPointMake(20.6, 18.2)];
+            [house addQuadCurveToPoint:CGPointMake(18.8, 19.9) controlPoint:CGPointMake(20.6, 19.9)];
+            [house addLineToPoint:CGPointMake(5.2, 19.9)];
+            [house addQuadCurveToPoint:CGPointMake(3.4, 18.2) controlPoint:CGPointMake(3.4, 19.9)];
+            [house addLineToPoint:CGPointMake(3.4, 10.6)];
+            [house addQuadCurveToPoint:CGPointMake(3.4, 9.4) controlPoint:CGPointMake(3.0, 9.8)];
+            [house closePath];
+            house.lineWidth = sw;
+            house.lineJoinStyle = kCGLineJoinRound;
+            house.lineCapStyle = kCGLineCapRound;
+            UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(10.55, 11.4, 2.9, 5.8) cornerRadius:1.45];
+            if (selected) {
+                [house fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [pill fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [house stroke];
+                [pill fill];
+            }
+            break;
+        }
+        case 1: { // TikTok Chromatic Play Capsule (iconic 图四 #3 cyan + magenta edges with play cutout)
+            CGRect core = CGRectMake(3.8, 4.0, 16.4, 14.0);
+            CGFloat cr = 4.6;
+            UIColor *cyan = [UIColor colorWithRed:37.0/255.0 green:244.0/255.0 blue:238.0/255.0 alpha:(selected ? 1.0 : 0.78)];
+            UIColor *magenta = [UIColor colorWithRed:254.0/255.0 green:44.0/255.0 blue:85.0/255.0 alpha:(selected ? 1.0 : 0.78)];
+            CGFloat offset = selected ? 1.9 : 1.45;
+            UIBezierPath *leftEdge = [UIBezierPath bezierPathWithRoundedRect:CGRectOffset(core, -offset, 0.0) cornerRadius:cr];
+            UIBezierPath *rightEdge = [UIBezierPath bezierPathWithRoundedRect:CGRectOffset(core, offset, 0.0) cornerRadius:cr];
+            UIBezierPath *centerBox = [UIBezierPath bezierPathWithRoundedRect:core cornerRadius:cr];
+            UIBezierPath *play = FQXDockRoundedPlayTriangle(12.2, 11.0, 5.8, 6.6);
+            if (selected) {
+                [cyan setFill];
+                [leftEdge fill];
+                [magenta setFill];
+                [rightEdge fill];
+                [color setFill];
+                [centerBox fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [play fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [cyan setStroke];
+                leftEdge.lineWidth = 1.7;
+                [leftEdge stroke];
+                [magenta setStroke];
+                rightEdge.lineWidth = 1.7;
+                [rightEdge stroke];
+                [color setStroke];
+                centerBox.lineWidth = 1.85;
+                [centerBox stroke];
+                play.lineWidth = 1.65;
+                play.lineJoinStyle = kCGLineJoinRound;
+                [play stroke];
+            }
+            break;
+        }
+        case 2: { // TikTok Inbox Box with bottom center pointer & horizontal dash (exact 图四 #4)
+            UIBezierPath *box = [UIBezierPath bezierPath];
+            [box moveToPoint:CGPointMake(6.6, 2.8)];
+            [box addLineToPoint:CGPointMake(17.4, 2.8)];
+            [box addQuadCurveToPoint:CGPointMake(20.4, 5.8) controlPoint:CGPointMake(20.4, 2.8)];
+            [box addLineToPoint:CGPointMake(20.4, 14.0)];
+            [box addQuadCurveToPoint:CGPointMake(17.4, 17.0) controlPoint:CGPointMake(20.4, 17.0)];
+            [box addLineToPoint:CGPointMake(14.5, 17.0)];
+            [box addLineToPoint:CGPointMake(12.0, 19.7)];
+            [box addLineToPoint:CGPointMake(9.5, 17.0)];
+            [box addLineToPoint:CGPointMake(6.6, 17.0)];
+            [box addQuadCurveToPoint:CGPointMake(3.6, 14.0) controlPoint:CGPointMake(3.6, 17.0)];
+            [box addLineToPoint:CGPointMake(3.6, 5.8)];
+            [box addQuadCurveToPoint:CGPointMake(6.6, 2.8) controlPoint:CGPointMake(3.6, 2.8)];
+            [box closePath];
+            box.lineWidth = sw;
+            box.lineJoinStyle = kCGLineJoinRound;
+            UIBezierPath *dash = [UIBezierPath bezierPath];
+            [dash moveToPoint:CGPointMake(8.6, 9.9)];
+            [dash addLineToPoint:CGPointMake(15.4, 9.9)];
+            dash.lineWidth = 2.05;
+            dash.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [box fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [dash stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                [box stroke];
+                [dash stroke];
+            }
+            break;
+        }
+        case 3: { // TikTok Profile: minimalist unringed head + closed arched shoulders (exact 图四 #5)
+            UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(8.4, 2.6, 7.2, 7.2)];
+            UIBezierPath *body = [UIBezierPath bezierPath];
+            [body moveToPoint:CGPointMake(4.4, 18.6)];
+            [body addCurveToPoint:CGPointMake(19.6, 18.6)
+                    controlPoint1:CGPointMake(4.6, 11.4)
+                    controlPoint2:CGPointMake(19.4, 11.4)];
+            [body addQuadCurveToPoint:CGPointMake(18.6, 19.6) controlPoint:CGPointMake(19.6, 19.6)];
+            [body addLineToPoint:CGPointMake(5.4, 19.6)];
+            [body addQuadCurveToPoint:CGPointMake(4.4, 18.6) controlPoint:CGPointMake(4.4, 19.6)];
+            [body closePath];
+            head.lineWidth = sw;
+            body.lineWidth = sw;
+            body.lineJoinStyle = kCGLineJoinRound;
+            if (selected) {
+                [head fill];
+                [body fill];
+            } else {
+                [head stroke];
+                [body stroke];
+            }
+            break;
+        }
+        case 4: { // TikTok-stroke Shopping Bag
+            UIBezierPath *bag = FQXDockShoppingBagBody(CGRectMake(4.0, 6.4, 16.0, 13.0), 2.8);
+            UIBezierPath *handle = FQXDockShoppingBagHandle(12.0, 1.8, 6.4, 3.4);
+            bag.lineWidth = sw;
+            handle.lineWidth = sw;
+            handle.lineCapStyle = kCGLineCapRound;
+            [handle stroke];
+            if (selected) {
+                [bag fill];
+            } else {
+                [bag stroke];
+            }
+            break;
+        }
+        default: { // TikTok Friends: dual geometric people (exact 图四 #2)
+            UIBezierPath *mainHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(5.8, 3.6, 6.0, 6.0)];
+            UIBezierPath *mainBody = [UIBezierPath bezierPath];
+            [mainBody moveToPoint:CGPointMake(3.2, 19.0)];
+            [mainBody addCurveToPoint:CGPointMake(14.4, 19.0)
+                        controlPoint1:CGPointMake(3.4, 11.8)
+                        controlPoint2:CGPointMake(14.2, 11.8)];
+            [mainBody closePath];
+            UIBezierPath *subHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(13.8, 5.2, 4.8, 4.8)];
+            UIBezierPath *subBody = [UIBezierPath bezierPath];
+            [subBody moveToPoint:CGPointMake(14.6, 13.0)];
+            [subBody addQuadCurveToPoint:CGPointMake(20.6, 18.8) controlPoint:CGPointMake(20.2, 13.2)];
+            mainHead.lineWidth = 1.85;
+            mainBody.lineWidth = 1.85;
+            subHead.lineWidth = 1.8;
+            subBody.lineWidth = 1.8;
+            mainBody.lineJoinStyle = kCGLineJoinRound;
+            subBody.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [subHead fill];
+                [subBody addLineToPoint:CGPointMake(14.2, 18.8)];
+                [subBody closePath];
+                [subBody fill];
+                [mainHead fill];
+                [mainBody fill];
+            } else {
+                [mainHead stroke];
+                [mainBody stroke];
+                [subHead stroke];
+                [subBody stroke];
+            }
+            break;
+        }
+    }
+}
+
+static NSCache<NSString *, UIImage *> *FQXDockCustomGlyphCache(void) {
+    static NSCache<NSString *, UIImage *> *cache = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 64;
+    });
+    return cache;
+}
+
+static UIImage *FQXDockCustomStyleGlyph(NSInteger iconStyle, NSString *title, CGFloat symPt, BOOL selected, UIColor *color) {
+    if (iconStyle <= FQXDockIconStyleDefault || !color) return nil;
+    NSInteger slot = FQXDockSlotKindForTitle(title);
+    if (slot < 0) return nil;
+
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) {
+        CGFloat w = 0;
+        if ([color getWhite:&w alpha:&a]) { r = g = b = w; }
+    }
+    NSString *cacheKey = [NSString stringWithFormat:@"%ld|%ld|%.1f|%d|%02x%02x%02x%02x",
+                          (long)iconStyle, (long)slot, symPt, selected ? 1 : 0,
+                          (unsigned)(r * 255.0 + 0.5), (unsigned)(g * 255.0 + 0.5),
+                          (unsigned)(b * 255.0 + 0.5), (unsigned)(a * 255.0 + 0.5)];
+    UIImage *cached = [FQXDockCustomGlyphCache() objectForKey:cacheKey];
+    if (cached) return cached;
+
+    CGFloat scale = MAX(0.75, MIN(1.45, symPt / 19.0));
+    CGSize canvas = CGSizeMake(ceil(24.0 * scale), ceil(22.0 * scale));
+    UIGraphicsImageRendererFormat *fmt = UIGraphicsImageRendererFormat.preferredFormat;
+    fmt.opaque = NO;
+    UIImage *img = [[[UIGraphicsImageRenderer alloc] initWithSize:canvas format:fmt]
+        imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            CGContextRef cg = ctx.CGContext;
+            CGContextSaveGState(cg);
+            CGFloat ox = (canvas.width - 24.0 * scale) * 0.5;
+            CGFloat oy = (canvas.height - 22.0 * scale) * 0.5;
+            CGContextTranslateCTM(cg, ox, oy);
+            CGContextScaleCTM(cg, scale, scale);
+            if (iconStyle == FQXDockIconStyleInstagram) {
+                FQXDrawInstagramDockIcon(cg, slot, selected, color);
+            } else if (iconStyle == FQXDockIconStyleBilibili) {
+                FQXDrawBilibiliDockIcon(cg, slot, selected, color);
+            } else if (iconStyle == FQXDockIconStyleTikTok) {
+                FQXDrawTikTokDockIcon(cg, slot, selected, color);
+            }
+            CGContextRestoreGState(cg);
+        }];
+    UIImage *orig = [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    if (orig) [FQXDockCustomGlyphCache() setObject:orig forKey:cacheKey];
+    return orig;
+}
+
 static UIImage *FQXDockGlyph(NSString *title, UIButton *sourceButton, CGFloat symPt, BOOL selected, UIColor *color) {
+    NSInteger iconStyle = FQXCurrentDockIconStyle();
+    if (iconStyle != FQXDockIconStyleDefault) {
+        UIImage *custom = FQXDockCustomStyleGlyph(iconStyle, title, symPt, selected, color);
+        if (custom) return custom;
+    }
     NSString *symName = FQXDockSymbolNameForTitle(title, selected);
     UIImage *icon = nil;
     if (symName) {
@@ -4002,9 +4619,10 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
         ? [self->_capsuleHostIndices indexOfObject:@(hostSel)] : hostSel;
     FQXDockMaterialMode curMode = FQXCurrentDockMaterialMode();
     NSInteger curEffSel = FQXEffectiveDockSelectionTintStyle();
-    NSString *visualSig = [NSString stringWithFormat:@"%lu|%d|%ld|%ld|%ld|%.1f|%.2f|%lu|%@",
+    NSInteger curIconStyle = FQXCurrentDockIconStyle();
+    NSString *visualSig = [NSString stringWithFormat:@"%lu|%d|%ld|%ld|%ld|%ld|%.1f|%.2f|%lu|%@",
                            (unsigned long)count, isDark ? 1 : 0, (long)curMode, (long)curEffSel,
-                           (long)displayMode, ptSize, baseScale,
+                           (long)curIconStyle, (long)displayMode, ptSize, baseScale,
                            (unsigned long)(selectedSlot == NSNotFound ? 999 : selectedSlot),
                            self->_dockSignature ?: @""];
     if (self->_feedSlotVisualsSig && [self->_feedSlotVisualsSig isEqualToString:visualSig]) {
@@ -4948,7 +5566,8 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
     BOOL lightBase = (FQXDockMaterialUsesVideoLightBase((int)mode) != 0);
     NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
     BOOL roseSel = (effSel != FQXSelectionTintStyleDefault);
-    self->_dockAppliedInkState = (isDark ? 1 : 0) | ((NSInteger)mode << 1) | (effSel << 5);
+    NSInteger iconStyle = FQXCurrentDockIconStyle();
+    self->_dockAppliedInkState = (isDark ? 1 : 0) | ((NSInteger)mode << 1) | (effSel << 5) | (iconStyle << 8);
     CGFloat white = isDark ? 1.0 : 0.0;
     UIColor *selectedInk = (lightBase || roseSel)
         ? FQXVideoInkUIColor(1.0)
@@ -5962,7 +6581,8 @@ static const char FQXDockTouchBeganKey = 0;
             UIUserInterfaceStyle desiredStyleFast = [self desiredDockGlassStyle];
             FQXDockMaterialMode curDockModeFast = FQXCurrentDockMaterialMode();
             NSInteger curDockSelFast = FQXEffectiveDockSelectionTintStyle();
-            NSInteger desiredInkFast = ([self isDarkDock] ? 1 : 0) | ((NSInteger)curDockModeFast << 1) | (curDockSelFast << 5);
+            NSInteger curDockIconFast = FQXCurrentDockIconStyle();
+            NSInteger desiredInkFast = ([self isDarkDock] ? 1 : 0) | ((NSInteger)curDockModeFast << 1) | (curDockSelFast << 5) | (curDockIconFast << 8);
             if (proxyStable && self->_dockAppliedStyle == desiredStyleFast &&
                 self->_dockAppliedInkState == desiredInkFast) {
                 self->_feedNeedsPostMotionSync = YES;
@@ -6007,7 +6627,8 @@ static const char FQXDockTouchBeganKey = 0;
 
     FQXDockMaterialMode curDockMode = FQXCurrentDockMaterialMode();
     NSInteger curDockSel = FQXEffectiveDockSelectionTintStyle();
-    NSInteger desiredInk = ([self isDarkDock] ? 1 : 0) | ((NSInteger)curDockMode << 1) | (curDockSel << 5);
+    NSInteger curDockIcon = FQXCurrentDockIconStyle();
+    NSInteger desiredInk = ([self isDarkDock] ? 1 : 0) | ((NSInteger)curDockMode << 1) | (curDockSel << 5) | (curDockIcon << 8);
     BOOL inkChanged = (self->_dockAppliedInkState != desiredInk);
     BOOL itemsRebuilt = [self syncDockItems];
     if (inkChanged && !itemsRebuilt) {
@@ -18330,6 +18951,64 @@ static void FQXApplyShelfEditVisibilityForHeader(UIView *header) {
 
 static void FQXFixShelfHeaderEditFilterOverlap(UIView *header);
 
+static const char FQXK_FQXShelfAdaptHiddenByUsKey = 0;
+#define FQXShelfAdaptHiddenByUsKey ((const void *)&FQXK_FQXShelfAdaptHiddenByUsKey)
+static const char FQXK_FQXShelfAdaptCollapsedHeightKey = 0;
+#define FQXShelfAdaptCollapsedHeightKey ((const void *)&FQXK_FQXShelfAdaptCollapsedHeightKey)
+
+static void FQXCollectShelfAdaptBannerText(UIView *view, NSInteger depth, int *hasHeading, int *hasAdaptedFrom, int *hasVideoCue) {
+    if (![view isKindOfClass:UIView.class] || depth > 5) return;
+    if (*hasHeading || (*hasAdaptedFrom && *hasVideoCue)) return;
+    if (depth > 0 && [view isKindOfClass:UICollectionView.class]) return;
+    NSString *text = nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *l = (UILabel *)view;
+        text = l.text.length ? l.text : l.attributedText.string;
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *b = (UIButton *)view;
+        text = [b titleForState:UIControlStateNormal] ?: b.titleLabel.text;
+    }
+    if (text.length) {
+        if ([text containsString:@"你看过的小说上架改编剧了"] || [text containsString:@"上架改编剧了"] ||
+            [text containsString:@"看过的小说上架"] || [text containsString:@"看过的小说改编"]) {
+            *hasHeading = 1;
+        }
+        if ([text containsString:@"改编自《"] || [text containsString:@"改编自"]) {
+            *hasAdaptedFrom = 1;
+        }
+        if ([text containsString:@"去观看"] || [text containsString:@"漫剧"] ||
+            [text containsString:@"短剧"] || [text containsString:@"播放"]) {
+            *hasVideoCue = 1;
+        }
+        if (FQXShelfAdaptationTextMatches(*hasHeading, *hasAdaptedFrom, *hasVideoCue)) return;
+    }
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class]) continue;
+        FQXCollectShelfAdaptBannerText(sub, depth + 1, hasHeading, hasAdaptedFrom, hasVideoCue);
+        if (FQXShelfAdaptationTextMatches(*hasHeading, *hasAdaptedFrom, *hasVideoCue)) return;
+    }
+}
+
+static BOOL FQXViewIsShelfAdaptationBannerSubview(UIView *view, UIView *header, UIView *clip) {
+    if (![view isKindOfClass:UIView.class] || view == header || view == clip) return NO;
+    if ([view isKindOfClass:UIVisualEffectView.class]) return NO;
+    static Class filterCls = Nil, subHeaderCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        filterCls = objc_lookUpClass("SSBookShelfFilterHeaderView");
+        subHeaderCls = objc_lookUpClass("SS525BookShelfSubHeaderView");
+    });
+    if ((filterCls && [view isKindOfClass:filterCls]) ||
+        (subHeaderCls && [view isKindOfClass:subHeaderCls])) {
+        return NO;
+    }
+    NSString *clsName = NSStringFromClass([view class]) ?: @"";
+    if ([clsName containsString:@"SeriesOriginalBanner"]) return YES;
+    int hasHeading = 0, hasAdaptedFrom = 0, hasVideoCue = 0;
+    FQXCollectShelfAdaptBannerText(view, 0, &hasHeading, &hasAdaptedFrom, &hasVideoCue);
+    return FQXShelfAdaptationTextMatches(hasHeading, hasAdaptedFrom, hasVideoCue) != 0;
+}
+
 static void FQXApplyShelfFunctionCellLayout(UIView *cell) {
     if (![cell isKindOfClass:UIView.class]) return;
     [FQXTrackedShelfFunctionCells() addObject:cell];
@@ -18339,6 +19018,35 @@ static void FQXApplyShelfFunctionCellLayout(UIView *cell) {
         FQXFixShelfHeaderEditFilterOverlap(header);
     }
     UIView *clip = FQXObjGet(cell, "filterClipView");
+    BOOL hideAdaptation = !FQXShelfOptionEnabled(@"FanqieX.ShelfAdaptationCard.1");
+    CGFloat collapsedAdaptH = 0.0;
+    CGFloat hiddenBannerMinY = CGFLOAT_MAX;
+    CGFloat hiddenBannerMaxY = 0.0;
+    UIView *container = [cell isKindOfClass:UICollectionViewCell.class] ? ((UICollectionViewCell *)cell).contentView : cell;
+    NSArray<UIView *> *roots = (container && container != cell) ? @[container, cell] : @[cell];
+    for (UIView *r in roots) {
+        for (UIView *sub in r.subviews) {
+            if (sub == container) continue;
+            if (FQXViewIsShelfAdaptationBannerSubview(sub, header, clip)) {
+                FQXShelfApplyControlHidden(sub, FQXShelfAdaptHiddenByUsKey, hideAdaptation);
+                if (hideAdaptation) {
+                    CGRect sf = [sub convertRect:sub.bounds toView:cell];
+                    if (CGRectGetHeight(sf) > 8.0) {
+                        hiddenBannerMinY = MIN(hiddenBannerMinY, CGRectGetMinY(sf));
+                        hiddenBannerMaxY = MAX(hiddenBannerMaxY, CGRectGetMaxY(sf));
+                    }
+                }
+            } else if (!hideAdaptation && objc_getAssociatedObject(sub, FQXShelfAdaptHiddenByUsKey)) {
+                FQXShelfApplyControlHidden(sub, FQXShelfAdaptHiddenByUsKey, NO);
+            }
+        }
+    }
+    if (hideAdaptation && hiddenBannerMaxY > hiddenBannerMinY + 8.0) {
+        collapsedAdaptH = (hiddenBannerMaxY - hiddenBannerMinY) + 8.0;
+    }
+    objc_setAssociatedObject(cell, FQXShelfAdaptCollapsedHeightKey,
+                             collapsedAdaptH > 1.0 ? @(collapsedAdaptH) : nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if ([clip isKindOfClass:UIView.class]) {
         BOOL hideRow3 = FQXShelfRow3AllHidden();
         FQXShelfApplyControlHidden(clip, FQXShelfHiddenByUsKey, hideRow3);
@@ -18356,6 +19064,15 @@ static void FQXApplyShelfFunctionCellLayout(UIView *cell) {
                 CGRect cf = clip.frame;
                 cf.origin.y = 2.0;
                 clip.frame = cf;
+            } else if (collapsedAdaptH > 1.0 && CGRectGetMinY(clip.frame) >= hiddenBannerMinY - 2.0) {
+                CGFloat floorY = ([header isKindOfClass:UIView.class] && !header.hidden)
+                    ? (CGRectGetMaxY(header.frame) + 4.0) : 2.0;
+                CGRect cf = clip.frame;
+                CGFloat targetY = MAX(floorY, cf.origin.y - collapsedAdaptH);
+                if (fabs(cf.origin.y - targetY) > 0.5) {
+                    cf.origin.y = targetY;
+                    clip.frame = cf;
+                }
             }
         }
     }
@@ -20388,6 +21105,17 @@ static CGSize HookShelfSubSizeForItem(UIViewController *self, SEL _cmd, UICollec
     BOOL row2IncludedInSize = (size.height >= baseHeight + 24.0);
     BOOL durEnabled = FQXShelfReadingDurationEnabled();
     BOOL hideRow3 = FQXShelfRow3AllHidden();
+
+    if (!FQXShelfOptionEnabled(@"FanqieX.ShelfAdaptationCard.1")) {
+        CGFloat adaptCollapse = 0.0;
+        for (UIView *fnCell in FQXTrackedShelfFunctionCells().allObjects) {
+            NSNumber *h = objc_getAssociatedObject(fnCell, FQXShelfAdaptCollapsedHeightKey);
+            if (h && h.doubleValue > adaptCollapse) adaptCollapse = h.doubleValue;
+        }
+        if (adaptCollapse > 8.0 && size.height > adaptCollapse + 32.0) {
+            size.height = MAX(36.0, size.height - adaptCollapse);
+        }
+    }
 
     if (hideRow3) {
         if (!row2IncludedInSize) {
@@ -27973,6 +28701,7 @@ static void (*OrigWindowAddSubviewForShare)(id, SEL, id);
 static void HookWindowAddSubviewForShare(UIWindow *window, SEL cmd, UIView *subview) {
     if (OrigWindowAddSubviewForShare) OrigWindowAddSubviewForShare(window, cmd, subview);
     if (!window || !subview) return;
+    FQXInspectWindowAddedSubviewForAudioCoin(subview);
     NSString *winName = NSStringFromClass(window.class) ?: @"";
     if ([winName containsString:@"Keyboard"] || [winName containsString:@"Effects"]) return;
     FQXScheduleCandidateShareInspection(subview);
@@ -28733,6 +29462,7 @@ static CGRect FQXAudioCardColumnBounds(UIView *view) {
 
 static void FQXApplyAudioNavigationGlass(UIView *nav) {
     if (![nav isKindOfClass:UIView.class]) return;
+    FQXSyncAudioNavigationCoinUI(nav);
     FQXTrackAudioView(nav);
     BOOL enabled = FQXAudioGlassEnabled();
     FQXAudioSetUnclipped(nav, enabled);
