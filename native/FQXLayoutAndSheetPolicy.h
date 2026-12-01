@@ -608,11 +608,21 @@ static inline int FQXAudioSheetCardGeometryValid(double cardMinY,
         return 0;
     }
     if (winWidth < 200.0 || winHeight < 300.0) return 0;
-    return (cardWidth >= winWidth - 36.0 &&
+    return (cardWidth >= winWidth - 64.0 &&
             cardHeight >= 120.0 &&
-            cardHeight <= winHeight * 0.94 &&
-            cardMinY >= 24.0 &&
-            cardMaxY >= winHeight - 64.0) ? 1 : 0;
+            cardHeight <= winHeight - 16.0 &&
+            cardMinY >= 16.0 &&
+            cardMaxY >= winHeight - 88.0) ? 1 : 0;
+}
+
+static inline int FQXAudioSheetCardUsesFloatingCorners(double cardMaxY,
+                                                       double cardWidth,
+                                                       double winWidth,
+                                                       double winHeight) {
+    if (!isfinite(cardMaxY) || !isfinite(cardWidth) || !isfinite(winWidth) || !isfinite(winHeight)) {
+        return 0;
+    }
+    return (cardMaxY < winHeight - 10.0 && cardWidth < winWidth - 8.0) ? 1 : 0;
 }
 
 /* Guard against false-positive styling of the main audiobook player body
@@ -621,6 +631,74 @@ static inline int FQXAudioSheetCandidateIsMainPlayer(int isScrollView,
                                                      int isCategoryContainer,
                                                      int containsMainPlayerControls) {
     return (isScrollView || isCategoryContainer || containsMainPlayerControls) ? 1 : 0;
+}
+
+/* Context-aware comment sheet material & blur resolution:
+   When the audiobook player is active, chapter comments ("章评") follow
+   AudioSheetMaterial / AudioSheetBlur even if CommentMaterialStyle is Native (0).
+   Outside the audiobook player, Reader & Short Drama comments follow CommentMaterialStyle / CommentBlur. */
+static inline int FQXResolveEffectiveCommentMaterialForContext(int glassDisabled,
+                                                               int commentMaterialStyle,
+                                                               int inAudioPlayer,
+                                                               int audioSheetMaterialStyle) {
+    if (glassDisabled) return 0;
+    int style = inAudioPlayer ? audioSheetMaterialStyle : commentMaterialStyle;
+    if (style == 3) style = 0;
+    if (inAudioPlayer) {
+        if (style != 0 && style != 1 && style != 2 && style != 4) style = 1;
+    } else {
+        if (style != 0 && style != 1 && style != 2 && style != 4) style = 0;
+    }
+    return style;
+}
+
+static inline int FQXResolveEffectiveCommentBlurForContext(int inAudioPlayer,
+                                                           int audioSheetBlurPercent,
+                                                           int commentBlurPercent) {
+    return FQXBlurPercent(inAudioPlayer ? audioSheetBlurPercent : commentBlurPercent);
+}
+
+/* Neutral surface cleanup classification inside audiobook secondary half-sheets:
+   0 = Keep (colored accents, hairlines, tiny icons/checkboxes)
+   1 = ClearTransparent (containers, bars, full/medium white panels, plain wrappers)
+   2 = TranslucentChip (rounded secondary tiles/pills/segmented buttons without solid white box) */
+enum {
+    FQXAudioSheetViewActionKeep = 0,
+    FQXAudioSheetViewActionClearTransparent = 1,
+    FQXAudioSheetViewActionTranslucentChip = 2,
+};
+
+static inline int FQXClassifyAudioSheetNeutralView(int isContainerClass,
+                                                   int isNeutralBg,
+                                                   int isPureSheetSurface,
+                                                   int isRoundedOrButton,
+                                                   int isButtonOrControl,
+                                                   int hasVisibleBorder,
+                                                   double width,
+                                                   double height,
+                                                   double sheetWidth,
+                                                   double sheetHeight) {
+    (void)sheetHeight;
+    if (isContainerClass) return FQXAudioSheetViewActionClearTransparent;
+    if (!isNeutralBg) return FQXAudioSheetViewActionKeep;
+    if (!isfinite(width) || !isfinite(height) || !isfinite(sheetWidth) || sheetWidth <= 0.0) {
+        return FQXAudioSheetViewActionKeep;
+    }
+    if (width < 12.0 || height < 12.0) return FQXAudioSheetViewActionKeep;
+    if (width <= 26.0 && height <= 26.0) return FQXAudioSheetViewActionKeep;
+    if (isRoundedOrButton &&
+        width >= 36.0 && width <= sheetWidth - 12.0 &&
+        height >= 24.0 && height <= 116.0) {
+        if (!isPureSheetSurface) {
+            return FQXAudioSheetViewActionTranslucentChip;
+        }
+        if (width < sheetWidth * 0.72 && height <= 96.0 &&
+            (isButtonOrControl || hasVisibleBorder)) {
+            return FQXAudioSheetViewActionTranslucentChip;
+        }
+        return FQXAudioSheetViewActionClearTransparent;
+    }
+    return FQXAudioSheetViewActionClearTransparent;
 }
 
 /* Calibrated reference video palette (YouTube pill bar white-balanced against #FFFFFF play glyph):

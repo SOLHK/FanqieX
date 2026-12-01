@@ -1011,6 +1011,23 @@ static BOOL FQXAudioGlassEnabled(void) {
     return FQXGlassEnabled() && FQXHotPrefsSnapshot().audioLiquidGlass;
 }
 
+static UIViewController *FQXFindVisibleAudioPlayVCInWindow(UIWindow *window);
+
+static BOOL FQXIsInAudioPlayerWindow(UIWindow *window) {
+    if (!window) return NO;
+    return FQXFindVisibleAudioPlayVCInWindow(window) != nil;
+}
+
+static FQXCommentMaterialStyle FQXEffectiveCommentMaterialStyleForWindow(UIWindow *window) {
+    BOOL inAudio = FQXIsInAudioPlayerWindow(window);
+    int resolved = FQXResolveEffectiveCommentMaterialForContext(
+        FQXHotPrefsSnapshot().glassDisabled ? 1 : 0,
+        (int)FQXCurrentCommentMaterialStyle(),
+        inAudio ? 1 : 0,
+        (int)FQXCurrentAudioSheetMaterialStyle());
+    return (FQXCommentMaterialStyle)resolved;
+}
+
 static BOOL FQXCommentStylingEnabled(void) {
     if (FQXHotPrefsSnapshot().glassDisabled) return NO;
     FQXCommentMaterialStyle style = FQXCurrentCommentMaterialStyle();
@@ -1019,8 +1036,23 @@ static BOOL FQXCommentStylingEnabled(void) {
     return FQXGlassEnabled();
 }
 
-static FQXCommentMaterialStyle FQXComposerEffectiveMaterialStyle(void) {
-    FQXCommentMaterialStyle style = FQXCurrentCommentMaterialStyle();
+static BOOL FQXCommentStylingEnabledForWindow(UIWindow *window) {
+    if (!window) return FQXCommentStylingEnabled();
+    FQXCommentMaterialStyle style = FQXEffectiveCommentMaterialStyleForWindow(window);
+    if (style == FQXCommentMaterialNative) return NO;
+    if (style == FQXCommentMaterialGaussianBlur) return YES;
+    return FQXGlassEnabled();
+}
+
+static BOOL FQXCommentStylingEnabledForView(UIView *view) {
+    if (!view) return FQXCommentStylingEnabled();
+    return view.window ? FQXCommentStylingEnabledForWindow(view.window) : FQXCommentStylingEnabled();
+}
+
+static FQXCommentMaterialStyle FQXComposerEffectiveMaterialStyleForWindow(UIWindow *window) {
+    FQXCommentMaterialStyle style = window
+        ? FQXEffectiveCommentMaterialStyleForWindow(window)
+        : FQXCurrentCommentMaterialStyle();
     if (style == FQXCommentMaterialGaussianBlur) return FQXCommentMaterialGaussianBlur;
     if (FQXIsNativeGlassCommentStyle(style) && FQXGlassEnabled()) return style;
     return FQXGlassEnabled() ? FQXCommentMaterialClearGlass : FQXCommentMaterialGaussianBlur;
@@ -1420,7 +1452,7 @@ static void FQXApplyCommentCornerConfig(UIVisualEffectView *surface,
             if (rad) config = ((id (*)(id, SEL, id))objc_msgSend)(cornerCls, uniformSel, rad);
         }
     } else if (kind == FQXCommentCornerTopSheet) {
-        CGFloat topR = (radius >= 8.0 && radius <= 22.0) ? radius : 14.0;
+        CGFloat topR = (radius >= 8.0 && radius <= 24.0) ? radius : 14.0;
         id topRad = nil;
         if (useConcentric && [radiusCls respondsToSelector:minConcSel]) {
             topRad = ((id (*)(id, SEL, CGFloat))objc_msgSend)(radiusCls, minConcSel, topR);
@@ -1452,15 +1484,13 @@ static UIVisualEffect *FQXBuildCommentGlassEffect(FQXCommentMaterialStyle matSty
     return FQXMakeGlassEffect(1, interactive, tint);
 }
 
-static UIViewController *FQXFindVisibleAudioPlayVCInWindow(UIWindow *window);
 static NSInteger FQXCurrentAudioSheetBlurPercent(void);
 
 static NSInteger FQXEffectiveCommentOrAudioSheetBlur(UIView *view) {
-    if (FQXCurrentCommentMaterialStyle() == FQXCommentMaterialNative &&
-        FQXFindVisibleAudioPlayVCInWindow(view.window) != nil) {
-        return FQXCurrentAudioSheetBlurPercent();
-    }
-    return FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:CommentBlurPrefKey]);
+    return FQXResolveEffectiveCommentBlurForContext(
+        FQXIsInAudioPlayerWindow(view.window) ? 1 : 0,
+        (int)FQXCurrentAudioSheetBlurPercent(),
+        (int)FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:CommentBlurPrefKey]));
 }
 
 static void FQXConfigureGaussianCommentBlur(FQXBackdropBlurView *surface) {
@@ -1651,7 +1681,7 @@ static void FQXSyncCommentSurface(UIVisualEffectView *surface,
         if ([s isKindOfClass:FQXCommentGlassSurfaceView.class]) {
             ((FQXCommentGlassSurfaceView *)s)->_isMaterializing = NO;
         }
-        if (!s.superview || !FQXCommentStylingEnabled()) return;
+        if (!s.superview || !FQXCommentStylingEnabledForWindow(s.window)) return;
         UIUserInterfaceStyle liveStyle =
             (matStyle == FQXCommentMaterialClearGlass)
                 ? UIUserInterfaceStyleDark
@@ -1707,22 +1737,24 @@ static void FQXRefreshCommentBlurStrengthOnly(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshCommentBlurStrengthOnly(); });
         return;
     }
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
     BOOL dark = FQXCommentsUseDarkTheme();
-    if (FQXIsNativeGlassCommentStyle(matStyle) && FQXGlassEnabled()) {
+    if (FQXGlassEnabled()) {
         for (FQXCommentGlassSurfaceView *glass in FQXTrackedCommentGlassSurfaces().allObjects) {
             if (!glass.superview) continue;
-            FQXSyncCommentSupplementalBlur(glass, glass->_cornerKind, glass->_cornerRadius, dark);
+            FQXCommentMaterialStyle effMat = FQXEffectiveCommentMaterialStyleForWindow(glass.window);
+            if (FQXIsNativeGlassCommentStyle(effMat)) {
+                FQXSyncCommentSupplementalBlur(glass, glass->_cornerKind, glass->_cornerRadius, dark);
+            }
         }
-        return;
     }
-    BOOL active = (matStyle == FQXCommentMaterialGaussianBlur) ||
-                  (FQXCurrentCommentComposerStyle() != FQXCommentComposerNative && !FQXGlassEnabled());
-    if (!active) return;
-    NSInteger strength = UIAccessibilityIsReduceTransparencyEnabled() ? 100
-        : FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:CommentBlurPrefKey]);
+    BOOL reduceTrans = UIAccessibilityIsReduceTransparencyEnabled();
     for (FQXBackdropBlurView *blur in FQXTrackedCommentBlurViews().allObjects) {
         if (!blur->_commentPureMode || !blur.superview) continue;
+        FQXCommentMaterialStyle effMat = FQXEffectiveCommentMaterialStyleForWindow(blur.window);
+        BOOL active = (effMat == FQXCommentMaterialGaussianBlur) ||
+                      (FQXCurrentCommentComposerStyle() != FQXCommentComposerNative && !FQXGlassEnabled());
+        if (!active) continue;
+        NSInteger strength = reduceTrans ? 100 : FQXEffectiveCommentOrAudioSheetBlur(blur);
         [blur configurePercent:strength dark:dark baseTint:0.0 maxTint:0.0 chromeBorder:NO];
     }
 }
@@ -2100,15 +2132,16 @@ static FQXBackdropBlurView *FQXNewSheetBlur(void) {
     return blur;
 }
 
-static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gaussian,
-                            NSInteger strength, BOOL dark, CGFloat maxGlassTint, CGFloat radius) {
+static void FQXSyncSheetBlurWithCornerKind(UIView *host, UIVisualEffectView *surface, BOOL gaussian,
+                                          NSInteger strength, BOOL dark, CGFloat maxGlassTint,
+                                          CGFloat radius, FQXCommentCornerKind cornerKind) {
     if (!host || !surface) return;
     CGRect frame = host.bounds;
     if (surface.superview != host || host.subviews.firstObject != surface) {
         [host insertSubview:surface atIndex:0];
     }
     if (!CGRectEqualToRect(surface.frame, frame)) surface.frame = frame;
-    FQXApplyCommentCornerConfig(surface, FQXCommentCornerTopSheet, radius);
+    FQXApplyCommentCornerConfig(surface, cornerKind, radius);
 
     if (gaussian) {
         FQXBackdropBlurView *blur = (FQXBackdropBlurView *)surface;
@@ -2124,7 +2157,7 @@ static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gau
     }
 
     FQXCommentGlassSurfaceView *glass = (FQXCommentGlassSurfaceView *)surface;
-    glass->_cornerKind = FQXCommentCornerTopSheet;
+    glass->_cornerKind = cornerKind;
     glass->_cornerRadius = radius;
     FQXBackdropBlurView *blur = glass->_supplementalBlur;
     if (strength <= 0 || UIAccessibilityIsReduceTransparencyEnabled()) {
@@ -2157,8 +2190,13 @@ static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gau
         CGRect contentBounds = surface.contentView.bounds;
         if (!CGRectEqualToRect(blur.frame, contentBounds)) blur.frame = contentBounds;
     }
-    FQXApplyCommentCornerConfig(blur, FQXCommentCornerTopSheet, radius);
+    FQXApplyCommentCornerConfig(blur, cornerKind, radius);
     [blur configurePercent:strength dark:dark baseTint:0.0 maxTint:maxGlassTint chromeBorder:NO];
+}
+
+static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gaussian,
+                            NSInteger strength, BOOL dark, CGFloat maxGlassTint, CGFloat radius) {
+    FQXSyncSheetBlurWithCornerKind(host, surface, gaussian, strength, dark, maxGlassTint, radius, FQXCommentCornerTopSheet);
 }
 
 static const char FQXK_FQXDockBackdropBlurViewKey = 0;
@@ -11493,6 +11531,7 @@ static void FQXRefreshAllAudioPlaySheets(void);
     FQXInvalidateHotPrefsCache();
     FQXRefreshAllAudioPlaySheets();
     FQXRefreshAllShareSheets();
+    FQXReapplyAllTrackedCommentGlass();
 }
 
 + (UIImage *)videoSelectedPillImageForSize:(CGSize)size {
@@ -22147,7 +22186,7 @@ static BOOL FQXHasOpaqueLightBadgeBackground(UIView *view) {
 }
 
 static void FQXStyleActiveCommentTextInput(UIView *view) {
-    if (!view || (!FQXCommentStylingEnabled() && FQXCurrentCommentComposerStyle() == FQXCommentComposerNative)) return;
+    if (!view || (!FQXCommentStylingEnabledForView(view) && FQXCurrentCommentComposerStyle() == FQXCommentComposerNative)) return;
     UIColor *targetInk = FQXPrimaryCommentTextColor();
     UIUserInterfaceStyle desiredUIStyle = FQXDesiredCommentInterfaceStyle();
     if ([view isKindOfClass:UITextView.class]) {
@@ -22279,13 +22318,14 @@ static NSAttributedString *FQXBoostAttributedString(NSAttributedString *src, UIT
 }
 
 static void FQXBoostCommentTypography(UIView *view, NSInteger depth) {
-    if (!FQXCommentStylingEnabled() || ![view isKindOfClass:UIView.class] || depth > 14) return;
-    if (FQXCurrentCommentMaterialStyle() == FQXCommentMaterialRegularGlass &&
+    if (!FQXCommentStylingEnabledForView(view) || ![view isKindOfClass:UIView.class] || depth > 14) return;
+    FQXCommentMaterialStyle effMat = FQXEffectiveCommentMaterialStyleForWindow(view.window);
+    if (effMat == FQXCommentMaterialRegularGlass &&
         !FQXCommentAppearanceOverrideActive()) return;
     if ([view isKindOfClass:UIVisualEffectView.class]) return;
     if (depth > 0 && FQXHasOpaqueLightBadgeBackground(view)) return;
 
-    NSUInteger mode = ((NSUInteger)FQXCurrentCommentMaterialStyle() << 1) | (FQXCommentsUseDarkTheme() ? 1u : 0u);
+    NSUInteger mode = ((NSUInteger)effMat << 1) | (FQXCommentsUseDarkTheme() ? 1u : 0u);
     UITraitCollection *traits = view.traitCollection;
     if ([view isKindOfClass:UILabel.class]) {
         UILabel *label = (UILabel *)view;
@@ -22556,7 +22596,9 @@ static void FQXNeutralizeHostEffectView(UIVisualEffectView *effectView, BOOL act
     }
     FQXClearCommentSurface(effectView, active);
     FQXClearCommentSurface(effectView.contentView, active);
-    FQXAudioSetHiddenTracked(effectView, active);
+    if (!active || effectView.contentView.subviews.count == 0) {
+        FQXAudioSetHiddenTracked(effectView, active);
+    }
 }
 
 static void FQXNeutralizeStrayBarGlass(UIView *view, UIVisualEffectView *keepGlass, BOOL active, NSInteger depth) {
@@ -22582,6 +22624,12 @@ static void FQXNeutralizeStrayBarGlass(UIView *view, UIVisualEffectView *keepGla
 
 static const char FQXK_SheetGlassKey = 0;
 #define SheetGlassKey ((const void *)&FQXK_SheetGlassKey)
+static const char FQXK_FQXAudioSheetSurfaceKey = 0;
+#define FQXAudioSheetSurfaceKey ((const void *)&FQXK_FQXAudioSheetSurfaceKey)
+static const char FQXK_FQXAudioSheetMarkedKey = 0;
+#define FQXAudioSheetMarkedKey ((const void *)&FQXK_FQXAudioSheetMarkedKey)
+static const char FQXK_FQXAudioSheetCleanedAncestorsKey = 0;
+#define FQXAudioSheetCleanedAncestorsKey ((const void *)&FQXK_FQXAudioSheetCleanedAncestorsKey)
 static const char FQXK_FQXBarIsFloatingPillKey = 0;
 #define FQXBarIsFloatingPillKey ((const void *)&FQXK_FQXBarIsFloatingPillKey)
 static const char FQXK_FQXComposerFloatingKey = 0;
@@ -22655,6 +22703,10 @@ static UIView *FQXEnclosingStyledCommentSheetForBar(UIView *toolbar) {
     for (UIView *cur = toolbar.superview; cur && cur != win; cur = cur.superview) {
         UIVisualEffectView *sheetGlass = objc_getAssociatedObject(cur, SheetGlassKey);
         if (sheetGlass && sheetGlass.superview == cur && !sheetGlass.hidden) {
+            return cur;
+        }
+        UIVisualEffectView *audioGlass = objc_getAssociatedObject(cur, FQXAudioSheetSurfaceKey);
+        if (audioGlass && audioGlass.superview == cur && !audioGlass.hidden) {
             return cur;
         }
     }
@@ -22745,7 +22797,7 @@ static BOOL FQXPlaceCommentComposerGlass(UIView *host, CGRect frame, CGFloat rad
 
     BOOL floatingDetached = (compStyle == FQXCommentComposerFloatingDetached);
     objc_setAssociatedObject(host, FQXComposerFloatingKey, @(floatingDetached), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    FQXCommentMaterialStyle matStyle = FQXComposerEffectiveMaterialStyle();
+    FQXCommentMaterialStyle matStyle = FQXComposerEffectiveMaterialStyleForWindow(host.window);
     BOOL darkTheme = FQXCommentsUseDarkTheme();
     FQXCommentCornerKind cornerKind = floatingDetached ? FQXCommentCornerFloatingCard : FQXCommentCornerTopSheet;
     CGFloat cornerRadius = floatingDetached ? 24.0 : (radius > 0.0 ? MIN(radius, 16.0) : 12.0);
@@ -22823,10 +22875,10 @@ static void FQXStyleCommentBar(UIView *toolbar) {
     UIView *emoji = FQXObjGet(toolbar, "textViewEmojiBtn") ?: FQXObjGet(toolbar, "emojiBtn");
     UIView *aigc = FQXObjGet(toolbar, "textViewAIGCImageBtn");
     UIView *bg = FQXObjGet(toolbar, "bgView");
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
+    FQXCommentMaterialStyle matStyle = FQXEffectiveCommentMaterialStyleForWindow(toolbar.window);
     CGFloat tbW = CGRectGetWidth(toolbar.bounds);
     CGFloat tbH = CGRectGetHeight(toolbar.bounds);
-    BOOL styled = toolbar.window && FQXCommentStylingEnabled() && tbW >= 44.0 && tbH >= 24.0;
+    BOOL styled = toolbar.window && FQXCommentStylingEnabledForWindow(toolbar.window) && tbW >= 44.0 && tbH >= 24.0;
     UIView *enclosingSheet = styled ? FQXEnclosingStyledCommentSheetForBar(toolbar) : nil;
     UIVisualEffectView *barGlass = objc_getAssociatedObject(toolbar, DramaComposerGlassKey);
     if (!styled) {
@@ -23054,7 +23106,7 @@ static BOOL FQXIsBarHiddenByComment(UIView *bar) {
 static void FQXSyncDockHiddenForCommentSheets(UIWindow *window, UIViewController *excludingVC) {
     if (!window) return;
     BOOL hasVisibleSheet = FQXHasVisibleCommentSheetInWindow(window, excludingVC);
-    BOOL shouldHideDock = FQXCommentStylingEnabled() && hasVisibleSheet;
+    BOOL shouldHideDock = FQXCommentStylingEnabledForWindow(window) && hasVisibleSheet;
     if (hasVisibleSheet) {
         [[FQXFeedDockPanController shared] cancelActivePan];
     }
@@ -23101,33 +23153,82 @@ static CGFloat FQXReadHostSheetCornerRadius(UIView *sheet, UIView *root) {
     return 14.0;
 }
 
-static UIViewController *FQXFindVisibleAudioPlayVCInWindow(UIWindow *window);
+static BOOL FQXColorIsNeutralSurface(UIColor *color, UITraitCollection *traits);
+static BOOL FQXIsAudioSheetDisallowedCardClass(UIView *view);
+static BOOL FQXViewIsInsideOrContainsMainAudioPlayer(UIView *view, UIViewController *audioVC);
+static void FQXScheduleCandidateShareInspection(UIView *candidate);
+static void FQXClearCommentCell(UIView *cell, BOOL clear);
+
+static NSMutableDictionary<NSString *, NSValue *> *gFQXDynamicCommentCellOrigLayouts = nil;
+
+static void HookDynamicCommentCellLayout(UIView *cell, SEL cmd) {
+    IMP orig = NULL;
+    if (gFQXDynamicCommentCellOrigLayouts) {
+        for (Class c = object_getClass(cell);
+             c && c != UICollectionViewCell.class && c != UITableViewCell.class && c != UIView.class;
+             c = class_getSuperclass(c)) {
+            NSValue *v = gFQXDynamicCommentCellOrigLayouts[NSStringFromClass(c) ?: @""];
+            if (v) { orig = (IMP)v.pointerValue; break; }
+        }
+    }
+    if (orig) ((void (*)(id, SEL))orig)(cell, cmd);
+    if (!cell.window || !FQXCommentStylingEnabledForView(cell)) return;
+    for (UIView *cur = cell.superview; cur; cur = cur.superview) {
+        if (objc_getAssociatedObject(cur, SheetGlassKey)) {
+            FQXClearCommentCell(cell, YES);
+            break;
+        }
+    }
+}
+
+static void FQXEnsureCommentCellClassHooked(UIView *cell) {
+    if (![cell isKindOfClass:UICollectionViewCell.class] &&
+        ![cell isKindOfClass:UITableViewCell.class] &&
+        ![cell isKindOfClass:UICollectionReusableView.class] &&
+        ![cell isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    Class cls = object_getClass(cell);
+    if (!cls || cls == UICollectionViewCell.class || cls == UITableViewCell.class ||
+        cls == UICollectionReusableView.class || cls == UITableViewHeaderFooterView.class) return;
+    NSString *name = NSStringFromClass(cls);
+    if (!name.length || [name hasPrefix:@"UI"] || [name hasPrefix:@"_UI"] ||
+        [name hasPrefix:@"FQX"] || [name hasPrefix:@"FanqieX"] ||
+        [name isEqualToString:@"FQCParagraphV1ListCell"] ||
+        [name isEqualToString:@"FQCParagraphReplyV1ListCell"] ||
+        [name isEqualToString:@"FQCShortVideoCommentCommonCell"] ||
+        [name isEqualToString:@"FQCShortVideoCommentInvisibleTipCell"] ||
+        [name isEqualToString:@"FQCCommentFoldCell"] ||
+        [name isEqualToString:@"FQCCommentEmptyCell"] ||
+        [name isEqualToString:@"FQCShortVideoCommentSeriesIntroCell"] ||
+        [name isEqualToString:@"FQCShortPlaySeriesCommentCell"]) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gFQXDynamicCommentCellOrigLayouts = [NSMutableDictionary dictionary]; });
+    if (gFQXDynamicCommentCellOrigLayouts[name]) return;
+    IMP orig = NULL;
+    if (FQXInstallOwnedHook(cls, @selector(layoutSubviews), NO, "v16@0:8",
+                            (IMP)HookDynamicCommentCellLayout, &orig) && orig) {
+        gFQXDynamicCommentCellOrigLayouts[name] = [NSValue valueWithPointer:(const void *)orig];
+    }
+}
 
 static BOOL FQXStyleGlassSheetWithRoot(UIView *sheet, UIView *root, BOOL commentSheet, BOOL readerSheet) {
     (void)readerSheet;
     if (!sheet) return NO;
     CGFloat commentRadius = commentSheet ? FQXReadHostSheetCornerRadius(sheet, root) : 22.0;
-    BOOL enabled = (commentSheet ? FQXCommentStylingEnabled() : FQXGlassEnabled()) &&
+    FQXCommentMaterialStyle matStyle = commentSheet
+        ? FQXEffectiveCommentMaterialStyleForWindow(sheet.window)
+        : FQXCommentMaterialClearGlass;
+    BOOL enabled = (commentSheet ? FQXCommentStylingEnabledForWindow(sheet.window) : FQXGlassEnabled()) &&
                    CGRectGetWidth(sheet.bounds) > 100.0 &&
                    CGRectGetHeight(sheet.bounds) > 72.0;
     if (commentSheet) {
         [FQXTrackedCommentSheetHosts() addObject:sheet];
     }
-    UIVisualEffectView *glass = nil;
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
-    BOOL audioSheetCommentFallback = NO;
-    if (commentSheet && !enabled && !FQXHotPrefsSnapshot().glassDisabled &&
-        FQXFindVisibleAudioPlayVCInWindow(sheet.window) != nil) {
-        FQXShareMaterialStyle audioStyle = FQXCurrentAudioSheetMaterialStyle();
-        if (audioStyle != FQXShareMaterialNative &&
-            CGRectGetWidth(sheet.bounds) > 100.0 &&
-            CGRectGetHeight(sheet.bounds) > 72.0) {
-            matStyle = (FQXCommentMaterialStyle)audioStyle;
-            enabled = YES;
-            audioSheetCommentFallback = YES;
-        }
+    if (commentSheet && enabled &&
+        (matStyle == FQXCommentMaterialClearGlass || matStyle == FQXCommentMaterialRegularGlass) &&
+        !FQXGlassEnabled()) {
+        matStyle = FQXCommentMaterialGaussianBlur;
     }
-    (void)audioSheetCommentFallback;
+    UIVisualEffectView *glass = nil;
     if (enabled) {
         if (commentSheet) {
             glass = FQXEnsureCommentSurface(sheet, SheetGlassKey, matStyle);
@@ -23258,23 +23359,94 @@ static void FQXSuppressCommentScrollEdgeEffects(UIScrollView *scrollView, BOOL s
     }
 }
 
+static void FQXClearCommentCellSubtreeDepth(UIView *view, CGFloat cellW, BOOL clear, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 4) return;
+    if ([view isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+        [view isKindOfClass:FQXBackdropBlurView.class] ||
+        [view isKindOfClass:UIImageView.class] ||
+        [view isKindOfClass:UISwitch.class] ||
+        [view isKindOfClass:UISlider.class]) {
+        return;
+    }
+    if ([view isKindOfClass:UIVisualEffectView.class]) {
+        FQXNeutralizeHostEffectView((UIVisualEffectView *)view, clear);
+        return;
+    }
+    if ([view isKindOfClass:UILabel.class]) {
+        if (clear) {
+            if (view.layer.cornerRadius < 3.0 &&
+                FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXClearCommentSurface(view, YES);
+            }
+        } else {
+            FQXClearCommentSurface(view, NO);
+        }
+        return;
+    }
+    if ([view isKindOfClass:UIControl.class]) {
+        // Preserve colored/rounded buttons; only clear wide neutral non-rounded control wrappers.
+        if (clear) {
+            CGFloat vw = CGRectGetWidth(view.bounds);
+            CGFloat vh = CGRectGetHeight(view.bounds);
+            if (vw >= cellW * 0.72 && vh >= 24.0 && view.layer.cornerRadius < 4.0 &&
+                FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXClearCommentSurface(view, YES);
+            }
+        } else {
+            FQXClearCommentSurface(view, NO);
+        }
+        return;
+    }
+    CGFloat vw = CGRectGetWidth(view.bounds);
+    CGFloat vh = CGRectGetHeight(view.bounds);
+    if (clear) {
+        BOOL neutralBg = FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection);
+        if (!neutralBg && view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.001) {
+            neutralBg = FQXColorIsNeutralSurface([UIColor colorWithCGColor:view.layer.backgroundColor], view.traitCollection);
+        }
+        if (neutralBg && vh >= 12.0 && (vw >= cellW * 0.45 || [view isMemberOfClass:UIView.class])) {
+            BOOL isSmallBadge = (vw <= 120.0 && vh <= 36.0 && view.layer.cornerRadius >= 4.0);
+            if (!isSmallBadge) {
+                FQXClearCommentSurface(view, YES);
+            }
+        }
+    } else {
+        FQXClearCommentSurface(view, NO);
+    }
+    for (UIView *sub in view.subviews) {
+        FQXClearCommentCellSubtreeDepth(sub, cellW, clear, depth + 1);
+    }
+}
+
 static void FQXClearCommentCell(UIView *cell, BOOL clear) {
     if (![cell isKindOfClass:UIView.class]) return;
+    if (clear) FQXEnsureCommentCellClassHooked(cell);
     FQXClearCommentSurface(cell, clear);
+    UIView *contentView = nil;
     if ([cell isKindOfClass:UICollectionViewCell.class]) {
         UICollectionViewCell *cvCell = (UICollectionViewCell *)cell;
+        contentView = cvCell.contentView;
         FQXClearCommentSurface(cvCell.contentView, clear);
         FQXClearCommentSurface(cvCell.backgroundView, clear);
         FQXClearCommentSurface(cvCell.selectedBackgroundView, clear);
-        CGFloat cellW = CGRectGetWidth(cvCell.bounds);
-        if (cellW > 60.0) {
-            for (UIView *sub in cvCell.contentView.subviews) {
-                if ([sub isMemberOfClass:UIView.class] &&
-                    CGRectGetWidth(sub.bounds) >= cellW * 0.85 &&
-                    CGRectGetHeight(sub.bounds) >= 16.0) {
-                    FQXClearCommentSurface(sub, clear);
-                }
-            }
+    } else if ([cell isKindOfClass:UITableViewCell.class]) {
+        UITableViewCell *tvCell = (UITableViewCell *)cell;
+        contentView = tvCell.contentView;
+        FQXClearCommentSurface(tvCell.contentView, clear);
+        FQXClearCommentSurface(tvCell.backgroundView, clear);
+        FQXClearCommentSurface(tvCell.selectedBackgroundView, clear);
+    } else if ([cell isKindOfClass:UITableViewHeaderFooterView.class]) {
+        UITableViewHeaderFooterView *hf = (UITableViewHeaderFooterView *)cell;
+        contentView = hf.contentView;
+        FQXClearCommentSurface(hf.contentView, clear);
+        FQXClearCommentSurface(hf.backgroundView, clear);
+    } else {
+        contentView = cell;
+    }
+    CGFloat cellW = CGRectGetWidth(cell.bounds);
+    if (contentView && cellW > 60.0) {
+        for (UIView *sub in contentView.subviews) {
+            FQXClearCommentCellSubtreeDepth(sub, cellW, clear, 0);
         }
     }
     UIView *cellBg = FQXRawIvarObj(cell, "_bgView");
@@ -23290,12 +23462,14 @@ static void FQXClearCommentCell(UIView *cell, BOOL clear) {
 }
 
 static void FQXClearReplyFooter(UIView *footer, BOOL clear) {
+    if (clear) FQXEnsureCommentCellClassHooked(footer);
     FQXClearCommentSurface(footer, clear);
     FQXClearCommentSurface(FQXObjGet(footer, "expandView"), clear);
-    if ([footer isKindOfClass:UICollectionReusableView.class]) {
+    if ([footer isKindOfClass:UICollectionReusableView.class] ||
+        [footer isKindOfClass:UITableViewHeaderFooterView.class]) {
+        CGFloat fw = CGRectGetWidth(footer.bounds);
         for (UIView *view in footer.subviews) {
-            if ([view isMemberOfClass:UIView.class] && CGRectGetWidth(view.bounds) >= CGRectGetWidth(footer.bounds) * 0.9)
-                FQXClearCommentSurface(view, clear);
+            FQXClearCommentCellSubtreeDepth(view, fw, clear, 0);
         }
     }
     if (clear) {
@@ -23310,16 +23484,33 @@ static void FQXClearCommentCollection(UIView *view, BOOL clear) {
     FQXClearCommentSurface(view, clear);
     if (![view isKindOfClass:UIScrollView.class]) return;
     FQXSuppressCommentScrollEdgeEffects((UIScrollView *)view, clear);
+    if ([view isKindOfClass:UITableView.class]) {
+        UITableView *tv = (UITableView *)view;
+        FQXClearCommentSurface(tv.backgroundView, clear);
+        if (tv.tableHeaderView) {
+            FQXClearCommentSurface(tv.tableHeaderView, clear);
+            FQXClearCommentCellSubtreeDepth(tv.tableHeaderView, CGRectGetWidth(tv.bounds), clear, 0);
+        }
+        if (tv.tableFooterView) {
+            FQXClearCommentSurface(tv.tableFooterView, clear);
+            FQXClearCommentCellSubtreeDepth(tv.tableFooterView, CGRectGetWidth(tv.bounds), clear, 0);
+        }
+        for (UITableViewCell *cell in tv.visibleCells) {
+            FQXClearCommentCell(cell, clear);
+        }
+        for (UIView *sub in tv.subviews) {
+            if ([sub isKindOfClass:UITableViewHeaderFooterView.class]) {
+                FQXClearReplyFooter(sub, clear);
+            }
+        }
+        return;
+    }
     if (![view isKindOfClass:UICollectionView.class]) return;
     UICollectionView *collection = (UICollectionView *)view;
     FQXClearCommentSurface(collection.backgroundView, clear);
-    Class playFooter = objc_lookUpClass("FQCShortPlayReplySectionFooterView");
-    Class videoFooter = objc_lookUpClass("FQCShortVideoCommentSectionFooterView");
-    Class paraFooter = objc_lookUpClass("FQCParagraphCommentV1SectionFooterView");
     for (UIView *sub in collection.subviews) {
-        if ((playFooter && [sub isKindOfClass:playFooter]) ||
-            (videoFooter && [sub isKindOfClass:videoFooter]) ||
-            (paraFooter && [sub isKindOfClass:paraFooter])) {
+        if ([sub isKindOfClass:UICollectionReusableView.class] &&
+            ![sub isKindOfClass:UICollectionViewCell.class]) {
             FQXClearReplyFooter(sub, clear);
         }
     }
@@ -23344,14 +23535,36 @@ static void FQXClearCommentCoversDepth(UIView *view, CGFloat width, BOOL clear, 
             continue;
         }
         if ([child isKindOfClass:UIVisualEffectView.class]) {
-            FQXNeutralizeHostEffectView((UIVisualEffectView *)child, clear);
+            UIVisualEffectView *ev = (UIVisualEffectView *)child;
+            FQXNeutralizeHostEffectView(ev, clear);
+            if (ev.contentView.subviews.count > 0) {
+                FQXClearCommentCoversDepth(ev.contentView, width, clear, depth + 1);
+            }
             continue;
         }
         if ((toolbarClass && [child isKindOfClass:toolbarClass]) ||
             (gradBtnClass && [child isKindOfClass:gradBtnClass]) ||
-            [child isKindOfClass:UICollectionReusableView.class] || [child isKindOfClass:UIControl.class] ||
             [child isKindOfClass:UIImageView.class] || [child isKindOfClass:UILabel.class] ||
             [child isKindOfClass:UITextView.class]) continue;
+        if ([child isKindOfClass:UICollectionViewCell.class] ||
+            [child isKindOfClass:UITableViewCell.class]) {
+            FQXClearCommentCell(child, clear);
+            continue;
+        }
+        if ([child isKindOfClass:UICollectionReusableView.class] ||
+            [child isKindOfClass:UITableViewHeaderFooterView.class]) {
+            FQXClearReplyFooter(child, clear);
+            continue;
+        }
+        if ([child isKindOfClass:UIControl.class]) {
+            CGFloat cw = CGRectGetWidth(child.bounds);
+            CGFloat ch = CGRectGetHeight(child.bounds);
+            if (cw >= width * 0.55 && ch >= 20.0 && child.layer.cornerRadius < 4.0 &&
+                FQXColorIsNeutralSurface(child.backgroundColor, child.traitCollection)) {
+                FQXClearCommentSurface(child, clear);
+            }
+            continue;
+        }
         if ([child isKindOfClass:UICollectionView.class] || [child isKindOfClass:UITableView.class]) {
             FQXClearCommentCollection(child, clear);
             continue;
@@ -23364,7 +23577,13 @@ static void FQXClearCommentCoversDepth(UIView *view, CGFloat width, BOOL clear, 
         }
         CGFloat cw = CGRectGetWidth(child.bounds);
         CGFloat ch = CGRectGetHeight(child.bounds);
-        if (cw < width * 0.82) continue;
+        BOOL neutralBg = FQXColorIsNeutralSurface(child.backgroundColor, child.traitCollection);
+        if (!neutralBg && child.layer.backgroundColor && CGColorGetAlpha(child.layer.backgroundColor) > 0.001) {
+            neutralBg = FQXColorIsNeutralSurface([UIColor colorWithCGColor:child.layer.backgroundColor], child.traitCollection);
+        }
+        BOOL wideCover = (cw >= width * 0.82);
+        BOOL midNeutralBar = (!wideCover && neutralBg && cw >= width * 0.42 && ch >= 16.0 && child.layer.cornerRadius < 5.0);
+        if (!wideCover && !midNeutralBar) continue;
         if (ch >= 8.0) {
             FQXClearCommentSurface(child, clear);
         }
@@ -23713,9 +23932,12 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
     if (!root.window) return NO;
     UIView *sheet = root;
     UIView *transition = nil;
+    UIWindow *win = root.window;
     CGFloat rootW = CGRectGetWidth(root.bounds);
     CGFloat rootH = CGRectGetHeight(root.bounds);
-    CGFloat winH = CGRectGetHeight(root.window.bounds);
+    CGFloat winW = CGRectGetWidth(win.bounds);
+    CGFloat winH = CGRectGetHeight(win.bounds);
+    UIViewController *audioVC = FQXFindVisibleAudioPlayVCInWindow(win);
     static Class transCls = Nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ transCls = objc_lookUpClass("FQVTransitionView"); });
@@ -23724,16 +23946,51 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
             transition = view;
             UIView *content = FQXObjGet(view, "contentView");
             if (content && content != root && [root isDescendantOfView:content] &&
-                (reader || fabs(CGRectGetHeight(content.bounds) - rootH) <= 12.0)) {
+                (reader || audioVC != nil || fabs(CGRectGetHeight(content.bounds) - rootH) <= 12.0)) {
                 sheet = content;
             }
             break;
         }
         CGFloat vh = CGRectGetHeight(view.bounds);
         CGFloat vw = CGRectGetWidth(view.bounds);
-        if (vh < winH - 20.0 && vw >= rootW - 4.0 && vh >= rootH - 4.0 && vh <= rootH + 24.0) {
-            sheet = view;
+        if (vh < winH - 16.0 && vw >= rootW - 4.0 && vh >= rootH - 4.0) {
+            if (vh <= rootH + 24.0) {
+                if (!FQXIsAudioSheetDisallowedCardClass(view)) {
+                    sheet = view;
+                }
+            } else if (audioVC != nil && !FQXIsAudioSheetDisallowedCardClass(view)) {
+                CGRect vInWin = [view convertRect:view.bounds toView:win];
+                if (FQXAudioSheetCardGeometryValid(CGRectGetMinY(vInWin), CGRectGetMaxY(vInWin),
+                                                   CGRectGetWidth(vInWin), CGRectGetHeight(vInWin),
+                                                   winW, winH) &&
+                    !FQXViewIsInsideOrContainsMainAudioPlayer(view, audioVC)) {
+                    sheet = view;
+                }
+            }
         }
+    }
+    // If an outer audio half-sheet already owns the glass surface for this subtree,
+    // yield to it instead of stacking a second SheetGlassKey inside it.
+    UIView *existingAudioGlassHost = nil;
+    for (UIView *cur = sheet; cur && cur != win; cur = cur.superview) {
+        if (objc_getAssociatedObject(cur, FQXAudioSheetMarkedKey) ||
+            objc_getAssociatedObject(cur, FQXAudioSheetSurfaceKey)) {
+            existingAudioGlassHost = cur;
+            break;
+        }
+    }
+    if (existingAudioGlassHost) {
+        if (objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
+        if (sheet != root && objc_getAssociatedObject(sheet, SheetGlassKey)) FQXRemoveGlassSheet(sheet);
+        BOOL audioGlass = FQXCommentStylingEnabledForWindow(win);
+        for (UIView *w = root; w && w != existingAudioGlassHost.superview; w = w.superview) {
+            if (w != existingAudioGlassHost) FQXClearCommentSurface(w, audioGlass);
+        }
+        FQXClearCommentCovers(root, CGRectGetWidth(root.bounds), audioGlass);
+        if (sheet != root) FQXClearCommentCovers(sheet, CGRectGetWidth(sheet.bounds), audioGlass);
+        if (audioGlass) FQXBoostCommentTypography(root, 0);
+        FQXSyncDockHiddenForCommentSheets(win, nil);
+        return audioGlass;
     }
     if (sheet != root && objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
     for (UIView *anc = sheet.superview; anc && ![anc isKindOfClass:UIWindow.class]; anc = anc.superview) {
@@ -23743,6 +24000,21 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
     BOOL glass = FQXStyleGlassSheetWithRoot(sheet, root, YES, reader);
     for (UIView *w = root; w && w != sheet.superview; w = w.superview) {
         FQXClearCommentSurface(w, glass);
+    }
+    // Clear sheet-sized wrapper ancestors (e.g. UIDropShadowView / UIViewControllerWrapperView)
+    // so an opaque white system sheet shell never sits behind Clear/Frosted Liquid Glass.
+    CGRect sheetInWin = [sheet convertRect:sheet.bounds toView:win];
+    UIView *anc = sheet.superview;
+    for (NSInteger step = 0; anc && anc != win && anc != transition && step < 5; ++step, anc = anc.superview) {
+        NSString *acls = NSStringFromClass(anc.class) ?: @"";
+        if ([acls isEqualToString:@"UITransitionView"] ||
+            (audioVC.isViewLoaded && anc == audioVC.view)) break;
+        CGRect ancInWin = [anc convertRect:anc.bounds toView:win];
+        if (CGRectGetHeight(ancInWin) >= winH - 16.0) break;
+        if (fabs(CGRectGetWidth(ancInWin) - CGRectGetWidth(sheetInWin)) <= 24.0 &&
+            fabs(CGRectGetHeight(ancInWin) - CGRectGetHeight(sheetInWin)) <= 28.0) {
+            FQXClearCommentSurface(anc, glass);
+        }
     }
     if (transition) {
         NSHashTable<UIView *> *trackedSheets = objc_getAssociatedObject(transition, FQXCommentTransitionSheetKey);
@@ -23756,9 +24028,9 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
         }
     }
     FQXCleanCommentPresentationBackdrops(sheet, transition, glass);
-    FQXClearCommentCovers(sheet, rootW, glass);
+    FQXClearCommentCovers(sheet, CGRectGetWidth(sheet.bounds), glass);
     if (glass) FQXBoostCommentTypography(sheet, 0);
-    FQXSyncDockHiddenForCommentSheets(root.window, nil);
+    FQXSyncDockHiddenForCommentSheets(win, nil);
     return glass;
 }
 
@@ -23854,7 +24126,7 @@ static BOOL FQXStyleDramaCommentList(UIViewController *controller) {
     if (!root.window) return NO;
     BOOL embedded = FQXCommentControllerIsEmbedded(controller, root);
     if (embedded && objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
-    BOOL glass = embedded ? FQXCommentStylingEnabled() : FQXStyleCommentSheet(root, NO);
+    BOOL glass = embedded ? FQXCommentStylingEnabledForView(root) : FQXStyleCommentSheet(root, NO);
     FQXClearCommentSurface(root, glass);
     FQXClearCommentSurface(FQXObjGet(controller, "fqc_headerView"), glass);
     UICollectionView *collection = FQXObjGet(controller, "collectionView");
@@ -24236,7 +24508,7 @@ static void FQXStyleCommentSearchEntrance(UIView *entrance) {
     CGFloat width = CGRectGetWidth(entrance.bounds);
     CGFloat height = CGRectGetHeight(entrance.bounds);
     BOOL active = entrance.window && !entrance.hidden && entrance.alpha > 0.01 &&
-                  FQXCommentStylingEnabled() && width > 80.0 && height > 16.0;
+                  FQXCommentStylingEnabledForView(entrance) && width > 80.0 && height > 16.0;
     if (!active) {
         if (pill) {
             [pill removeFromSuperview];
@@ -24343,7 +24615,7 @@ static void FQXApplyBannerRowState(UIView *leaf, UIView *root, BOOL isSearch) {
     if (container) {
         [tracker addObject:container];
         FQXSetCommentBannerCollapsed(container, hide);
-        if (!hide && FQXCommentStylingEnabled()) {
+        if (!hide && FQXCommentStylingEnabledForView(container)) {
             FQXClearCommentSurface(container, YES);
             if (isSearch) {
                 UIUserInterfaceStyle desiredUIStyle = FQXDesiredCommentInterfaceStyle();
@@ -24371,7 +24643,7 @@ static void FQXApplyBannerRowState(UIView *leaf, UIView *root, BOOL isSearch) {
             [tracker addObject:sib];
             FQXAudioSetHiddenTracked(sib, hide);
             sib.alpha = hide ? 0.0 : 1.0;
-            if (!hide && FQXCommentStylingEnabled()) {
+            if (!hide && FQXCommentStylingEnabledForView(sib)) {
                 if (isSearch) FQXStyleSearchBannerSubtree(sib, 0);
                 else FQXBoostCommentTypography(sib, 0);
             }
@@ -24380,7 +24652,7 @@ static void FQXApplyBannerRowState(UIView *leaf, UIView *root, BOOL isSearch) {
         [tracker addObject:leaf];
         FQXAudioSetHiddenTracked(leaf, hide);
         leaf.alpha = hide ? 0.0 : 1.0;
-        if (!hide && FQXCommentStylingEnabled()) {
+        if (!hide && FQXCommentStylingEnabledForView(leaf)) {
             if (isSearch) FQXStyleSearchBannerSubtree(leaf, 0);
             else FQXBoostCommentTypography(leaf, 0);
         }
@@ -24399,7 +24671,7 @@ static void FQXScanBannerNode(UIView *view, UIView *root, NSInteger depth) {
         BOOL hideBanner = !FQXCommentActivityBannerEnabled();
         [FQXTrackedDynamicNoticeBanners() addObject:view];
         FQXSetCommentBannerCollapsed(view, hideBanner);
-        if (!hideBanner && FQXCommentStylingEnabled()) {
+        if (!hideBanner && FQXCommentStylingEnabledForView(view)) {
             FQXClearCommentSurface(view, YES);
             FQXBoostCommentTypography(view, 0);
         }
@@ -24500,7 +24772,7 @@ static void HookTopSectionPluginDidLayoutEnd(id plugin, SEL cmd) {
         BOOL hideBanner = !FQXCommentActivityBannerEnabled();
         [FQXTrackedDynamicNoticeBanners() addObject:titleView];
         FQXSetCommentBannerCollapsed(titleView, hideBanner);
-        if (!hideBanner && FQXCommentStylingEnabled()) {
+        if (!hideBanner && FQXCommentStylingEnabledForView(titleView)) {
             FQXClearCommentSurface(titleView, YES);
             FQXBoostCommentTypography(titleView, 0);
         }
@@ -24543,7 +24815,7 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
     for (UIView *banner in FQXTrackedDynamicSearchBanners().allObjects) {
         if (!banner.superview) continue;
         FQXSetCommentBannerCollapsed(banner, hideSearch);
-        if (!hideSearch && FQXCommentStylingEnabled()) {
+        if (!hideSearch && FQXCommentStylingEnabledForView(banner)) {
             FQXClearCommentSurface(banner, YES);
             FQXStyleSearchBannerSubtree(banner, 0);
         }
@@ -24552,7 +24824,7 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
     for (UIView *banner in FQXTrackedDynamicNoticeBanners().allObjects) {
         if (!banner.superview) continue;
         FQXSetCommentBannerCollapsed(banner, hideNotice);
-        if (!hideNotice && FQXCommentStylingEnabled()) {
+        if (!hideNotice && FQXCommentStylingEnabledForView(banner)) {
             FQXClearCommentSurface(banner, YES);
             FQXInvalidateTypographyStamps(banner, 0);
             FQXBoostCommentTypography(banner, 0);
@@ -24601,11 +24873,14 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
     for (UIView *composer in FQXTrackedExpandedComposers().allObjects) {
         if (composer.window) [composer setNeedsLayout];
     }
-    if (!FQXCommentStylingEnabled()) {
+    if (!FQXCommentStylingEnabled() || FQXCurrentAudioSheetMaterialStyle() == FQXShareMaterialNative) {
         for (UIVisualEffectView *ev in FQXTrackedNeutralizedEffectViews().allObjects) {
-            FQXNeutralizeHostEffectView(ev, NO);
+            if (!FQXCommentStylingEnabledForView(ev)) {
+                FQXNeutralizeHostEffectView(ev, NO);
+            }
         }
         for (UIView *edge in FQXTrackedSuppressedScrollEdges().allObjects) {
+            if (FQXCommentStylingEnabledForView(edge)) continue;
             if ([edge isKindOfClass:UIScrollView.class]) {
                 FQXSuppressCommentScrollEdgeEffects((UIScrollView *)edge, NO);
             } else {
@@ -24613,10 +24888,12 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
             }
         }
         for (UIView *dimmer in FQXTrackedCommentDimmers().allObjects) {
+            if (FQXCommentStylingEnabledForView(dimmer)) continue;
             FQXSetCommentDimmerZeroMask(dimmer, NO);
             FQXClearCommentSurface(dimmer, NO);
         }
         for (UIView *cleaned in FQXTrackedCommentCleanedViews().allObjects) {
+            if (FQXCommentStylingEnabledForView(cleaned)) continue;
             FQXClearCommentSurface(cleaned, NO);
         }
     }
@@ -24642,7 +24919,7 @@ static void FQXScheduleCommentForegroundRefresh(void) {
 static void FQXStyleWriteReviewButton(UIView *btn, BOOL active) {
     if (![btn isKindOfClass:UIView.class]) return;
     UIVisualEffectView *glass = objc_getAssociatedObject(btn, WriteReviewGlassKey);
-    BOOL canStyle = active && btn.window && FQXCommentStylingEnabled() &&
+    BOOL canStyle = active && btn.window && FQXCommentStylingEnabledForView(btn) &&
                     CGRectGetWidth(btn.bounds) >= 44.0 && CGRectGetHeight(btn.bounds) >= 24.0;
     // FQCommunityGradientButton's +layerClass is CAGradientLayer, so btn.gradientLayer == btn.layer!
     // Never set hidden = YES on btn.layer (that would hide the entire writeReviewButton).
@@ -24686,7 +24963,7 @@ static void FQXStyleWriteReviewButton(UIView *btn, BOOL active) {
         }
         return;
     }
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
+    FQXCommentMaterialStyle matStyle = FQXEffectiveCommentMaterialStyleForWindow(btn.window);
     glass = FQXEnsureCommentSurface(btn, WriteReviewGlassKey, matStyle);
     if (!glass) return;
     [UIView performWithoutAnimation:^{
@@ -24764,20 +25041,20 @@ static void (*OrigSeriesWriteReviewUpdate)(id, SEL, BOOL);
 static void HookSeriesWriteReviewUpdate(UIViewController *controller, SEL cmd, BOOL animated) {
     OrigSeriesWriteReviewUpdate(controller, cmd, animated);
     UIView *writeBtn = FQXRawIvarObj(controller, "_writeReviewButton");
-    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabled());
+    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabledForView(writeBtn));
 }
 
 static void (*OrigSeriesWriteReviewHidden)(id, SEL, BOOL, BOOL);
 static void HookSeriesWriteReviewHidden(UIViewController *controller, SEL cmd, BOOL hidden, BOOL animated) {
     OrigSeriesWriteReviewHidden(controller, cmd, hidden, animated);
     UIView *writeBtn = FQXRawIvarObj(controller, "_writeReviewButton");
-    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabled());
+    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabledForView(writeBtn));
 }
 
 static void (*OrigSeriesCommentCellLayout)(id, SEL);
 static void HookSeriesCommentCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigSeriesCommentCellLayout(cell, cmd);
-    BOOL glass = FQXCommentStylingEnabled();
+    BOOL glass = FQXCommentStylingEnabledForView(cell);
     FQXClearCommentSurface(cell, glass);
     FQXClearCommentSurface(cell.contentView, glass);
     FQXClearCommentSurface(cell.backgroundView, glass);
@@ -24786,7 +25063,7 @@ static void HookSeriesCommentCellLayout(UICollectionViewCell *cell, SEL cmd) {
 static void (*OrigSeriesScoreUpdateViews)(id, SEL);
 static void HookSeriesScoreUpdateViews(UIView *scoreView, SEL cmd) {
     OrigSeriesScoreUpdateViews(scoreView, cmd);
-    BOOL glass = FQXCommentStylingEnabled();
+    BOOL glass = FQXCommentStylingEnabledForView(scoreView);
     FQXClearCommentSurface(scoreView, glass);
     FQXClearCommentSurface(FQXObjGet(scoreView, "contentView"), glass);
 }
@@ -24794,14 +25071,14 @@ static void HookSeriesScoreUpdateViews(UIView *scoreView, SEL cmd) {
 static void (*OrigDramaCommentHeaderUpdate)(id, SEL, id);
 static void HookDramaCommentHeaderUpdate(UIView *header, SEL cmd, id model) {
     OrigDramaCommentHeaderUpdate(header, cmd, model);
-    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabled());
+    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabledForView(header));
     if (header.window) FQXScanAndStyleCommentTopBanners(header);
 }
 
 static void (*OrigDramaCommentHeaderResume)(id, SEL);
 static void HookDramaCommentHeaderResume(UIView *header, SEL cmd) {
     OrigDramaCommentHeaderResume(header, cmd);
-    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabled());
+    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabledForView(header));
 }
 
 static void (*OrigDramaCommentListLayout)(id, SEL);
@@ -24857,7 +25134,7 @@ static void FQXStyleGenericCommentList(UIViewController *controller) {
     if (!root.window || CGRectGetWidth(root.bounds) < 100.0 || CGRectGetHeight(root.bounds) < 72.0) return;
     BOOL embedded = FQXCommentControllerIsEmbedded(controller, root);
     if (embedded && objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
-    BOOL glass = embedded ? FQXCommentStylingEnabled() : FQXStyleCommentSheet(root, YES);
+    BOOL glass = embedded ? FQXCommentStylingEnabledForView(root) : FQXStyleCommentSheet(root, YES);
     FQXClearCommentSurface(root, glass);
     UIView *nav = FQXObjGet(controller, "customNavigationBar");
     FQXClearCommentSurface(nav, glass);
@@ -24866,11 +25143,33 @@ static void FQXStyleGenericCommentList(UIViewController *controller) {
     UIView *header = FQXObjGet(controller, "headerView") ?: FQXObjGet(controller, "fqc_headerView");
     FQXClearCommentSurface(header, glass);
     FQXClearCommentSurface(FQXObjGet(header, "backgroundView"), glass);
+    UIView *catTitle = FQXObjGet(controller, "categoryTitleView");
+    if (catTitle) {
+        FQXClearCommentSurface(catTitle, glass);
+        FQXClearCommentCollection(FQXObjGet(catTitle, "collectionView"), glass);
+    }
+    UIView *catCont = FQXObjGet(controller, "categoryContainerView") ?: FQXObjGet(controller, "categeoryContainerView");
+    if (catCont) {
+        FQXClearCommentSurface(catCont, glass);
+        FQXClearCommentCollection(FQXObjGet(catCont, "contentScrollView"), glass);
+    }
+    UIView *scroll = FQXObjGet(controller, "containerScrollView");
+    if (scroll) FQXClearCommentCollection(scroll, glass);
+    UIView *listView = FQXObjGet(controller, "listView") ?: FQXObjGet(controller, "tableView");
+    if (listView) FQXClearCommentCollection(listView, glass);
     UICollectionView *collection = FQXObjGet(controller, "collectionView");
     if (collection) FQXClearCommentCollection(collection, glass);
+    for (UIViewController *child in controller.childViewControllers) {
+        if (child.isViewLoaded && child.view.window) {
+            FQXClearCommentSurface(child.view, glass);
+            FQXClearCommentCovers(child.view, CGRectGetWidth(child.view.bounds), glass);
+        }
+    }
     UIView *bar = FQXObjGet(controller, "bottomToolBar");
     if ([collection isKindOfClass:UIScrollView.class]) {
         FQXExtendCommentCollectionForFloatingBar(collection, bar, glass);
+    } else if ([listView isKindOfClass:UIScrollView.class]) {
+        FQXExtendCommentCollectionForFloatingBar((UIScrollView *)listView, bar, glass);
     }
     if (bar) FQXStyleCommentBar(bar);
     FQXClearCommentCovers(root, CGRectGetWidth(root.bounds), glass);
@@ -24991,7 +25290,8 @@ static void FQXScheduleDelayedReaderCommentRestyle(UIViewController *controller)
     __weak UIViewController *weakVC = controller;
     void (^restyle)(void) = ^{
         UIViewController *strongVC = weakVC;
-        if (strongVC && strongVC.isViewLoaded && strongVC.viewIfLoaded.window && FQXCommentStylingEnabled()) {
+        if (strongVC && strongVC.isViewLoaded && strongVC.viewIfLoaded.window &&
+            FQXCommentStylingEnabledForView(strongVC.viewIfLoaded)) {
             FQXStyleReaderCommentList(strongVC);
         }
     };
@@ -25021,7 +25321,7 @@ static void HookReaderCommentTransitionLayout(UIView *transition, SEL cmd) {
         FQXStyleReaderCommentList(controller);
         return;
     }
-    if (FQXCommentStylingEnabled() && transition.window) {
+    if (FQXCommentStylingEnabledForView(transition) && transition.window) {
         UIView *sheet = FQXTrackedSheetInTransition(transition);
         if (sheet) FQXCleanCommentPresentationBackdrops(sheet, transition, YES);
     }
@@ -25030,42 +25330,42 @@ static void HookReaderCommentTransitionLayout(UIView *transition, SEL cmd) {
 static void (*OrigReplyFooterLayout)(id, SEL);
 static void HookReplyFooterLayout(UIView *footer, SEL cmd) {
     OrigReplyFooterLayout(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigReplyFooterTheme)(id, SEL);
 static void HookReplyFooterTheme(UIView *footer, SEL cmd) {
     OrigReplyFooterTheme(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigVideoReplyFooterTheme)(id, SEL);
 static void HookVideoReplyFooterTheme(UIView *footer, SEL cmd) {
     OrigVideoReplyFooterTheme(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigVideoReplyFooterLayout)(id, SEL);
 static void HookVideoReplyFooterLayout(UIView *footer, SEL cmd) {
     OrigVideoReplyFooterLayout(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigParaFooterLayout)(id, SEL);
 static void HookParaFooterLayout(UIView *footer, SEL cmd) {
     OrigParaFooterLayout(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigParaFooterTheme)(id, SEL);
 static void HookParaFooterTheme(UIView *footer, SEL cmd) {
     OrigParaFooterTheme(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void FQXStyleVideoCommentReplyCell(UICollectionViewCell *cell) {
     if (![cell isKindOfClass:UICollectionViewCell.class]) return;
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigVideoReplyCellTheme)(id, SEL, BOOL);
@@ -25083,31 +25383,31 @@ static void HookVideoReplyCellLayout(UICollectionViewCell *cell, SEL cmd) {
 static void (*OrigInvisibleTipCellLayout)(id, SEL);
 static void HookInvisibleTipCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigInvisibleTipCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigInvisibleTipCellBind)(id, SEL, id);
 static void HookInvisibleTipCellBind(UICollectionViewCell *cell, SEL cmd, id vm) {
     OrigInvisibleTipCellBind(cell, cmd, vm);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigCommentFoldCellLayout)(id, SEL);
 static void HookCommentFoldCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigCommentFoldCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigCommentEmptyCellLayout)(id, SEL);
 static void HookCommentEmptyCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigCommentEmptyCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigSeriesIntroCellLayout)(id, SEL);
 static void HookSeriesIntroCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigSeriesIntroCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 // 1a. Comment activity ticker banner toggle (FQCShortVideoCommentTitleView)
@@ -25122,7 +25422,7 @@ static void HookCommentTitleLayout(UIView *view, SEL cmd) {
     OrigCommentTitleLayout(view, cmd);
     BOOL hide = !FQXCommentActivityBannerEnabled();
     FQXAudioSetHiddenTracked(view, hide);
-    if (!hide && FQXCommentStylingEnabled()) {
+    if (!hide && FQXCommentStylingEnabledForView(view)) {
         FQXClearCommentSurface(view, YES);
         FQXBoostCommentTypography(view, 0);
     }
@@ -25134,7 +25434,7 @@ static void HookCommentTitleUpdateModels(UIView *view, SEL cmd, id models) {
     BOOL hide = !FQXCommentActivityBannerEnabled();
     [FQXTrackedDynamicNoticeBanners() addObject:view];
     FQXSetCommentBannerCollapsed(view, hide);
-    if (!hide && FQXCommentStylingEnabled()) {
+    if (!hide && FQXCommentStylingEnabledForView(view)) {
         FQXClearCommentSurface(view, YES);
         FQXBoostCommentTypography(view, 0);
     }
@@ -25157,31 +25457,31 @@ static void HookCommentTitleSetAlpha(UIView *view, SEL cmd, CGFloat alpha) {
 static void (*OrigParaV1CellBind)(id, SEL, id);
 static void HookParaV1CellBind(UICollectionViewCell *cell, SEL cmd, id vm) {
     OrigParaV1CellBind(cell, cmd, vm);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaV1CellTheme)(id, SEL);
 static void HookParaV1CellTheme(UICollectionViewCell *cell, SEL cmd) {
     OrigParaV1CellTheme(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaV1CellLayout)(id, SEL);
 static void HookParaV1CellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigParaV1CellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaReplyV1CellTheme)(id, SEL);
 static void HookParaReplyV1CellTheme(UICollectionViewCell *cell, SEL cmd) {
     OrigParaReplyV1CellTheme(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaReplyV1CellLayout)(id, SEL);
 static void HookParaReplyV1CellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigParaReplyV1CellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 // 5. Drama comment panel: keep video full-screen without shifting upward
@@ -25285,6 +25585,7 @@ static void FQXCompactWeakTable(NSHashTable *table) {
 
 static NSHashTable<UIView *> *FQXTrackedShareSheets(void);
 static NSHashTable<UIView *> *FQXTrackedShareDimmers(void);
+static NSHashTable<UIView *> *FQXTrackedAudioPlaySheets(void);
 static NSCache<NSString *, UIImage *> *FQXMonochromeShareIconCache(void);
 
 static void FQXCompactRuntimeMemory(void) {
@@ -25329,6 +25630,8 @@ static void FQXCompactRuntimeMemory(void) {
     FQXCompactWeakTable(FQXTrackedSuppressedScrollEdges());
     FQXCompactWeakTable(FQXTrackedShareSheets());
     FQXCompactWeakTable(FQXTrackedShareDimmers());
+    FQXCompactWeakTable(FQXTrackedAudioPlaySheets());
+    FQXCompactWeakTable(FQXTrackedAudioPlayVCs());
     FQXCompactWeakTable(FQXAudioGlassOwners());
     FQXCompactWeakTable(FQXAudioPlayVCs());
 }
@@ -25534,11 +25837,16 @@ static void HookTransitionShowInView(UIView *self, SEL cmd, UIView *parent, BOOL
     __weak UIView *weakTrans = self;
     void (^cleanBackdrop)(void) = ^{
         UIView *strongTrans = weakTrans;
-        if (!strongTrans || !strongTrans.window || !FQXCommentStylingEnabled()) return;
-        UIView *sheet = FQXTrackedSheetInTransition(strongTrans);
-        if (sheet) FQXCleanCommentPresentationBackdrops(sheet, strongTrans, YES);
+        if (!strongTrans || !strongTrans.window) return;
+        if (FQXCommentStylingEnabledForView(strongTrans)) {
+            UIView *sheet = FQXTrackedSheetInTransition(strongTrans);
+            if (sheet) FQXCleanCommentPresentationBackdrops(sheet, strongTrans, YES);
+        }
     };
     if (win) {
+        if (FQXFindVisibleAudioPlayVCInWindow(win) != nil) {
+            FQXScheduleCandidateShareInspection(self);
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             FQXSyncDockHiddenForCommentSheets(win, nil);
             cleanBackdrop();
@@ -26194,7 +26502,7 @@ static void FQXStyleExpandedCommentInput(UIView *editor, UIView *sheet, UIView *
         if (!objc_getAssociatedObject(sheet, ExpandedInputSavedClipsKey)) {
             objc_setAssociatedObject(sheet, ExpandedInputSavedClipsKey, @(sheet.clipsToBounds), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyle() == FQXCommentMaterialGaussianBlur);
+        BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyleForWindow(sheet.window) == FQXCommentMaterialGaussianBlur);
         if (sheet.clipsToBounds != wantClips) sheet.clipsToBounds = wantClips;
     } else {
         NSNumber *savedClips = objc_getAssociatedObject(sheet, ExpandedInputSavedClipsKey);
@@ -26293,7 +26601,7 @@ static void FQXStyleCommunityInput(UIView *editor) {
             if (!objc_getAssociatedObject(glassHost, ExpandedInputSavedClipsKey)) {
                 objc_setAssociatedObject(glassHost, ExpandedInputSavedClipsKey, @(glassHost.clipsToBounds), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
-            BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyle() == FQXCommentMaterialGaussianBlur);
+            BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyleForWindow(glassHost.window) == FQXCommentMaterialGaussianBlur);
             if (glassHost.clipsToBounds != wantClips) glassHost.clipsToBounds = wantClips;
         } else {
             NSNumber *savedClips = objc_getAssociatedObject(glassHost, ExpandedInputSavedClipsKey);
@@ -27829,12 +28137,8 @@ static NSHashTable<UIView *> *FQXTrackedAudioPlaySheets(void) {
     return table;
 }
 
-static const char FQXK_FQXAudioSheetSurfaceKey = 0;
-#define FQXAudioSheetSurfaceKey ((const void *)&FQXK_FQXAudioSheetSurfaceKey)
 static const char FQXK_FQXAudioSheetStampKey = 0;
 #define FQXAudioSheetStampKey ((const void *)&FQXK_FQXAudioSheetStampKey)
-static const char FQXK_FQXAudioSheetMarkedKey = 0;
-#define FQXAudioSheetMarkedKey ((const void *)&FQXK_FQXAudioSheetMarkedKey)
 static const char FQXK_FQXAudioSheetRootKey = 0;
 #define FQXAudioSheetRootKey ((const void *)&FQXK_FQXAudioSheetRootKey)
 static const char FQXK_FQXAudioSheetCardKey = 0;
@@ -27848,6 +28152,114 @@ static const char FQXK_FQXAudioTouchObserverKey = 0;
 static NSMutableDictionary<NSString *, NSValue *> *gFQXDynamicAudioSheetOrigLayouts = nil;
 static NSMutableDictionary<NSString *, NSValue *> *gFQXDynamicAudioSheetCellOrigLayouts = nil;
 
+static NSCache<NSNumber *, NSNumber *> *FQXNeutralImageBarCache(void) {
+    static NSCache<NSNumber *, NSNumber *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [NSCache new];
+        cache.countLimit = 128;
+    });
+    return cache;
+}
+
+static BOOL FQXImageIsNeutralBackdropBar(UIImage *image) {
+    CGImageRef cg = image.CGImage;
+    if (!cg) return NO;
+    NSNumber *key = @((uintptr_t)cg);
+    NSNumber *cached = [FQXNeutralImageBarCache() objectForKey:key];
+    if (cached) return cached.boolValue;
+    size_t w = CGImageGetWidth(cg);
+    size_t h = CGImageGetHeight(cg);
+    if (w < 4 || h < 2) {
+        [FQXNeutralImageBarCache() setObject:@NO forKey:key];
+        return NO;
+    }
+    size_t sw = MIN(w, (size_t)16);
+    size_t sh = MIN(h, (size_t)8);
+    uint8_t rgba[16 * 8 * 4];
+    memset(rgba, 0, sizeof(rgba));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(rgba, sw, sh, 8, sw * 4, cs,
+                                             (CGBitmapInfo)(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+    CGColorSpaceRelease(cs);
+    if (!ctx) return NO;
+    CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, (CGFloat)sw, (CGFloat)sh), cg);
+    CGContextRelease(ctx);
+
+    NSUInteger opaqueCount = 0;
+    NSUInteger chromaticCount = 0;
+    for (size_t i = 0; i < sw * sh; ++i) {
+        uint8_t a8 = rgba[i * 4 + 3];
+        if (a8 < 18) continue;
+        opaqueCount++;
+        double a = (double)a8 / 255.0;
+        double r = MIN(1.0, ((double)rgba[i * 4 + 0] / 255.0) / a);
+        double g = MIN(1.0, ((double)rgba[i * 4 + 1] / 255.0) / a);
+        double b = MIN(1.0, ((double)rgba[i * 4 + 2] / 255.0) / a);
+        double mx = MAX(r, MAX(g, b));
+        double mn = MIN(r, MIN(g, b));
+        if ((mx - mn) >= 0.14) chromaticCount++;
+    }
+    BOOL neutral = (opaqueCount > 0 && chromaticCount == 0);
+    [FQXNeutralImageBarCache() setObject:@(neutral) forKey:key];
+    return neutral;
+}
+
+static BOOL FQXGradientLayerIsNeutral(CAGradientLayer *gl, UITraitCollection *traits) {
+    NSArray *colors = gl.colors;
+    if (![colors isKindOfClass:NSArray.class] || colors.count == 0) return YES;
+    for (id cgObj in colors) {
+        CGColorRef cg = (__bridge CGColorRef)cgObj;
+        if (!cg || CGColorGetAlpha(cg) < 0.01) continue;
+        UIColor *col = [UIColor colorWithCGColor:cg];
+        if (!FQXColorIsNeutralSurface(col, traits)) return NO;
+    }
+    return YES;
+}
+
+static void FQXHideAudioSheetNeutralSublayers(UIView *view, BOOL hide) {
+    if (!view) return;
+    CGRect vb = view.bounds;
+    CGFloat vw = CGRectGetWidth(vb);
+    CGFloat vh = CGRectGetHeight(vb);
+    for (CALayer *sub in view.layer.sublayers) {
+        if (sub.delegate != nil) continue;
+        if (hide) {
+            if (sub.hidden) continue;
+            if ([sub isKindOfClass:CAGradientLayer.class]) {
+                if (FQXGradientLayerIsNeutral((CAGradientLayer *)sub, view.traitCollection)) {
+                    FQXAudioHideGradient(sub, YES);
+                }
+                continue;
+            }
+            BOOL coversView = (vw > 12.0 && vh > 12.0 &&
+                               CGRectGetWidth(sub.frame) >= vw * 0.65 &&
+                               CGRectGetHeight(sub.frame) >= vh * 0.50);
+            if (!coversView) continue;
+            if ([sub isKindOfClass:CAShapeLayer.class]) {
+                CAShapeLayer *sl = (CAShapeLayer *)sub;
+                if (sl.fillColor && CGColorGetAlpha(sl.fillColor) > 0.01 &&
+                    FQXColorIsNeutralSurface([UIColor colorWithCGColor:sl.fillColor], view.traitCollection)) {
+                    objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    sub.hidden = YES;
+                }
+            } else if (sub.backgroundColor && CGColorGetAlpha(sub.backgroundColor) > 0.01 &&
+                       FQXColorIsNeutralSurface([UIColor colorWithCGColor:sub.backgroundColor], view.traitCollection)) {
+                objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                sub.hidden = YES;
+            }
+        } else {
+            if ([sub isKindOfClass:CAGradientLayer.class]) {
+                FQXAudioHideGradient(sub, NO);
+            }
+            if ([objc_getAssociatedObject(sub, FQXShareHiddenSublayerKey) boolValue]) {
+                sub.hidden = NO;
+                objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+}
+
 static NSInteger FQXCurrentAudioSheetBlurPercent(void) {
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     id sheetObj = [ud objectForKey:AudioSheetBlurPrefKey];
@@ -27860,6 +28272,7 @@ static NSInteger FQXCurrentAudioSheetBlurPercent(void) {
 }
 
 static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root);
+static void FQXApplyAudioSheetSubtreeCleanup(UIView *view, UIView *rootSheet, BOOL clear, BOOL isDark, NSInteger depth);
 
 static void HookDynamicAudioSheetLayout(UIView *view, SEL cmd) {
     IMP orig = NULL;
@@ -27903,29 +28316,83 @@ static void FQXEnsureAudioSheetClassHooked(UIView *target, UIView *card) {
     }
 }
 
+static void FQXHookAudioSheetContainerSubtree(UIView *card, UIView *root, UIView *audioRootView) {
+    if (!card) return;
+    FQXEnsureAudioSheetClassHooked(card, card);
+    if (root && root != card && root != audioRootView && !FQXIsAudioSheetDisallowedCardClass(root)) {
+        FQXEnsureAudioSheetClassHooked(root, card);
+    }
+    // Hook up to 6 distinct non-UIKit container subclasses inside the sheet (e.g., tab headers,
+    // JXCategoryTitleView, FQRJXCategoryListContainerView, custom sheet body/footer wrappers)
+    // so tab switches, plain-UIView outer cards, and async network updates stay translucent.
+    NSMutableArray<UIView *> *queue = [NSMutableArray array];
+    for (UIView *sub in card.subviews) {
+        if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+    }
+    NSInteger hookedCount = 0;
+    NSInteger visited = 0;
+    while (queue.count > 0 && visited < 80 && hookedCount < 6) {
+        UIView *cur = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        visited++;
+        if (cur == audioRootView ||
+            [cur isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+            [cur isKindOfClass:FQXBackdropBlurView.class] ||
+            [cur isKindOfClass:UILabel.class] ||
+            [cur isKindOfClass:UIImageView.class] ||
+            [cur isKindOfClass:UICollectionViewCell.class] ||
+            [cur isKindOfClass:UITableViewCell.class]) {
+            continue;
+        }
+        NSString *name = NSStringFromClass(cur.class) ?: @"";
+        if (name.length && ![name hasPrefix:@"UI"] && ![name hasPrefix:@"_UI"] &&
+            ![name hasPrefix:@"FQX"] && ![name hasPrefix:@"FanqieX"] &&
+            CGRectGetWidth(cur.bounds) >= 80.0 && CGRectGetHeight(cur.bounds) >= 24.0) {
+            FQXEnsureAudioSheetClassHooked(cur, card);
+            hookedCount++;
+        }
+        if (![cur isKindOfClass:UITableView.class] && ![cur isKindOfClass:UICollectionView.class]) {
+            for (UIView *sub in cur.subviews) {
+                if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+            }
+        }
+    }
+}
+
 static void HookDynamicAudioSheetCellLayout(UIView *cell, SEL cmd) {
     IMP orig = NULL;
     if (gFQXDynamicAudioSheetCellOrigLayouts) {
-        for (Class c = object_getClass(cell); c && c != UICollectionViewCell.class && c != UITableViewCell.class && c != UIView.class; c = class_getSuperclass(c)) {
+        for (Class c = object_getClass(cell);
+             c && c != UICollectionViewCell.class && c != UITableViewCell.class &&
+             c != UICollectionReusableView.class && c != UITableViewHeaderFooterView.class &&
+             c != UIView.class;
+             c = class_getSuperclass(c)) {
             NSValue *v = gFQXDynamicAudioSheetCellOrigLayouts[NSStringFromClass(c) ?: @""];
             if (v) { orig = (IMP)v.pointerValue; break; }
         }
     }
     if (orig) ((void (*)(id, SEL))orig)(cell, cmd);
-    if (!cell.window) return;
+    if (!cell.window || FQXHotPrefsSnapshot().glassDisabled) return;
+    if (FQXCurrentAudioSheetMaterialStyle() == FQXShareMaterialNative) return;
     for (UIView *cur = cell.superview; cur; cur = cur.superview) {
         if (objc_getAssociatedObject(cur, FQXAudioSheetMarkedKey)) {
-            UIView *root = FQXGetWeakAssocView(cur, FQXAudioSheetRootKey) ?: cur.superview;
-            FQXStyleAudioPlaySheet(cur, root);
+            if (objc_getAssociatedObject(cur, FQXAudioSheetSurfaceKey)) {
+                BOOL isDark = FQXAppIsInNightMode();
+                FQXApplyAudioSheetSubtreeCleanup(cell, cur, YES, isDark, 0);
+            }
             break;
         }
     }
 }
 
 static void FQXEnsureAudioSheetCellClassHooked(UIView *cell) {
-    if (![cell isKindOfClass:UICollectionViewCell.class] && ![cell isKindOfClass:UITableViewCell.class]) return;
+    if (![cell isKindOfClass:UICollectionViewCell.class] &&
+        ![cell isKindOfClass:UITableViewCell.class] &&
+        ![cell isKindOfClass:UICollectionReusableView.class] &&
+        ![cell isKindOfClass:UITableViewHeaderFooterView.class]) return;
     Class cls = object_getClass(cell);
-    if (!cls || cls == UICollectionViewCell.class || cls == UITableViewCell.class) return;
+    if (!cls || cls == UICollectionViewCell.class || cls == UITableViewCell.class ||
+        cls == UICollectionReusableView.class || cls == UITableViewHeaderFooterView.class) return;
     NSString *name = NSStringFromClass(cls);
     if (!name.length || [name hasPrefix:@"UI"] || [name hasPrefix:@"_UI"] ||
         [name hasPrefix:@"FQX"] || [name hasPrefix:@"FanqieX"]) return;
@@ -27939,24 +28406,166 @@ static void FQXEnsureAudioSheetCellClassHooked(UIView *cell) {
     }
 }
 
+static void FQXCleanAudioSheetAncestors(UIView *sheet, UIWindow *win, UIView *audioRootView, BOOL clear) {
+    if (!sheet) return;
+    if (!clear) {
+        NSHashTable<UIView *> *cleaned = objc_getAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey);
+        for (UIView *anc in cleaned.allObjects) {
+            if ([anc isKindOfClass:UIVisualEffectView.class]) {
+                FQXNeutralizeHostEffectView((UIVisualEffectView *)anc, NO);
+            }
+            FQXSetShareSheetHostClipping(anc, NO);
+            FQXAudioSetHiddenTracked(anc, NO);
+            FQXAudioClearBackground(anc, NO);
+            FQXHideAudioSheetNeutralSublayers(anc, NO);
+            UIColor *savedLayerBg = objc_getAssociatedObject(anc, FQXCommentSavedLayerBgKey);
+            if ([savedLayerBg isKindOfClass:UIColor.class]) {
+                anc.layer.backgroundColor = savedLayerBg.CGColor;
+                objc_setAssociatedObject(anc, FQXCommentSavedLayerBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (objc_getAssociatedObject(anc, CommentSavedOpaqueKey)) {
+                anc.opaque = YES;
+                objc_setAssociatedObject(anc, CommentSavedOpaqueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+        objc_setAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!win) return;
+    CGFloat winH = CGRectGetHeight(win.bounds);
+    CGRect sheetInWin = [sheet convertRect:sheet.bounds toView:win];
+    CGFloat sheetW = CGRectGetWidth(sheetInWin);
+    CGFloat sheetH = CGRectGetHeight(sheetInWin);
+    CGFloat sheetMaxY = CGRectGetMaxY(sheetInWin);
+
+    NSHashTable<UIView *> *cleaned = objc_getAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey);
+    if (!cleaned) {
+        cleaned = [NSHashTable weakObjectsHashTable];
+        objc_setAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey, cleaned, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    UIView *branch = sheet;
+    UIView *anc = sheet.superview;
+    for (NSInteger step = 0; anc && anc != win && anc != audioRootView && step < 6; ++step) {
+        NSString *acls = NSStringFromClass(anc.class) ?: @"";
+        if ([acls isEqualToString:@"UITransitionView"]) break;
+        CGRect ancInWin = [anc convertRect:anc.bounds toView:win];
+        CGFloat ancW = CGRectGetWidth(ancInWin);
+        CGFloat ancH = CGRectGetHeight(ancInWin);
+        if (ancH >= winH - 16.0 || CGRectGetMinY(ancInWin) < 12.0) break;
+        if (fabs(ancW - sheetW) <= 28.0 &&
+            fabs(CGRectGetMaxY(ancInWin) - sheetMaxY) <= 28.0 &&
+            ancH <= sheetH + 32.0) {
+            [cleaned addObject:anc];
+            FQXSetShareSheetHostClipping(anc, YES);
+            FQXAudioClearBackground(anc, YES);
+            if (anc.layer.backgroundColor && CGColorGetAlpha(anc.layer.backgroundColor) > 0.001) {
+                UIColor *lbg = [UIColor colorWithCGColor:anc.layer.backgroundColor];
+                if (FQXColorIsNeutralSurface(lbg, anc.traitCollection)) {
+                    if (!objc_getAssociatedObject(anc, FQXCommentSavedLayerBgKey)) {
+                        objc_setAssociatedObject(anc, FQXCommentSavedLayerBgKey, lbg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    }
+                    anc.layer.backgroundColor = NULL;
+                }
+            }
+            if (anc.opaque) {
+                objc_setAssociatedObject(anc, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                anc.opaque = NO;
+            }
+            FQXHideAudioSheetNeutralSublayers(anc, YES);
+
+            // Also neutralize non-content opaque backplate siblings stacked behind sheet inside anc
+            // (e.g. UIDropShadowView's internal card backdrop view or host white backgroundView).
+            NSArray<UIView *> *sibs = anc.subviews;
+            NSUInteger branchIdx = [sibs indexOfObjectIdenticalTo:branch];
+            if (branchIdx != NSNotFound) {
+                for (NSUInteger i = 0; i < branchIdx; ++i) {
+                    UIView *sib = sibs[i];
+                    if (sib.hidden || sib.alpha < 0.01) continue;
+                    if ([sib isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+                        [sib isKindOfClass:FQXBackdropBlurView.class]) continue;
+                    CGRect sibInWin = [sib convertRect:sib.bounds toView:win];
+                    if (CGRectGetWidth(sibInWin) < sheetW * 0.78 || CGRectGetHeight(sibInWin) < sheetH * 0.50) continue;
+                    if (FQXSubtreeHasVisibleContent(sib, 0)) continue;
+                    [cleaned addObject:sib];
+                    if ([sib isKindOfClass:UIVisualEffectView.class]) {
+                        FQXNeutralizeHostEffectView((UIVisualEffectView *)sib, YES);
+                    } else {
+                        FQXAudioClearBackground(sib, YES);
+                        FQXHideAudioSheetNeutralSublayers(sib, YES);
+                        if (sib.opaque) {
+                            objc_setAssociatedObject(sib, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                            sib.opaque = NO;
+                        }
+                        if ([sib isKindOfClass:UIImageView.class]) {
+                            FQXAudioSetHiddenTracked(sib, YES);
+                        }
+                    }
+                }
+            }
+        }
+        branch = anc;
+        anc = anc.superview;
+    }
+}
+
+static BOOL FQXViewHasColoredBacking(UIView *view, UIView *rootSheet) {
+    UIView *cur = view;
+    for (NSInteger step = 0; cur && cur != rootSheet && step < 3; ++step, cur = cur.superview) {
+        UIColor *bg = cur.backgroundColor;
+        if (bg) {
+            UIColor *resolved = [bg resolvedColorWithTraitCollection:cur.traitCollection];
+            CGFloat r = 0, g = 0, b = 0, a = 0;
+            if ([resolved getRed:&r green:&g blue:&b alpha:&a] && a >= 0.25 &&
+                !FQXColorIsNeutralSurface(resolved, cur.traitCollection)) {
+                return YES;
+            }
+        }
+        if (cur.layer.backgroundColor && CGColorGetAlpha(cur.layer.backgroundColor) >= 0.25) {
+            UIColor *lbg = [UIColor colorWithCGColor:cur.layer.backgroundColor];
+            if (!FQXColorIsNeutralSurface(lbg, cur.traitCollection)) return YES;
+        }
+        if ([cur.layer isKindOfClass:CAGradientLayer.class] &&
+            !FQXGradientLayerIsNeutral((CAGradientLayer *)cur.layer, cur.traitCollection)) {
+            return YES;
+        }
+        for (CALayer *sub in cur.layer.sublayers) {
+            if (!sub.hidden && sub.delegate == nil && [sub isKindOfClass:CAGradientLayer.class] &&
+                !FQXGradientLayerIsNeutral((CAGradientLayer *)sub, cur.traitCollection)) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
 static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
                                              UIView *rootSheet,
                                              BOOL clear,
                                              BOOL isDark,
                                              NSInteger depth) {
-    if (!view || depth > 16) return;
+    if (!view || depth > 18) return;
     if ([view isKindOfClass:FQXCommentGlassSurfaceView.class] ||
         [view isKindOfClass:FQXBackdropBlurView.class] ||
         [view isKindOfClass:UISwitch.class] ||
-        [view isKindOfClass:UISlider.class]) {
+        [view isKindOfClass:UISlider.class] ||
+        [view isKindOfClass:UIPageControl.class] ||
+        [view isKindOfClass:UIActivityIndicatorView.class] ||
+        [view isKindOfClass:UIProgressView.class]) {
         return;
     }
     if ([view isKindOfClass:UIVisualEffectView.class]) {
-        FQXNeutralizeHostEffectView((UIVisualEffectView *)view, clear);
+        UIVisualEffectView *ev = (UIVisualEffectView *)view;
+        FQXNeutralizeHostEffectView(ev, clear);
+        if (ev.contentView.subviews.count > 0) {
+            FQXApplyAudioSheetSubtreeCleanup(ev.contentView, rootSheet, clear, isDark, depth + 1);
+        }
         return;
     }
     if (clear && ([view isKindOfClass:UICollectionViewCell.class] ||
-                  [view isKindOfClass:UITableViewCell.class])) {
+                  [view isKindOfClass:UITableViewCell.class] ||
+                  [view isKindOfClass:UICollectionReusableView.class] ||
+                  [view isKindOfClass:UITableViewHeaderFooterView.class])) {
         FQXEnsureAudioSheetCellClassHooked(view);
     }
 
@@ -27966,8 +28575,18 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
     CGRect sb = rootSheet.bounds;
     CGFloat sheetW = CGRectGetWidth(sb);
     CGFloat sheetH = CGRectGetHeight(sb);
+    NSString *clsName = NSStringFromClass(view.class) ?: @"";
 
-    BOOL isHairline = (h > 0.0 && h <= 1.5 && w >= 40.0);
+    if ([clsName containsString:@"ScrollEdgeEffect"]) {
+        if (clear) [FQXTrackedSuppressedScrollEdges() addObject:view];
+        FQXAudioSetHiddenTracked(view, clear);
+        return;
+    }
+    if ([view isKindOfClass:UIScrollView.class]) {
+        FQXSuppressCommentScrollEdgeEffects((UIScrollView *)view, clear);
+    }
+
+    BOOL isHairline = ((h > 0.0 && h <= 2.0 && w >= 24.0) || (w > 0.0 && w <= 2.0 && h >= 12.0));
     BOOL isGrabberPill = (w >= 20.0 && w <= 68.0 && h >= 2.0 && h <= 8.0 &&
                           CGRectGetMinY([view convertRect:b toView:rootSheet]) <= 26.0 &&
                           ![view isKindOfClass:UILabel.class] &&
@@ -27982,15 +28601,33 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
                                w >= sheetW - 12.0 && h >= sheetH - 12.0);
     BOOL isFullBleedBgImage = ([view isKindOfClass:UIImageView.class] &&
                                w >= sheetW * 0.72 && h >= sheetH * 0.45);
+    BOOL isWideNeutralFadeImage = ([view isKindOfClass:UIImageView.class] &&
+                                   !isFullBleedBgImage &&
+                                   w >= sheetW * 0.84 && h >= 12.0 && h <= 120.0 &&
+                                   ((UIImageView *)view).image != nil &&
+                                   FQXImageIsNeutralBackdropBar(((UIImageView *)view).image));
 
     if (clear) {
         if (isFullBleedWrapper) {
             FQXSetShareSheetHostClipping(view, YES);
         }
-        if (isFullBleedBgImage) {
+        if (isFullBleedBgImage || isWideNeutralFadeImage) {
             FQXAudioSetHiddenTracked(view, YES);
         }
-        if (isGrabberPill) {
+        if ([view isKindOfClass:UIImageView.class]) {
+            if (FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXAudioClearBackground(view, YES);
+            }
+        } else if ([view isKindOfClass:UILabel.class]) {
+            if (view.layer.cornerRadius < 3.0 &&
+                FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXAudioClearBackground(view, YES);
+                if (view.opaque) {
+                    objc_setAssociatedObject(view, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    view.opaque = NO;
+                }
+            }
+        } else if (isGrabberPill) {
             if (view.backgroundColor && !objc_getAssociatedObject(view, FQXShareSavedGrabberBgKey)) {
                 objc_setAssociatedObject(view, FQXShareSavedGrabberBgKey, view.backgroundColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
@@ -27999,35 +28636,52 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
             BOOL isCellContent = ([view.superview isKindOfClass:UICollectionViewCell.class] &&
                                   view == ((UICollectionViewCell *)view.superview).contentView) ||
                                  ([view.superview isKindOfClass:UITableViewCell.class] &&
-                                  view == ((UITableViewCell *)view.superview).contentView);
+                                  view == ((UITableViewCell *)view.superview).contentView) ||
+                                 ([view.superview isKindOfClass:UITableViewHeaderFooterView.class] &&
+                                  view == ((UITableViewHeaderFooterView *)view.superview).contentView);
             BOOL isContainerClass = ([view isKindOfClass:UICollectionView.class] ||
                                      [view isKindOfClass:UIScrollView.class] ||
                                      [view isKindOfClass:UICollectionViewCell.class] ||
+                                     [view isKindOfClass:UICollectionReusableView.class] ||
                                      [view isKindOfClass:UITableView.class] ||
                                      [view isKindOfClass:UITableViewCell.class] ||
+                                     [view isKindOfClass:UITableViewHeaderFooterView.class] ||
+                                     [view isKindOfClass:UINavigationBar.class] ||
+                                     [clsName isEqualToString:@"FQRJXCategoryListContainerView"] ||
+                                     [clsName hasPrefix:@"JXCategory"] ||
+                                     [clsName isEqualToString:@"_UIBarBackground"] ||
                                      view == rootSheet ||
                                      isFullBleedWrapper ||
                                      isCellContent);
             UIColor *bg = view.backgroundColor;
+            UIColor *effectiveBg = bg;
             BOOL isNeutralBg = FQXColorIsNeutralSurface(bg, view.traitCollection);
+            if (!isNeutralBg && view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.001) {
+                UIColor *lbg = [UIColor colorWithCGColor:view.layer.backgroundColor];
+                if (FQXColorIsNeutralSurface(lbg, view.traitCollection)) {
+                    isNeutralBg = YES;
+                    effectiveBg = lbg;
+                }
+            }
             CGFloat bgLuma = 0.5;
-            BOOL hasLuma = isNeutralBg && FQXColorLuminance(bg, view.traitCollection, &bgLuma);
+            BOOL hasLuma = isNeutralBg && FQXColorLuminance(effectiveBg, view.traitCollection, &bgLuma);
             BOOL isPureSheetSurface = isNeutralBg && (!hasLuma || bgLuma >= 0.965 || bgLuma <= 0.14);
-            BOOL isRoundedSubCardOrChip = (!isContainerClass &&
-                                           ![view isKindOfClass:UILabel.class] &&
-                                           ![view isKindOfClass:UIImageView.class] &&
-                                           isNeutralBg && !isPureSheetSurface &&
-                                           w >= 44.0 && w <= sheetW - 12.0 &&
-                                           h >= 24.0 && h <= 116.0 &&
-                                           (view.layer.cornerRadius >= 5.0 || [view isKindOfClass:UIButton.class]));
-            BOOL isWideNeutralBar = (!isRoundedSubCardOrChip && isNeutralBg &&
-                                     (w >= sheetW * 0.72 || h >= 72.0));
-            BOOL isFooterOrCancelBtn = ([view isKindOfClass:UIButton.class] && !isRoundedSubCardOrChip &&
-                                        w >= 110.0 && h >= 32.0 && isNeutralBg);
+            BOOL isButtonOrCtrl = ([view isKindOfClass:UIButton.class] || [view isKindOfClass:UIControl.class]);
+            BOOL isRoundedOrBtn = (view.layer.cornerRadius >= 4.0 || view.layer.mask != nil || isButtonOrCtrl);
+            BOOL hasBorder = (view.layer.borderWidth >= 0.25);
 
-            if (isRoundedSubCardOrChip) {
-                if (bg && !objc_getAssociatedObject(view, FQXAudioSheetSavedChipBgKey)) {
-                    objc_setAssociatedObject(view, FQXAudioSheetSavedChipBgKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            int action = FQXClassifyAudioSheetNeutralView(
+                isContainerClass ? 1 : 0,
+                isNeutralBg ? 1 : 0,
+                isPureSheetSurface ? 1 : 0,
+                isRoundedOrBtn ? 1 : 0,
+                isButtonOrCtrl ? 1 : 0,
+                hasBorder ? 1 : 0,
+                w, h, sheetW, sheetH);
+
+            if (action == FQXAudioSheetViewActionTranslucentChip) {
+                if (effectiveBg && !objc_getAssociatedObject(view, FQXAudioSheetSavedChipBgKey)) {
+                    objc_setAssociatedObject(view, FQXAudioSheetSavedChipBgKey, effectiveBg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 }
                 UIColor *chipFill = isDark
                     ? [UIColor colorWithWhite:1.0 alpha:0.14]
@@ -28035,8 +28689,12 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
                 if (![view.backgroundColor isEqual:chipFill]) {
                     view.backgroundColor = chipFill;
                 }
-            } else if ((isContainerClass || isWideNeutralBar || isFooterOrCancelBtn) &&
-                       ![view isKindOfClass:UIImageView.class] && ![view isKindOfClass:UILabel.class]) {
+                if (view.opaque) {
+                    objc_setAssociatedObject(view, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    view.opaque = NO;
+                }
+                FQXHideAudioSheetNeutralSublayers(view, YES);
+            } else if (action == FQXAudioSheetViewActionClearTransparent) {
                 FQXAudioClearBackground(view, YES);
                 if (view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.001) {
                     UIColor *lbg = [UIColor colorWithCGColor:view.layer.backgroundColor];
@@ -28047,20 +28705,50 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
                         view.layer.backgroundColor = NULL;
                     }
                 }
+                if (view.opaque) {
+                    objc_setAssociatedObject(view, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    view.opaque = NO;
+                }
+                FQXHideAudioSheetNeutralSublayers(view, YES);
             }
         }
 
-        // Adapt neutral text ink while preserving orange/colored highlights and secondary hierarchy.
+        // Adapt neutral text ink while preserving orange/colored highlights, colored CTA button labels,
+        // and secondary hierarchy.
         UIColor *primaryInk = isDark
             ? [UIColor colorWithWhite:1.0 alpha:0.95]
             : [UIColor colorWithWhite:0.0 alpha:0.93];
         UIColor *secondaryInk = isDark
             ? [UIColor colorWithWhite:1.0 alpha:0.68]
             : [UIColor colorWithWhite:0.0 alpha:0.62];
-        if ([view isKindOfClass:UILabel.class]) {
+        if ([view isKindOfClass:UILabel.class] && !FQXViewHasColoredBacking(view, rootSheet)) {
             UILabel *lbl = (UILabel *)view;
-            if (lbl.text.length > 0 && lbl.textColor &&
-                FQXColorIsNeutralSurface(lbl.textColor, lbl.traitCollection)) {
+            if (lbl.attributedText.length > 0) {
+                NSAttributedString *origAttr = objc_getAssociatedObject(lbl, FQXShareSavedAttrTextKey);
+                if (!origAttr || ![origAttr.string isEqualToString:lbl.attributedText.string]) {
+                    origAttr = [lbl.attributedText copy];
+                    objc_setAssociatedObject(lbl, FQXShareSavedAttrTextKey, origAttr, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                }
+                NSMutableAttributedString *mut = [origAttr mutableCopy];
+                __block BOOL changed = NO;
+                [origAttr enumerateAttribute:NSForegroundColorAttributeName
+                                     inRange:NSMakeRange(0, origAttr.length)
+                                     options:0
+                                  usingBlock:^(id val, NSRange range, __unused BOOL *stop) {
+                    UIColor *col = [val isKindOfClass:UIColor.class] ? (UIColor *)val : lbl.textColor;
+                    if (col && FQXColorIsNeutralSurface(col, lbl.traitCollection)) {
+                        CGFloat luma = 0.0;
+                        BOOL muted = FQXColorLuminance(col, lbl.traitCollection, &luma) && luma > 0.38 && luma < 0.85;
+                        UIColor *desired = muted ? secondaryInk : primaryInk;
+                        [mut addAttribute:NSForegroundColorAttributeName value:desired range:range];
+                        changed = YES;
+                    }
+                }];
+                if (changed && ![lbl.attributedText isEqualToAttributedString:mut]) {
+                    lbl.attributedText = mut;
+                }
+            } else if (lbl.text.length > 0 && lbl.textColor &&
+                       FQXColorIsNeutralSurface(lbl.textColor, lbl.traitCollection)) {
                 UIColor *orig = objc_getAssociatedObject(lbl, FQXShareSavedTextColorKey);
                 if (!orig) {
                     orig = lbl.textColor;
@@ -28071,7 +28759,7 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
                 UIColor *desired = muted ? secondaryInk : primaryInk;
                 if (![lbl.textColor isEqual:desired]) lbl.textColor = desired;
             }
-        } else if ([view isKindOfClass:UIButton.class]) {
+        } else if ([view isKindOfClass:UIButton.class] && !FQXViewHasColoredBacking(view, rootSheet)) {
             UIButton *btn = (UIButton *)view;
             UIColor *curTitleCol = [btn titleColorForState:UIControlStateNormal];
             if ((btn.currentTitle.length > 0 || btn.currentAttributedTitle.length > 0) && curTitleCol &&
@@ -28090,6 +28778,7 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
     } else {
         FQXSetShareSheetHostClipping(view, NO);
         FQXAudioSetHiddenTracked(view, NO);
+        FQXHideAudioSheetNeutralSublayers(view, NO);
         UIColor *savedGrabber = objc_getAssociatedObject(view, FQXShareSavedGrabberBgKey);
         if ([savedGrabber isKindOfClass:UIColor.class]) {
             view.backgroundColor = savedGrabber;
@@ -28106,7 +28795,16 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
             view.layer.backgroundColor = savedLayerBg.CGColor;
             objc_setAssociatedObject(view, FQXCommentSavedLayerBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        if (objc_getAssociatedObject(view, CommentSavedOpaqueKey)) {
+            view.opaque = YES;
+            objc_setAssociatedObject(view, CommentSavedOpaqueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         if ([view isKindOfClass:UILabel.class]) {
+            NSAttributedString *savedAttr = objc_getAssociatedObject(view, FQXShareSavedAttrTextKey);
+            if ([savedAttr isKindOfClass:NSAttributedString.class]) {
+                ((UILabel *)view).attributedText = savedAttr;
+                objc_setAssociatedObject(view, FQXShareSavedAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
             UIColor *savedText = objc_getAssociatedObject(view, FQXShareSavedTextColorKey);
             if ([savedText isKindOfClass:UIColor.class]) {
                 ((UILabel *)view).textColor = savedText;
@@ -28119,6 +28817,27 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
                 objc_setAssociatedObject(view, FQXShareSavedBtnTitleColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
+    }
+
+    if ([view isKindOfClass:UITableView.class]) {
+        UITableView *tv = (UITableView *)view;
+        if (tv.backgroundView) FQXApplyAudioSheetSubtreeCleanup(tv.backgroundView, rootSheet, clear, isDark, depth + 1);
+        if (tv.tableHeaderView) FQXApplyAudioSheetSubtreeCleanup(tv.tableHeaderView, rootSheet, clear, isDark, depth + 1);
+        if (tv.tableFooterView) FQXApplyAudioSheetSubtreeCleanup(tv.tableFooterView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UICollectionView.class]) {
+        UICollectionView *cv = (UICollectionView *)view;
+        if (cv.backgroundView) FQXApplyAudioSheetSubtreeCleanup(cv.backgroundView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UITableViewCell.class]) {
+        UITableViewCell *cell = (UITableViewCell *)view;
+        if (cell.backgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.backgroundView, rootSheet, clear, isDark, depth + 1);
+        if (cell.selectedBackgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.selectedBackgroundView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UICollectionViewCell.class]) {
+        UICollectionViewCell *cell = (UICollectionViewCell *)view;
+        if (cell.backgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.backgroundView, rootSheet, clear, isDark, depth + 1);
+        if (cell.selectedBackgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.selectedBackgroundView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UITableViewHeaderFooterView.class]) {
+        UITableViewHeaderFooterView *hf = (UITableViewHeaderFooterView *)view;
+        if (hf.backgroundView) FQXApplyAudioSheetSubtreeCleanup(hf.backgroundView, rootSheet, clear, isDark, depth + 1);
     }
 
     for (UIView *sub in view.subviews) {
@@ -28137,20 +28856,36 @@ static void FQXRemoveAudioPlaySheetStyling(UIView *sheet) {
     if (sheet.overrideUserInterfaceStyle != UIUserInterfaceStyleUnspecified) {
         sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
     }
+    FQXCleanAudioSheetAncestors(sheet, nil, nil, NO);
     FQXSetShareSheetHostClipping(sheet, NO);
     FQXSyncShareBackdropDimmer(sheet, NO);
     FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, NO, NO, 0);
 }
 
-static BOOL FQXViewIsInsideOrContainsMainAudioPlayer(UIView *view, UIView *audioRootView);
+static void FQXPurgeNestedAudioSheetSurfacesDepth(UIView *view, UIView *activeSheet, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 10) return;
+    if (view != activeSheet) {
+        if (objc_getAssociatedObject(view, FQXAudioSheetSurfaceKey)) {
+            FQXRemoveAudioPlaySheetStyling(view);
+            objc_setAssociatedObject(view, FQXAudioSheetMarkedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (objc_getAssociatedObject(view, SheetGlassKey)) {
+            FQXRemoveGlassSheet(view);
+        }
+    }
+    for (UIView *sub in [view.subviews copy]) {
+        FQXPurgeNestedAudioSheetSurfacesDepth(sub, activeSheet, depth + 1);
+    }
+}
 
 static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
     if (![sheet isKindOfClass:UIView.class]) return NO;
     CGRect sb = sheet.bounds;
     if (CGRectGetWidth(sb) < 120.0 || CGRectGetHeight(sb) < 100.0) return NO;
-    UIViewController *audioVC = sheet.window ? FQXFindVisibleAudioPlayVCInWindow(sheet.window) : nil;
+    UIWindow *win = sheet.window;
+    UIViewController *audioVC = win ? FQXFindVisibleAudioPlayVCInWindow(win) : nil;
     UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
-    if (FQXViewIsInsideOrContainsMainAudioPlayer(sheet, audioRootView)) {
+    if (FQXViewIsInsideOrContainsMainAudioPlayer(sheet, audioVC)) {
         return NO;
     }
     if (objc_getAssociatedObject(sheet, FQXShareMarkedSheetKey) ||
@@ -28175,6 +28910,9 @@ static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
         return NO;
     }
 
+    // Ensure no smaller inner subview carries a stale nested glass surface inside this card.
+    FQXPurgeNestedAudioSheetSurfacesDepth(sheet, sheet, 0);
+
     BOOL isDark = FQXAppIsInNightMode();
     CGFloat hostCornerR = FQXReadHostSheetCornerRadius(sheet, root);
     CGFloat cornerR = (hostCornerR >= 10.0 && hostCornerR <= 24.0) ? hostCornerR : 18.0;
@@ -28182,6 +28920,15 @@ static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
     BOOL darkTint = FQXGlassDarkTintEnabled();
     NSInteger blurPct = reduceTrans ? 0 : FQXCurrentAudioSheetBlurPercent();
     FQXSyncShareBackdropDimmer(sheet, YES);
+
+    FQXCommentCornerKind cornerKind = FQXCommentCornerTopSheet;
+    if (win) {
+        CGRect inWin = [sheet convertRect:sb toView:win];
+        if (FQXAudioSheetCardUsesFloatingCorners(CGRectGetMaxY(inWin), CGRectGetWidth(inWin),
+                                                 CGRectGetWidth(win.bounds), CGRectGetHeight(win.bounds))) {
+            cornerKind = FQXCommentCornerFloatingCard;
+        }
+    }
 
     FQXShareMaterialStyle effStyle = style;
     if ((effStyle == FQXShareMaterialClearGlass || effStyle == FQXShareMaterialRegularGlass) && !FQXGlassEnabled()) {
@@ -28208,7 +28955,8 @@ static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
             surface = FQXNewSheetBlur();
         } else {
             FQXCommentGlassSurfaceView *gv = [[FQXCommentGlassSurfaceView alloc] initWithEffect:nil];
-            gv->_flexSourceView = sheet;
+            gv->_isSheetBackdrop = YES;
+            gv->_flexSourceView = nil;
             gv->_isBarGlass = NO;
             surface = gv;
         }
@@ -28229,23 +28977,25 @@ static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    FQXCleanAudioSheetAncestors(sheet, win, audioRootView, YES);
     FQXSetShareSheetHostClipping(sheet, YES);
     if (sheet.overrideUserInterfaceStyle != hostUIStyle) sheet.overrideUserInterfaceStyle = hostUIStyle;
     if (surface.overrideUserInterfaceStyle != surfaceUIStyle) surface.overrideUserInterfaceStyle = surfaceUIStyle;
-    FQXSyncSheetBlur(sheet, surface, wantsGaussian, effectiveBlur, isDark, maxGlassTint, cornerR);
+    FQXSyncSheetBlurWithCornerKind(sheet, surface, wantsGaussian, effectiveBlur, isDark, maxGlassTint, cornerR, cornerKind);
     FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, YES, isDark, 0);
     [CATransaction commit];
 
     if (!wantsGaussian) {
         FQXCommentGlassSurfaceView *gv = (FQXCommentGlassSurfaceView *)surface;
-        gv->_flexSourceView = sheet;
+        gv->_isSheetBackdrop = YES;
+        gv->_flexSourceView = nil;
         NSInteger desiredStamp = ((NSInteger)effStyle * 100) + (isDark ? 10 : 0) + (darkTint ? 2 : 0) + (reduceTrans ? 1 : 0);
         NSNumber *appliedStamp = objc_getAssociatedObject(gv, FQXAudioSheetStampKey);
         if (!gv.effect || !appliedStamp || appliedStamp.integerValue != desiredStamp) {
             NSInteger glassStyle = (reduceTrans || effStyle == FQXShareMaterialRegularGlass) ? 0 : 1;
             UIColor *tint = (!reduceTrans && effStyle == FQXShareMaterialClearGlass && darkTint && isDark)
                 ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil;
-            UIVisualEffect *glassEffect = FQXMakeGlassEffect(glassStyle, YES, tint);
+            UIVisualEffect *glassEffect = FQXMakeGlassEffect(glassStyle, NO, tint);
             [UIView performWithoutAnimation:^{
                 gv.overrideUserInterfaceStyle = surfaceUIStyle;
                 gv.effect = glassEffect;
@@ -28255,8 +29005,8 @@ static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
     }
 
     if (FQXDiagnosticsHubIsEnabled()) {
-        NSString *diagSig = [NSString stringWithFormat:@"%ld|%d|%ld|%.0f",
-                             (long)effStyle, isDark ? 1 : 0, (long)blurPct, CGRectGetHeight(sb)];
+        NSString *diagSig = [NSString stringWithFormat:@"%ld|%d|%ld|%.0f|%ld",
+                             (long)effStyle, isDark ? 1 : 0, (long)blurPct, CGRectGetHeight(sb), (long)cornerKind];
         if (![diagSig isEqualToString:objc_getAssociatedObject(sheet, FQXAudioSheetDiagKey)]) {
             objc_setAssociatedObject(sheet, FQXAudioSheetDiagKey, diagSig, OBJC_ASSOCIATION_COPY_NONATOMIC);
             FQXDiagRecordEvent(FQXDiagCategoryUI, @"audio_sheet_styled", @{
@@ -28266,6 +29016,7 @@ static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
                 @"blurPercent": @(blurPct),
                 @"effectiveBlurPercent": @(effectiveBlur),
                 @"isDark": @(isDark),
+                @"cornerKind": @((NSInteger)cornerKind),
                 @"surfaceEffectClass": surface.effect ? (NSStringFromClass(surface.effect.class) ?: @"") : @"nil",
                 @"sheetFrame": FQXDockRectArray(sb),
             }, NO);
@@ -28286,103 +29037,190 @@ static void FQXRefreshAllAudioPlaySheets(void) {
     }
 }
 
+static NSString *FQXExtractMarkerTextFromView(UIView *view) {
+    if (!view) return nil;
+    NSString *text = nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *lbl = (UILabel *)view;
+        text = lbl.text.length ? lbl.text : lbl.attributedText.string;
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *btn = (UIButton *)view;
+        text = btn.currentTitle.length ? btn.currentTitle : btn.currentAttributedTitle.string;
+    } else if ([view isKindOfClass:UITextField.class]) {
+        UITextField *tf = (UITextField *)view;
+        text = tf.placeholder.length ? tf.placeholder : tf.text;
+    } else if ([view isKindOfClass:UITextView.class]) {
+        UITextView *tv = (UITextView *)view;
+        if (tv.text.length > 0 && tv.text.length <= 36) text = tv.text;
+    } else {
+        NSString *rich = FQXDirectTextOfView(view);
+        if (rich.length > 0 && rich.length <= 36) text = rich;
+    }
+    if (!text.length && view.accessibilityLabel.length > 0 && view.accessibilityLabel.length <= 28) {
+        text = view.accessibilityLabel;
+    }
+    return text;
+}
+
+// Breadth-first marker scan so headers, tab bars, and bottom action bars (often added AFTER
+// large UITableView/UICollectionView chapter lists) are always inspected before cell subtrees
+// can consume the traversal budget.
 static BOOL FQXViewMatchesAudioSheetMarkers(UIView *root,
                                             NSMutableSet<NSString *> *secondaryHits,
                                             BOOL *vetoed,
                                             NSInteger *budget,
                                             NSInteger depth) {
-    if (!root || root.hidden || root.alpha <= 0.01 || depth > 16 || *budget <= 0 || (vetoed && *vetoed)) return NO;
-    (*budget)--;
-    NSString *text = nil;
-    if ([root isKindOfClass:UILabel.class]) {
-        UILabel *lbl = (UILabel *)root;
-        text = lbl.text.length ? lbl.text : lbl.attributedText.string;
-    } else if ([root isKindOfClass:UIButton.class]) {
-        UIButton *btn = (UIButton *)root;
-        text = btn.currentTitle.length ? btn.currentTitle : btn.currentAttributedTitle.string;
-    }
-    if (!text.length && root.accessibilityLabel.length > 0 && root.accessibilityLabel.length <= 24) {
-        text = root.accessibilityLabel;
-    }
-    if (text.length > 0 && text.length <= 36) {
-        NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        // Hard veto: "边听边读" belongs exclusively to the main audiobook player body, never to secondary sheets.
-        if ([trimmed isEqualToString:@"边听边读"]) {
-            if (vetoed) *vetoed = YES;
-            return NO;
+    (void)depth;
+    if (!root || root.hidden || root.alpha <= 0.01 || !budget || *budget <= 0 || (vetoed && *vetoed)) return NO;
+
+    static NSSet<NSString *> *singleExact = nil;
+    static NSSet<NSString *> *secMarkers = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        singleExact = [NSSet setWithArray:@[
+            // 1. 章评
+            @"全部章评", @"期待你的第一条评论", @"本章评论", @"章节评论", @"暂无章评", @"发一条友善的评论",
+            // 2. 下载 / 选择章节
+            @"选择章节", @"我的下载", @"批量下载", @"选择下载章节", @"下载章节", @"全本下载",
+            @"缓存章节", @"下载当前音色", @"立即下载", @"免费下载", @"缓存管理", @"下载管理",
+            // 3. 已加书架
+            @"已加书架", @"移动到分组", @"移出书架",
+            // 4. 语速
+            @"仅对本书生效",
+            // 5. 定时关闭
+            @"定时关闭", @"播完本章", @"播完本集", @"播完2章", @"播完3章", @"播完5章",
+            @"播完当前章节后再关闭", @"播完当前章节", @"不开启定时", @"定时停止", @"关闭定时",
+            // 6. 简介 / 播放目录
+            @"播放目录", @"顺序播放", @"单章循环", @"播完停止", @"倒序播放", @"正序播放",
+            @"定位当前", @"定位到当前章节", @"当前播放", @"章节目录",
+            // 7. 音色设置
+            @"离线朗读", @"甜美少女音", @"开朗青年音", @"清亮青叔音", @"温柔淑女音",
+            @"成熟大叔离线版", @"甜美少女离线版",
+        ]];
+        secMarkers = [NSSet setWithArray:@[
+            @"章评", @"最热", @"最新", @"评论", @"想法", @"全部评论", @"只看本章",
+            @"全选", @"取消全选", @"已下载", @"已缓存", @"下载", @"缓存",
+            @"语速", @"重置",
+            @"按章节", @"按时间", @"不开启", @"10分钟", @"15分钟", @"20分钟",
+            @"30分钟", @"45分钟", @"60分钟", @"90分钟", @"播完整章", @"取消", @"自定义",
+            @"简介", @"目录", @"倒序", @"正序", @"已完结", @"连载中", @"书签", @"全部章节", @"听书目录", @"书籍简介",
+            @"音色设置", @"真人讲书", @"智能朗读", @"超自然", @"自然流畅",
+        ]];
+    });
+
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger qIdx = 0;
+    BOOL matched = NO;
+    while (qIdx < queue.count && *budget > 0) {
+        UIView *cur = queue[qIdx++];
+        if (!cur || cur.hidden || cur.alpha <= 0.01) continue;
+        (*budget)--;
+
+        NSString *text = FQXExtractMarkerTextFromView(cur);
+        if (text.length > 0 && text.length <= 36) {
+            NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            // Hard veto: "边听边读" belongs exclusively to the main audiobook player body.
+            if ([trimmed isEqualToString:@"边听边读"]) {
+                if (vetoed) *vetoed = YES;
+                return NO;
+            }
+            if (!matched) {
+                if ([singleExact containsObject:trimmed] ||
+                    [trimmed hasPrefix:@"发表本章看法"] ||
+                    [trimmed hasPrefix:@"说点什么"] ||
+                    [trimmed hasPrefix:@"写下你的想法"] ||
+                    [trimmed hasPrefix:@"发表想法"] ||
+                    [trimmed hasPrefix:@"当前下载音色"] ||
+                    [trimmed hasPrefix:@"剩余可下载"] ||
+                    [trimmed hasPrefix:@"语速·"] ||
+                    [trimmed hasPrefix:@"语速 ·"] ||
+                    [trimmed hasPrefix:@"自定义时长"] ||
+                    [trimmed hasPrefix:@"主播："] ||
+                    [trimmed hasPrefix:@"主播:"]) {
+                    matched = YES;
+                } else if ([secMarkers containsObject:trimmed]) {
+                    [secondaryHits addObject:trimmed];
+                    if (secondaryHits.count >= 2) matched = YES;
+                }
+            }
         }
-        // Strong single-hit markers unique to the 7 audiobook secondary half-sheets:
-        // 1. 章评  2. 选择章节  3. 已加书架  4. 语速  5. 定时关闭  6. 简介/播放目录  7. 音色设置
-        // Note: "音色设置" and "真人讲书" also appear on the main player screen, so they are intentionally
-        // excluded from single-hit markers and require unique sheet markers or 2+ secondary hits.
-        if ([trimmed isEqualToString:@"全部章评"] ||
-            [trimmed hasPrefix:@"发表本章看法"] ||
-            [trimmed isEqualToString:@"期待你的第一条评论"] ||
-            [trimmed isEqualToString:@"选择章节"] ||
-            [trimmed isEqualToString:@"我的下载"] ||
-            [trimmed hasPrefix:@"当前下载音色"] ||
-            [trimmed isEqualToString:@"已加书架"] ||
-            [trimmed isEqualToString:@"移动到分组"] ||
-            [trimmed isEqualToString:@"移出书架"] ||
-            [trimmed isEqualToString:@"仅对本书生效"] ||
-            [trimmed hasPrefix:@"语速·"] ||
-            [trimmed hasPrefix:@"语速 ·"] ||
-            [trimmed isEqualToString:@"定时关闭"] ||
-            [trimmed isEqualToString:@"播完本章"] ||
-            [trimmed isEqualToString:@"播完3章"] ||
-            [trimmed isEqualToString:@"播完5章"] ||
-            [trimmed hasPrefix:@"自定义时长"] ||
-            [trimmed isEqualToString:@"播放目录"] ||
-            [trimmed isEqualToString:@"顺序播放"] ||
-            [trimmed isEqualToString:@"离线朗读"] ||
-            [trimmed isEqualToString:@"甜美少女音"] ||
-            [trimmed isEqualToString:@"开朗青年音"] ||
-            [trimmed isEqualToString:@"清亮青叔音"] ||
-            [trimmed isEqualToString:@"温柔淑女音"] ||
-            [trimmed isEqualToString:@"成熟大叔离线版"] ||
-            [trimmed isEqualToString:@"甜美少女离线版"] ||
-            [trimmed hasPrefix:@"主播："] ||
-            [trimmed hasPrefix:@"主播:"]) {
-            return YES;
-        }
-        static NSSet<NSString *> *secMarkers = nil;
-        static dispatch_once_t secOnce;
-        dispatch_once(&secOnce, ^{
-            secMarkers = [NSSet setWithArray:@[
-                @"章评", @"最热", @"最新", @"全选", @"语速", @"重置",
-                @"按章节", @"按时间", @"10分钟", @"30分钟", @"60分钟", @"90分钟",
-                @"播完整章", @"简介", @"倒序", @"取消",
-                @"音色设置", @"真人讲书", @"智能朗读", @"超自然", @"自然流畅"
-            ]];
-        });
-        if ([secMarkers containsObject:trimmed]) {
-            [secondaryHits addObject:trimmed];
-            if (secondaryHits.count >= 2) return YES;
+
+        // Cap deep cell fan-out inside tables/collections so headers & footers are never starved.
+        if ([cur isKindOfClass:UITableView.class] || [cur isKindOfClass:UICollectionView.class]) {
+            NSInteger cellCount = 0;
+            for (UIView *sub in cur.subviews) {
+                if (sub.hidden || sub.alpha <= 0.01) continue;
+                if ([sub isKindOfClass:UITableViewCell.class] || [sub isKindOfClass:UICollectionViewCell.class]) {
+                    if (cellCount >= 6) continue;
+                    cellCount++;
+                }
+                [queue addObject:sub];
+            }
+        } else {
+            for (UIView *sub in cur.subviews) {
+                if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+            }
         }
     }
-    for (UIView *sub in root.subviews) {
-        if (FQXViewMatchesAudioSheetMarkers(sub, secondaryHits, vetoed, budget, depth + 1)) {
-            return (vetoed && *vetoed) ? NO : YES;
-        }
-        if (vetoed && *vetoed) return NO;
+    return (vetoed && *vetoed) ? NO : matched;
+}
+
+static BOOL FQXClassIsExactMainAudioPlayerView(NSString *cls) {
+    if (!cls.length) return NO;
+    return [cls isEqualToString:@"SSNewAudioPlayNavigationView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayBookView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayMenuView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayMenuViewCell"] ||
+           [cls isEqualToString:@"SSNewAudioPlayControlView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayBackgroundView"] ||
+           [cls isEqualToString:@"SSAudioPageBackView"] ||
+           [cls isEqualToString:@"SSAudioPlayToneView611"] ||
+           [cls isEqualToString:@"SSAudioPlayToneListView"] ||
+           [cls isEqualToString:@"SSAudioPlayToneCell"] ||
+           [cls isEqualToString:@"SSAudioReadingGuideView"] ||
+           [cls isEqualToString:@"SSAudioV4ReadingGuideView"] ||
+           [cls hasPrefix:@"SSAudioPlayTTS"];
+}
+
+static BOOL FQXViewMatchesAudioVCMainPlayerIvar(UIView *view, UIViewController *audioVC) {
+    if (!view || !audioVC) return NO;
+    static const char *const kMainIvarGetters[] = {
+        "bookView", "menuView", "controlView", "navigationView", "bgView",
+        "pageContainerView", "nestedContainerScrollView", "contentScrollView",
+        "bottomSlideContainerView", "pinnedControlContainerView", "ttsCaptionView", NULL
+    };
+    for (int i = 0; kMainIvarGetters[i]; ++i) {
+        UIView *iv = FQXObjGet(audioVC, kMainIvarGetters[i]);
+        if (iv == view) return YES;
     }
+    UIViewController *ttsReader = FQXObjGet(audioVC, "ttsReaderPageViewController");
+    if ([ttsReader isKindOfClass:UIViewController.class] && ttsReader.isViewLoaded && ttsReader.view == view) return YES;
+    UIViewController *ttsPage = FQXObjGet(audioVC, "ttsPageViewController");
+    if ([ttsPage isKindOfClass:UIViewController.class] && ttsPage.isViewLoaded && ttsPage.view == view) return YES;
     return NO;
 }
 
-static BOOL FQXIsCoreAudioPlayerOwnView(UIView *view, UIView *audioRootView) {
+static BOOL FQXIsCoreAudioPlayerOwnView(UIView *view, UIViewController *audioVC) {
     if (!view) return YES;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
     if (audioRootView && (view == audioRootView || [audioRootView isDescendantOfView:view])) return YES;
+    if (FQXViewMatchesAudioVCMainPlayerIvar(view, audioVC)) return YES;
     NSString *cls = NSStringFromClass(view.class) ?: @"";
-    return [cls hasPrefix:@"SSNewAudioPlay"] ||
-           [cls hasPrefix:@"SSAudioPlayTTS"] ||
-           [cls hasPrefix:@"SSAudioPlayTone"] ||
-           [cls hasPrefix:@"SSAudioReadingGuide"] ||
-           [cls hasPrefix:@"SSAudioV4ReadingGuide"] ||
-           [cls isEqualToString:@"FQRJXCategoryListContainerView"] ||
-           [cls hasPrefix:@"JXCategory"] ||
-           [cls isEqualToString:@"SSNestedContainerScrollView"] ||
-           [cls isEqualToString:@"SSAudioPageBackView"] ||
-           [cls isEqualToString:@"SSReadingSharePanel"];
+    if (FQXClassIsExactMainAudioPlayerView(cls) || [cls isEqualToString:@"SSReadingSharePanel"]) {
+        return YES;
+    }
+    // Only treat JXCategory/FQRJXCategoryListContainerView/SSNestedContainerScrollView as main-player
+    // own views when they actually live inside audioRootView's own main-player body, NOT inside
+    // secondary half-sheets (目录 简介/播放目录, 定时 按时间/按章节, 章评, 选择章节).
+    if (audioRootView && [view isDescendantOfView:audioRootView] &&
+        ([cls isEqualToString:@"FQRJXCategoryListContainerView"] ||
+         [cls hasPrefix:@"JXCategory"] ||
+         [cls isEqualToString:@"SSNestedContainerScrollView"])) {
+        for (UIView *anc = view.superview; anc && anc != audioRootView; anc = anc.superview) {
+            if (FQXViewMatchesAudioVCMainPlayerIvar(anc, audioVC)) return YES;
+        }
+    }
+    return NO;
 }
 
 static BOOL FQXIsAudioSheetDisallowedCardClass(UIView *view) {
@@ -28400,18 +29238,24 @@ static BOOL FQXIsAudioSheetDisallowedCardClass(UIView *view) {
            [cls isEqualToString:@"UINavigationBar"];
 }
 
-static BOOL FQXSubtreeContainsMainAudioPlayer(UIView *view, UIView *audioRootView, NSInteger *budget, NSInteger depth) {
+static BOOL FQXViewHasVisibleNavigationBarChild(UIView *view) {
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:UINavigationBar.class] && !sub.hidden && sub.alpha > 0.01 &&
+            CGRectGetHeight(sub.bounds) >= 24.0) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL FQXSubtreeContainsMainAudioPlayer(UIView *view, UIViewController *audioVC, NSInteger *budget, NSInteger depth) {
     if (!view || depth > 10 || *budget <= 0) return NO;
     (*budget)--;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
     if (audioRootView && view == audioRootView) return YES;
+    if (FQXViewMatchesAudioVCMainPlayerIvar(view, audioVC)) return YES;
     NSString *cls = NSStringFromClass(view.class) ?: @"";
-    if ([cls isEqualToString:@"FQRJXCategoryListContainerView"] ||
-        [cls isEqualToString:@"SSNestedContainerScrollView"] ||
-        [cls hasPrefix:@"SSNewAudioPlay"] ||
-        [cls hasPrefix:@"SSAudioPlayTTS"] ||
-        [cls hasPrefix:@"SSAudioPlayTone"] ||
-        [cls hasPrefix:@"SSAudioReadingGuide"] ||
-        [cls hasPrefix:@"SSAudioV4ReadingGuide"]) {
+    if (FQXClassIsExactMainAudioPlayerView(cls)) {
         return YES;
     }
     if ([view isKindOfClass:UILabel.class] && !view.hidden && view.alpha > 0.01) {
@@ -28423,13 +29267,14 @@ static BOOL FQXSubtreeContainsMainAudioPlayer(UIView *view, UIView *audioRootVie
         }
     }
     for (UIView *sub in view.subviews) {
-        if (FQXSubtreeContainsMainAudioPlayer(sub, audioRootView, budget, depth + 1)) return YES;
+        if (FQXSubtreeContainsMainAudioPlayer(sub, audioVC, budget, depth + 1)) return YES;
     }
     return NO;
 }
 
-static BOOL FQXViewIsInsideOrContainsMainAudioPlayer(UIView *view, UIView *audioRootView) {
+static BOOL FQXViewIsInsideOrContainsMainAudioPlayer(UIView *view, UIViewController *audioVC) {
     if (!view) return YES;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
     int isScroll = [view isKindOfClass:UIScrollView.class] ? 1 : 0;
     NSString *cls = NSStringFromClass(view.class) ?: @"";
     int isCat = ([cls isEqualToString:@"FQRJXCategoryListContainerView"] ||
@@ -28437,45 +29282,40 @@ static BOOL FQXViewIsInsideOrContainsMainAudioPlayer(UIView *view, UIView *audio
                  [cls isEqualToString:@"SSNestedContainerScrollView"]) ? 1 : 0;
     if (FQXAudioSheetCandidateIsMainPlayer(isScroll, isCat, 0)) return YES;
     if (audioRootView && (view == audioRootView || [audioRootView isDescendantOfView:view])) return YES;
+    if (FQXViewMatchesAudioVCMainPlayerIvar(view, audioVC) || FQXClassIsExactMainAudioPlayerView(cls)) return YES;
 
-    // Walk up ancestors: reject anything inside the main player's category/scroll/TTS hierarchy.
-    // Note: an overlay sheet directly added as a sibling subview on audioRootView is allowed.
+    // Walk up ancestors: reject anything nested inside the main player's own control/scroll/TTS body.
+    // Secondary sheets presented as modals, window overlays, or sibling overlays on audioRootView pass cleanly.
     for (UIView *anc = view.superview; anc && anc != audioRootView; anc = anc.superview) {
+        if (FQXViewMatchesAudioVCMainPlayerIvar(anc, audioVC)) return YES;
         NSString *acls = NSStringFromClass(anc.class) ?: @"";
-        if ([acls isEqualToString:@"FQRJXCategoryListContainerView"] ||
-            [acls isEqualToString:@"SSNestedContainerScrollView"] ||
-            [acls hasPrefix:@"SSNewAudioPlay"] ||
-            [acls hasPrefix:@"SSAudioPlayTTS"] ||
-            [acls hasPrefix:@"SSAudioPlayTone"] ||
-            [acls hasPrefix:@"SSAudioReadingGuide"] ||
-            [acls hasPrefix:@"SSAudioV4ReadingGuide"]) {
-            return YES;
-        }
+        if (FQXClassIsExactMainAudioPlayerView(acls)) return YES;
     }
 
     // Walk down descendants: reject any container wrapping the main player body or "边听边读".
-    NSInteger budget = 240;
-    int containsMain = FQXSubtreeContainsMainAudioPlayer(view, audioRootView, &budget, 0) ? 1 : 0;
+    NSInteger budget = 260;
+    int containsMain = FQXSubtreeContainsMainAudioPlayer(view, audioVC, &budget, 0) ? 1 : 0;
     return FQXAudioSheetCandidateIsMainPlayer(0, 0, containsMain) != 0;
 }
 
-static UIView *FQXFindAudioSheetCardInRoot(UIView *root, UIWindow *window, UIView *audioRootView) {
+static UIView *FQXFindAudioSheetCardInRoot(UIView *root, UIWindow *window, UIViewController *audioVC) {
     if (!root || !window) return nil;
     CGFloat winW = CGRectGetWidth(window.bounds);
     CGFloat winH = CGRectGetHeight(window.bounds);
     if (winW < 200.0 || winH < 300.0) return nil;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
 
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger qIdx = 0;
     NSInteger inspected = 0;
-    while (queue.count > 0 && inspected < 360) {
-        UIView *cur = queue.firstObject;
-        [queue removeObjectAtIndex:0];
+    while (qIdx < queue.count && inspected < 420) {
+        UIView *cur = queue[qIdx++];
         if (!cur || cur.hidden || cur.alpha <= 0.01) continue;
         if ([cur isKindOfClass:UIScrollView.class]) continue;
-        if (FQXIsCoreAudioPlayerOwnView(cur, audioRootView)) {
+        if (FQXIsCoreAudioPlayerOwnView(cur, audioVC)) {
             if (cur == audioRootView) {
                 for (UIView *sub in cur.subviews) {
-                    if (!sub.hidden && sub.alpha > 0.01 && !FQXIsCoreAudioPlayerOwnView(sub, audioRootView)) {
+                    if (!sub.hidden && sub.alpha > 0.01 && !FQXIsCoreAudioPlayerOwnView(sub, audioVC)) {
                         [queue addObject:sub];
                     }
                 }
@@ -28483,15 +29323,18 @@ static UIView *FQXFindAudioSheetCardInRoot(UIView *root, UIWindow *window, UIVie
             continue;
         }
         inspected++;
-        if (!FQXIsAudioSheetDisallowedCardClass(cur)) {
+        NSString *curCls = NSStringFromClass(cur.class) ?: @"";
+        BOOL allowSheetNavLayout = [curCls isEqualToString:@"UILayoutContainerView"] &&
+                                   FQXViewHasVisibleNavigationBarChild(cur);
+        if (!FQXIsAudioSheetDisallowedCardClass(cur) || allowSheetNavLayout) {
             CGRect inWin = [cur convertRect:cur.bounds toView:window];
             if (FQXAudioSheetCardGeometryValid(CGRectGetMinY(inWin), CGRectGetMaxY(inWin),
                                                CGRectGetWidth(inWin), CGRectGetHeight(inWin),
                                                winW, winH) &&
-                !FQXViewIsInsideOrContainsMainAudioPlayer(cur, audioRootView)) {
+                !FQXViewIsInsideOrContainsMainAudioPlayer(cur, audioVC)) {
                 NSMutableSet<NSString *> *sec = [NSMutableSet set];
                 BOOL vetoed = NO;
-                NSInteger budget = 360;
+                NSInteger budget = 900;
                 if (FQXViewMatchesAudioSheetMarkers(cur, sec, &vetoed, &budget, 0) && !vetoed) {
                     return cur;
                 }
@@ -28515,22 +29358,33 @@ static void FQXInspectCandidateAudioSheetContainer(UIView *root) {
         objc_getAssociatedObject(root, SheetGlassKey)) return;
 
     UIView *audioRootView = audioVC.isViewLoaded ? audioVC.view : nil;
-    if (FQXIsCoreAudioPlayerOwnView(root, audioRootView) && root != audioRootView) return;
-    UIView *card = FQXFindAudioSheetCardInRoot(root, win, audioRootView);
+    if (FQXIsCoreAudioPlayerOwnView(root, audioVC) && root != audioRootView) return;
+    UIView *card = FQXFindAudioSheetCardInRoot(root, win, audioVC);
     if (!card) return;
-    if (FQXViewIsInsideOrContainsMainAudioPlayer(card, audioRootView)) return;
+    if (FQXViewIsInsideOrContainsMainAudioPlayer(card, audioVC)) return;
     if (objc_getAssociatedObject(card, FQXShareMarkedSheetKey) ||
         objc_getAssociatedObject(card, SheetGlassKey)) return;
 
-    FQXEnsureAudioSheetClassHooked(card, card);
-    if (root != card && root != audioRootView && !FQXIsAudioSheetDisallowedCardClass(root)) {
-        FQXEnsureAudioSheetClassHooked(root, card);
+    // Never nest a second glass surface inside an already-styled comment/share/audio sheet.
+    for (UIView *anc = card.superview; anc && anc != win; anc = anc.superview) {
+        if (objc_getAssociatedObject(anc, FQXShareMarkedSheetKey) ||
+            objc_getAssociatedObject(anc, SheetGlassKey) ||
+            objc_getAssociatedObject(anc, FQXAudioSheetMarkedKey)) {
+            return;
+        }
     }
-    UIView *innerCustom = FQXFindFirstCustomViewInside(card, 0);
-    if (innerCustom && innerCustom != card && innerCustom != root && innerCustom != audioRootView &&
-        !FQXIsAudioSheetDisallowedCardClass(innerCustom)) {
-        FQXEnsureAudioSheetClassHooked(innerCustom, card);
+    // If a comment sheet already styled a view with essentially the same frame inside card, yield to it.
+    UIView *innerCommentGlassOwner = FQXFindSheetGlassOwnerDepth(card, 0);
+    if (innerCommentGlassOwner && innerCommentGlassOwner != card) {
+        CGRect cardInWin = [card convertRect:card.bounds toView:win];
+        CGRect innerInWin = [innerCommentGlassOwner convertRect:innerCommentGlassOwner.bounds toView:win];
+        if (fabs(CGRectGetWidth(cardInWin) - CGRectGetWidth(innerInWin)) <= 20.0 &&
+            fabs(CGRectGetHeight(cardInWin) - CGRectGetHeight(innerInWin)) <= 24.0) {
+            return;
+        }
     }
+
+    FQXHookAudioSheetContainerSubtree(card, root, audioRootView);
     FQXStyleAudioPlaySheet(card, root);
 }
 
@@ -28566,6 +29420,12 @@ static void FQXScanWindowForAudioPlaySheets(UIWindow *window) {
             if (win.rootViewController.presentedViewController) {
                 FQXInspectPresentedChainForAudioSheets(win.rootViewController.presentedViewController);
             }
+            if ([win.rootViewController isKindOfClass:UITabBarController.class]) {
+                UIViewController *sel = ((UITabBarController *)win.rootViewController).selectedViewController;
+                if (sel.presentedViewController) {
+                    FQXInspectPresentedChainForAudioSheets(sel.presentedViewController);
+                }
+            }
         }
     }
 
@@ -28584,24 +29444,25 @@ static void FQXScanWindowForAudioPlaySheets(UIWindow *window) {
     if (audioRootView) {
         for (UIView *sub in audioRootView.subviews.reverseObjectEnumerator) {
             if (sub.hidden || sub.alpha <= 0.01) continue;
-            if (FQXIsCoreAudioPlayerOwnView(sub, audioRootView)) continue;
+            if (FQXIsCoreAudioPlayerOwnView(sub, audioVC)) continue;
             FQXInspectCandidateAudioSheetContainer(sub);
         }
     }
     for (UIViewController *child in audioVC.childViewControllers) {
         if (child.isViewLoaded && child.view.window &&
-            !FQXViewIsInsideOrContainsMainAudioPlayer(child.view, audioRootView)) {
+            !FQXViewIsInsideOrContainsMainAudioPlayer(child.view, audioVC)) {
             FQXInspectCandidateAudioSheetContainer(child.view);
         }
     }
     FQXInspectPresentedChainForAudioSheets(audioVC.presentedViewController);
     FQXInspectPresentedChainForAudioSheets(audioVC.navigationController.presentedViewController);
+    FQXInspectPresentedChainForAudioSheets(audioVC.tabBarController.presentedViewController);
 }
 
 static void FQXScheduleAudioSheetScanInWindow(UIWindow *window) {
     if (!window) return;
     __weak UIWindow *weakWin = window;
-    static const double delays[] = {0.06, 0.22, 0.50};
+    static const double delays[] = {0.04, 0.16, 0.40, 0.85};
     for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
         double d = delays[i];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -28684,13 +29545,18 @@ static void FQXScheduleCandidateShareInspection(UIView *candidate) {
 
 static UIView *FQXEnclosingModalSheetRootForView(UIView *view) {
     if (!view || !view.window) return view;
+    UIWindow *win = view.window;
+    UIViewController *audioVC = FQXFindVisibleAudioPlayVCInWindow(win);
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
     UIView *best = view;
-    for (UIView *cur = view.superview; cur && cur != view.window; cur = cur.superview) {
+    for (UIView *cur = view.superview; cur && cur != win && cur != audioRootView; cur = cur.superview) {
+        if (audioRootView && [audioRootView isDescendantOfView:cur]) break;
         NSString *cname = NSStringFromClass(cur.class) ?: @"";
         if ([cname containsString:@"Transition"] || [cname containsString:@"DropShadow"] ||
             [cname containsString:@"Sheet"] || [cname containsString:@"Share"] ||
             [cname containsString:@"Modal"] || [cname containsString:@"Pop"] ||
-            [cname containsString:@"LayoutContainer"]) {
+            [cname containsString:@"Half"] || [cname containsString:@"Panel"] ||
+            [cname containsString:@"Dialog"] || [cname containsString:@"LayoutContainer"]) {
             best = cur;
         }
     }
@@ -28761,10 +29627,15 @@ static void HookVCViewDidAppearForShare(UIViewController *self, SEL cmd, BOOL an
         return;
     }
     NSString *vcName = NSStringFromClass(self.class) ?: @"";
+    if ([vcName isEqualToString:@"SSNewAudioPlayViewController"]) {
+        FQXNoteAudioPlayVCActive(self);
+        FQXEnsureAudioSheetTouchObserverOnVC(self);
+        return;
+    }
     if ([vcName hasPrefix:@"FQX"] || [vcName hasPrefix:@"FanqieX"] ||
         [vcName hasPrefix:@"BDReader"] || [vcName hasPrefix:@"SSBookShelf"] ||
         [vcName hasPrefix:@"SSBookStore"] || [vcName hasPrefix:@"SSVideoSeriesFeed"] ||
-        [vcName hasPrefix:@"FQVShortVideoList"] || [vcName hasPrefix:@"SSNewAudioPlay"]) {
+        [vcName hasPrefix:@"FQVShortVideoList"]) {
         return;
     }
     UIWindow *win = self.view.window;
@@ -28772,13 +29643,18 @@ static void HookVCViewDidAppearForShare(UIViewController *self, SEL cmd, BOOL an
     BOOL inAudioPlayer = (FQXFindVisibleAudioPlayVCInWindow(win) != nil);
     BOOL isModalOrSheet = (self.presentingViewController != nil) ||
                           (self.navigationController.presentingViewController != nil) ||
-                          (winH > 300.0 && CGRectGetHeight(self.view.bounds) <= winH * 0.94) ||
+                          (winH > 300.0 && CGRectGetHeight(self.view.bounds) <= winH - 16.0) ||
                           inAudioPlayer ||
                           [vcName containsString:@"Share"] ||
                           [vcName containsString:@"Sheet"];
     if (!isModalOrSheet) return;
-    UIView *modalRoot = FQXEnclosingModalSheetRootForView(self.navigationController.viewIfLoaded ?: self.view);
-    FQXScheduleCandidateShareInspection(modalRoot ?: self.view);
+    UIView *navView = self.navigationController.viewIfLoaded;
+    BOOL navIsModalSheet = (navView != nil) &&
+                           ((self.navigationController.presentingViewController != nil) ||
+                            (winH > 300.0 && CGRectGetHeight(navView.bounds) <= winH - 16.0));
+    UIView *baseView = navIsModalSheet ? navView : self.view;
+    UIView *modalRoot = FQXEnclosingModalSheetRootForView(baseView);
+    FQXScheduleCandidateShareInspection(modalRoot ?: baseView);
 }
 
 static void (*OrigNavPushForShare)(id, SEL, id, BOOL);
@@ -28793,14 +29669,19 @@ static void HookNavPushForShare(UINavigationController *nav, SEL cmd, UIViewCont
         UINavigationController *sNav = weakNav;
         UIViewController *sVC = weakVC;
         if (!sNav || !sNav.isViewLoaded || !sNav.view.window) return;
-        CGFloat winH = CGRectGetHeight(sNav.view.window.bounds);
-        BOOL isModalOrSheet = (sNav.presentingViewController != nil) ||
-                              (winH > 300.0 && CGRectGetHeight(sNav.view.bounds) <= winH * 0.82) ||
+        UIWindow *win = sNav.view.window;
+        CGFloat winH = CGRectGetHeight(win.bounds);
+        BOOL inAudioPlayer = (FQXFindVisibleAudioPlayVCInWindow(win) != nil);
+        BOOL navIsSheet = (sNav.presentingViewController != nil) ||
+                          (winH > 300.0 && CGRectGetHeight(sNav.view.bounds) <= winH - 16.0);
+        BOOL isModalOrSheet = navIsSheet ||
+                              inAudioPlayer ||
                               [vcName containsString:@"Share"] ||
                               [vcName containsString:@"Sheet"];
         if (!isModalOrSheet) return;
-        UIView *modalRoot = FQXEnclosingModalSheetRootForView(sNav.view);
-        FQXScheduleCandidateShareInspection(modalRoot ?: (sVC.viewIfLoaded ?: sNav.view));
+        UIView *baseView = navIsSheet ? sNav.view : (sVC.viewIfLoaded ?: sNav.view);
+        UIView *modalRoot = FQXEnclosingModalSheetRootForView(baseView);
+        FQXScheduleCandidateShareInspection(modalRoot ?: baseView);
     });
 }
 
@@ -29959,6 +30840,7 @@ static void FQXAudioSetBottomEdgeHidden(UIScrollView *scroll, BOOL hide) {
 static void FQXApplyAudioPlayControllerRefractionAndSeamless(UIViewController *vc) {
     if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded) return;
     [FQXAudioPlayVCs() addObject:vc];
+    FQXNoteAudioPlayVCActive(vc);
     FQXEnsureAudioSheetTouchObserverOnVC(vc);
 
     BOOL glassOn = FQXAudioGlassEnabled();
@@ -30335,13 +31217,13 @@ static void FQXInstallCommentTextViewObservers(void) {
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
         [nc addObserverForName:UITextViewTextDidBeginEditingNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             UIView *tv = note.object;
-            BOOL activeComposer = FQXCommentStylingEnabled() || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
+            BOOL activeComposer = FQXCommentStylingEnabledForView(tv) || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
             if (!activeComposer || !FQXIsCommentComposerTextView(tv)) return;
             FQXStyleActiveCommentTextInput(tv);
             __weak UIView *weakTV = tv;
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIView *strongTV = weakTV;
-                BOOL stillActive = FQXCommentStylingEnabled() || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
+                BOOL stillActive = FQXCommentStylingEnabledForView(strongTV) || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
                 if (strongTV && stillActive && FQXIsCommentComposerTextView(strongTV)) {
                     FQXStyleActiveCommentTextInput(strongTV);
                 }
@@ -30349,7 +31231,7 @@ static void FQXInstallCommentTextViewObservers(void) {
         }];
         [nc addObserverForName:UITextViewTextDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             UIView *tv = note.object;
-            BOOL activeComposer = FQXCommentStylingEnabled() || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
+            BOOL activeComposer = FQXCommentStylingEnabledForView(tv) || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
             if (!activeComposer || !FQXIsCommentComposerTextView(tv)) return;
             FQXStyleActiveCommentTextInput(tv);
         }];

@@ -376,13 +376,18 @@ static void test_audiobook_sheets_and_video_palette_policy(void) {
     assert(FQXResolveAudioSheetBlur(1, 140, 0, 0) == 100);      /* Clamped to 0..100 */
     assert(FQXResolveAudioSheetBlur(1, -10, 0, 0) == 0);
 
-    /* 2. Audiobook sheet card geometry: accepts both short sheets (已加书架/语速 ~240pt)
-          and tall sheets (章评/选择章节/播放目录 ~89% height), rejects full-screen root (minY=0) */
+    /* 2. Audiobook sheet card geometry: accepts short sheets (已加书架/语速 ~240pt),
+          tall sheets (章评/选择章节/播放目录 up to winHeight-16pt), and slightly inset floating
+          cards (定时关闭), while strictly rejecting full-screen root (minY=0) */
     assert(FQXAudioSheetCardGeometryValid(105.0, 956.0, 440.0, 851.0, 440.0, 956.0) == 1); /* 章评/目录 */
+    assert(FQXAudioSheetCardGeometryValid(36.0, 874.0, 402.0, 838.0, 402.0, 874.0) == 1);  /* Tall 96% 选择章节/下载 */
+    assert(FQXAudioSheetCardGeometryValid(520.0, 854.0, 354.0, 334.0, 402.0, 874.0) == 1); /* Inset 24pt 定时关闭 */
     assert(FQXAudioSheetCardGeometryValid(700.0, 956.0, 440.0, 256.0, 440.0, 956.0) == 1); /* 语速/已加书架 */
     assert(FQXAudioSheetCardGeometryValid(0.0, 956.0, 440.0, 956.0, 440.0, 956.0) == 0);   /* Full-screen root */
     assert(FQXAudioSheetCardGeometryValid(880.0, 956.0, 440.0, 76.0, 440.0, 956.0) == 0);  /* Too short */
     assert(FQXAudioSheetCardGeometryValid(200.0, 600.0, 200.0, 400.0, 440.0, 956.0) == 0); /* Not bottom-anchored */
+    assert(FQXAudioSheetCardUsesFloatingCorners(854.0, 354.0, 402.0, 874.0) == 1);
+    assert(FQXAudioSheetCardUsesFloatingCorners(874.0, 402.0, 402.0, 874.0) == 0);
 
     /* 2b. Main audiobook player guard strictly rejects SSNestedContainerScrollView /
            FQRJXCategoryListContainerView / main player subtree so player is never double-glassed */
@@ -390,6 +395,27 @@ static void test_audiobook_sheets_and_video_palette_policy(void) {
     assert(FQXAudioSheetCandidateIsMainPlayer(0, 1, 0) == 1); /* FQRJXCategoryListContainerView */
     assert(FQXAudioSheetCandidateIsMainPlayer(0, 0, 1) == 1); /* Contains 边听边读 / core player controls */
     assert(FQXAudioSheetCandidateIsMainPlayer(0, 0, 0) == 0); /* Real secondary half-sheet container */
+
+    /* 2c. Context-aware comment material & blur for audiobook 章评 vs Reader/Drama comments */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 0, 1, 1) == 1); /* Audio player + Comment Native -> Liquid Glass */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 1, 1, 4) == 4); /* Audio player follows AudioSheet Frosted */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 1, 1, 0) == 0); /* Audio player explicit Native */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 0, 0, 1) == 0); /* Outside audio: respects Comment Native */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 4, 0, 1) == 4); /* Outside audio: respects Comment Frosted */
+    assert(FQXResolveEffectiveCommentMaterialForContext(1, 1, 1, 1) == 0); /* Global glass disabled */
+    assert(FQXResolveEffectiveCommentBlurForContext(1, 35, 10) == 35);
+    assert(FQXResolveEffectiveCommentBlurForContext(0, 35, 10) == 10);
+
+    /* 2d. Neutral white-box classification inside audiobook half-sheets (下载/章评/目录/定时) */
+    assert(FQXClassifyAudioSheetNeutralView(1, 0, 0, 0, 0, 0, 402, 500, 402, 700) == FQXAudioSheetViewActionClearTransparent); /* Container class */
+    assert(FQXClassifyAudioSheetNeutralView(0, 0, 0, 1, 1, 0, 140, 44, 402, 700) == FQXAudioSheetViewActionKeep);             /* Colored download CTA */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 0, 0, 0, 402, 1, 402, 700) == FQXAudioSheetViewActionKeep);              /* Hairline divider */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 1, 0, 0, 20, 20, 402, 700) == FQXAudioSheetViewActionKeep);              /* Small checkbox */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 0, 0, 0, 180, 44, 402, 700) == FQXAudioSheetViewActionClearTransparent); /* Pure-white non-rounded split bar */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 1, 1, 0, 110, 42, 402, 700) == FQXAudioSheetViewActionTranslucentChip);  /* Pure-white rounded timer tile button */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 1, 0, 0, 370, 88, 402, 700) == FQXAudioSheetViewActionClearTransparent); /* Wide pure-white rounded wrapper card */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 0, 1, 0, 0, 160, 40, 402, 700) == FQXAudioSheetViewActionTranslucentChip);  /* Off-white rounded sub-card/chip */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 0, 0, 0, 370, 180, 402, 700) == FQXAudioSheetViewActionClearTransparent);/* Tall pure-white box */
 
     /* 3. Reference video palette: matte VideoBase + translucent RoseMistGlass (粉雾玻璃) */
     FQXRGBAColor baseFill = FQXVideoBaseSurfaceFillColor();
