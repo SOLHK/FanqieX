@@ -21494,6 +21494,9 @@ static BOOL FQXSidebarHidesComponentCell(id controller, NSIndexPath *path) {
         NSIndexPath *message = ((id (*)(id, SEL, id))objc_msgSend)(controller, selector,
             @"SSMyUser621SideBarMessageContainerCell");
         if ([message isEqual:path]) return YES;
+        NSIndexPath *messageSkel = ((id (*)(id, SEL, id))objc_msgSend)(controller, selector,
+            @"SSMyUser621SideBarMessageSkeletonCell");
+        if ([messageSkel isEqual:path]) return YES;
     }
     if (!FQXSidebarPrefEnabled(@"FanqieX.SidebarGames.1")) {
         NSIndexPath *game1 = ((id (*)(id, SEL, id))objc_msgSend)(controller, selector,
@@ -31180,6 +31183,80 @@ static void HookAudioVCSlideMaskTheme(UIViewController *self, SEL _cmd, id color
     FQXApplyAudioPlayControllerRefractionAndSeamless(self);
 }
 
+static void FQXNotifyAudioPopupVCLayout(UIViewController *vc) {
+    if (!vc || !vc.isViewLoaded) return;
+    UIView *v = vc.view;
+    UIWindow *win = v.window;
+    if (!win) return;
+    if (FQXFindVisibleAudioPlayVCInWindow(win) == nil) return;
+    for (UIView *cur = v; cur && cur != win; cur = cur.superview) {
+        if (objc_getAssociatedObject(cur, FQXAudioSheetMarkedKey)) {
+            UIView *root = FQXGetWeakAssocView(cur, FQXAudioSheetRootKey) ?: cur.superview;
+            FQXStyleAudioPlaySheet(cur, root);
+            return;
+        }
+    }
+    UIView *modalRoot = FQXEnclosingModalSheetRootForView(v);
+    FQXInspectCandidateAudioSheetContainer(modalRoot ?: v);
+    FQXScheduleCandidateShareInspection(modalRoot ?: v);
+}
+
+static void (*OrigAudioVCHandleDownload)(id, SEL);
+static void HookAudioVCHandleDownload(UIViewController *self, SEL _cmd) {
+    if (OrigAudioVCHandleDownload) OrigAudioVCHandleDownload(self, _cmd);
+    if (self.isViewLoaded && self.view.window) FQXScheduleAudioSheetScanInWindow(self.view.window);
+}
+static void (*OrigAudioVCGotoCatalog)(id, SEL);
+static void HookAudioVCGotoCatalog(UIViewController *self, SEL _cmd) {
+    if (OrigAudioVCGotoCatalog) OrigAudioVCGotoCatalog(self, _cmd);
+    if (self.isViewLoaded && self.view.window) FQXScheduleAudioSheetScanInWindow(self.view.window);
+}
+static void (*OrigAudioVCOpenTiming)(id, SEL);
+static void HookAudioVCOpenTiming(UIViewController *self, SEL _cmd) {
+    if (OrigAudioVCOpenTiming) OrigAudioVCOpenTiming(self, _cmd);
+    if (self.isViewLoaded && self.view.window) FQXScheduleAudioSheetScanInWindow(self.view.window);
+}
+static void (*OrigAudioTimingLayoutContent)(id, SEL);
+static void HookAudioTimingLayoutContent(UIViewController *self, SEL _cmd) {
+    if (OrigAudioTimingLayoutContent) OrigAudioTimingLayoutContent(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioTimingWillLayout)(id, SEL);
+static void HookAudioTimingWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioTimingWillLayout) OrigAudioTimingWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioDownloadWillLayout)(id, SEL);
+static void HookAudioDownloadWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioDownloadWillLayout) OrigAudioDownloadWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioCatalog543WillLayout)(id, SEL);
+static void HookAudioCatalog543WillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioCatalog543WillLayout) OrigAudioCatalog543WillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioCatalog543Refresh)(id, SEL);
+static void HookAudioCatalog543Refresh(UIViewController *self, SEL _cmd) {
+    if (OrigAudioCatalog543Refresh) OrigAudioCatalog543Refresh(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioDefaultChapterCommentWillLayout)(id, SEL);
+static void HookAudioDefaultChapterCommentWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioDefaultChapterCommentWillLayout) OrigAudioDefaultChapterCommentWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioChapterCommentDidShow)(id, SEL);
+static void HookAudioChapterCommentDidShow(UIViewController *self, SEL _cmd) {
+    if (OrigAudioChapterCommentDidShow) OrigAudioChapterCommentDidShow(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioBookCommentWillLayout)(id, SEL);
+static void HookAudioBookCommentWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioBookCommentWillLayout) OrigAudioBookCommentWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+
 static void (*OrigTTSReaderLayout)(id, SEL);
 static void HookTTSReaderLayout(id self, SEL _cmd) {
     if (OrigTTSReaderLayout) OrigTTSReaderLayout(self, _cmd);
@@ -31687,6 +31764,17 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("SSNewAudioPlayViewController", "sliderProgresslayoutTopAndBottomMaskViews", "v16@0:8", OrigAudioVCSliderMasks, HookAudioVCSliderMasks);
             HOOK_INST("SSNewAudioPlayViewController", "updateBottomMaskGradientThemeColor:", "v24@0:8@16", OrigAudioVCBottomMaskTheme, HookAudioVCBottomMaskTheme);
             HOOK_INST("SSNewAudioPlayViewController", "updateSlideBottomMaskGradientThemeColor:", "v24@0:8@16", OrigAudioVCSlideMaskTheme, HookAudioVCSlideMaskTheme);
+            HOOK_INST("SSNewAudioPlayViewController", "handleDownloadAudioBook", "v16@0:8", OrigAudioVCHandleDownload, HookAudioVCHandleDownload);
+            HOOK_INST("SSNewAudioPlayViewController", "gotoCatalog", "v16@0:8", OrigAudioVCGotoCatalog, HookAudioVCGotoCatalog);
+            HOOK_INST("SSNewAudioPlayViewController", "openTimingSettingControlPanel", "v16@0:8", OrigAudioVCOpenTiming, HookAudioVCOpenTiming);
+            HOOK_INST("SSAudioPlayTimingViewController", "layoutCurrentContentView", "v16@0:8", OrigAudioTimingLayoutContent, HookAudioTimingLayoutContent);
+            HOOK_INST("SSAudioPlayTimingViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioTimingWillLayout, HookAudioTimingWillLayout);
+            HOOK_INST("SSAudioDownloadViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioDownloadWillLayout, HookAudioDownloadWillLayout);
+            HOOK_INST("SSAudioPlay543CatalogViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioCatalog543WillLayout, HookAudioCatalog543WillLayout);
+            HOOK_INST("SSAudioPlay543CatalogViewController", "refreshLayout", "v16@0:8", OrigAudioCatalog543Refresh, HookAudioCatalog543Refresh);
+            HOOK_INST("SSAudioDefaultChapterCommentListViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioDefaultChapterCommentWillLayout, HookAudioDefaultChapterCommentWillLayout);
+            HOOK_INST("SSAudioChapterCommentListViewController", "chapterCommentListViewControllerDidShow", "v16@0:8", OrigAudioChapterCommentDidShow, HookAudioChapterCommentDidShow);
+            HOOK_INST("SSAudioBookCommentListViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioBookCommentWillLayout, HookAudioBookCommentWillLayout);
             HOOK_INST("SSAudioPlayTTSReaderPageViewController", "layoutSubviews", "v16@0:8", OrigTTSReaderLayout, HookTTSReaderLayout);
             HOOK_INST("SSAudioPlayTTSReaderPageViewController", "updateCaptionMask", "v16@0:8", OrigTTSReaderUpdateMask, HookTTSReaderUpdateMask);
 

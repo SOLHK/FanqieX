@@ -1690,6 +1690,8 @@ static void InstallReaderAndListenPendantHooks(void) {
     GateConstBool0("SSBizAudioAdNewReaderPendantManager", "isPendantActive", NO, NO, readerPendantRule, FQXReaderAudioPendantBlocked);
     GateConstBool0("SSBizAudioAdNewReaderPendantManager", "canShowPreunlock", NO, NO, readerPendantRule, FQXReaderAudioPendantBlocked);
     GateConstBool0("SSBizAudioAdNewReaderPendantManager", "canShowDailyTip", NO, NO, readerPendantRule, FQXReaderAudioPendantBlocked);
+    GateConstBool0("SSBizAudioAdNewReaderPendantManager", "needShowDailyTip", NO, NO, readerPendantRule, FQXReaderAudioPendantBlocked);
+    GateConstBool0("SSBizAudioAdNewReaderPendantManager", "needShowPreunlockTip", NO, NO, readerPendantRule, FQXReaderAudioPendantBlocked);
     GateConstBool0("SSBizAudioAdNewReaderPendantManager", "handlePreunlockTipShow", NO, NO, readerPendantRule, FQXReaderAudioPendantBlocked);
     GateVoid0("SSBizAudioAdNewReaderPendantManager", "tryShowTips", NO, readerPendantRule, FQXReaderAudioPendantBlocked);
 
@@ -1791,6 +1793,45 @@ static void InstallReaderAndListenPendantHooks(void) {
     GateVoid0("SSWelfareListenPendantManager", "tryShowTodayMaxRewardBubble", NO, welfarePendantRule, FQXWelfarePendantBlocked);
     GateVoid0("SSWelfareListenPendantManager", "tryShowRewardNoticeBubble", NO, welfarePendantRule, FQXWelfarePendantBlocked);
     GateVoid0("SSWelfareListenPendantManager", "tryShowDaily1MinTipsBubble", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateVoid0("SSWelfareListenPendantManager", "kmpHoverBridgeRequestRefresh", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateVoid1Obj("SSWelfareListenPendantManager", "updateListenPendant:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    {
+        Class cls = objc_lookUpClass("SSWelfareListenPendantManager");
+        SEL sPrep = Sel("prepareForPendantDisplayUsingKmp:usingCyberPendant:");
+        __block IMP oPrep = NULL;
+        IMP hPrep = imp_implementationWithBlock(^(id o, BOOL useKmp, BOOL useCyber) {
+            if (FQXWelfarePendantBlocked()) {
+                VoidMsg0(o, "dismissAllPendantImplementations");
+                return;
+            }
+            ((void (*)(id, SEL, BOOL, BOOL))oPrep)(o, sPrep, useKmp, useCyber);
+        });
+        if (!FQXInstallOwnedHook(cls, sPrep, NO, "v24@0:8B16B20", hPrep, &oPrep)) imp_removeBlock(hPrep);
+
+        SEL sUpd = Sel("updateListenPendant:fetchCustomVariables:");
+        __block IMP oUpd = NULL;
+        IMP hUpd = imp_implementationWithBlock(^(id o, id pendant, BOOL fetchVars) {
+            if (FQXWelfarePendantBlocked()) return;
+            ((void (*)(id, SEL, id, BOOL))oUpd)(o, sUpd, pendant, fetchVars);
+        });
+        if (!FQXInstallOwnedHook(cls, sUpd, NO, "v28@0:8@16B24", hUpd, &oUpd)) imp_removeBlock(hUpd);
+
+        for (const char **mvSel = (const char *[]){"kmpHoverBridgeMovePendantToLocalFrame:",
+                                                   "moveCurrentKmpPendantToLocalFrame:", NULL}; *mvSel; ++mvSel) {
+            SEL sMove = Sel(*mvSel);
+            __block IMP oMove = NULL;
+            IMP hMove = imp_implementationWithBlock(^BOOL(id o, CGRect f) {
+                if (FQXWelfarePendantBlocked()) return NO;
+                return ((BOOL (*)(id, SEL, CGRect))oMove)(o, sMove, f);
+            });
+            if (!FQXInstallOwnedHook(cls, sMove, NO, "B48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", hMove, &oMove)) {
+                imp_removeBlock(hMove);
+            }
+        }
+    }
+    GateBool1Obj("SSCyberStudioPendantAdapter", "shouldUseCyberPendant:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateConstBool0("SSWelfareReadingToolPendantManager", "canShowVipReadingToolBtn", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    InstallControlledViewVisibilityHooks("SSBizShopReaderBookActivityPendantView", welfarePendantRule, FQXWelfarePendantBlocked);
     {
         Class cls = objc_lookUpClass("SSWelfareListenPendantManager");
         SEL sTry = Sel("tryShowPendant:");
@@ -1851,6 +1892,11 @@ static void InstallReaderAndListenPendantHooks(void) {
 
     /* 3. Audiobook top-right "看视频赚金币" coin entrance & bubble suppression */
     const char *audioCoinRule = "FanqieX.AudioNavCoinCleanup";
+    GateConstBool0("SSBizAudioAdFeedCoinInspireService", "shouldShowFeedCoinInspireAd", NO, NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+    GateConstBool0("SSBizAudioAdFeedCoinInspireService", "canRefreshFeedCoinInspireAd", NO, NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+    GateVoid0("SSBizAudioAdFeedCoinInspireService", "requestFeedCoinInspireInfo", NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+    GateVoid2Obj("SSBizAudioAdFeedCoinInspireService", "showFeedCoinInspireAd:taskEventParam:", NO, audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
+    InstallControlledViewVisibilityHooks("SSAdAudioFeedCoinInspireNavView", audioCoinRule, FQXAudioNavCoinAndRewardBlocked);
     for (const char **clsNames = (const char *[]){"SSWalfareGoldCoinBoxManager", "SSWelfareGoldCoinBoxManager", NULL}; *clsNames; ++clsNames) {
         GateBool1Obj(*clsNames, "couldShowGoldCoinBox:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
         GateConstBool0(*clsNames, "shouldShowWelfarePendant", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
@@ -1978,6 +2024,7 @@ static void InstallAudioAdAndDurationGateHooks(void) {
     GateConstBool0("SSBizAudioAdABTestService", "enableBelowReadFlowAd", YES, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdABTestService", "ttsTipExitEnable", YES, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdABTestService", "dialogExitEnable", YES, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdABTestService", "audioPreUnlockExpiredTipPlayerConfig", YES, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdABTestHelper", "canAddTimeAd", YES, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdABTestHelper", "ttsAutoAdEnablePopScene", YES, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdABTestHelper", "enablePlayletRetentionDialog", YES, NO, rule, FQXAudioAdGateBlocked);
@@ -2035,6 +2082,8 @@ static void InstallAudioAdAndDurationGateHooks(void) {
     GateVoid1Obj("SSBizAudioAdInspireManager", "countDownHadFinishedInCountDownView:", NO, rule, FQXAudioAdGateBlocked);
     GateVoid1Obj("SSBizAudioAdInspireManager", "setNeedAutoShowPreUnlockWithScene:", NO, rule, FQXAudioAdGateBlocked);
     GateVoid0("SSBizAudioAdInspireManager", "tryAutoShowSignInAlert", NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdInspireManager", "needAutoShowPreUnlock", NO, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdInspireManager", "needAutoShowSignInModal", NO, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdInspireManager", "isNeedWatchVideo", NO, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdInspireManager", "needWatchVideo", NO, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdInspireManager", "shouldShowInspireDialog", NO, NO, rule, FQXAudioAdGateBlocked);
@@ -2087,6 +2136,7 @@ static void InstallAudioAdAndDurationGateHooks(void) {
     GateConstBool0("SSBizAudioAdPreUnlockViewManager", "canShowAheadUnlock", NO, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdPreUnlockViewManager", "forceShowPannel", NO, NO, rule, FQXAudioAdGateBlocked);
     GateConstBool0("SSBizAudioAdPreUnlockViewManager", "isShouldShowKeepUnlock", NO, NO, rule, FQXAudioAdGateBlocked);
+    GateConstBool0("SSBizAudioAdPreUnlockViewManager", "enableShowAheadUnlockViewAppearAnimate", NO, NO, rule, FQXAudioAdGateBlocked);
     GateVoid0("SSBizAudioAdPreUnlockViewManager", "showAheadInspireUnlockViewAppearAnimate", NO, rule, FQXAudioAdGateBlocked);
     GateVoid0("SSBizAudioAdPreUnlockViewManager", "tryShowAheadUnlockView", NO, rule, FQXAudioAdGateBlocked);
     GateVoid0("SSBizAudioAdPreUnlockViewManager", "showPreUnlockBar", NO, rule, FQXAudioAdGateBlocked);
@@ -2104,6 +2154,9 @@ static void InstallAudioAdAndDurationGateHooks(void) {
         if (!FQXInstallOwnedHook(cls, sInit, NO, "@24@0:8@16", hInit, &oInit)) imp_removeBlock(hInit);
     }
     InstallControlledViewVisibilityHooks("SSBizAudioAdPreUnlockBarView", rule, FQXAudioAdGateBlocked);
+    InstallControlledViewVisibilityHooks("SSAudioAdListenReadRetainPopupView", rule, FQXAudioAdGateBlocked);
+    InstallControlledViewVisibilityHooks("SSAudioAdFunnelPopupContainerView", rule, FQXAudioAdGateBlocked);
+    InstallControlledViewVisibilityHooks("SSAudioAdInspireFunnelPopupView", rule, FQXAudioAdGateBlocked);
 
     GateConstBool0("SSBizAudioAdPlayIndicatorUnlockTipService", "canShowTip", NO, NO, rule, FQXAudioAdGateBlocked);
     GateVoid1Obj("SSBizAudioAdPlayIndicatorUnlockTipService", "tryShowTipWithPlayIndicator:", NO, rule, FQXAudioAdGateBlocked);
@@ -2303,7 +2356,60 @@ static void Install745ShortVideoAndPopupAdGates(void) {
         }
     }
 
-    /* 3. 7.4.3/7.4.5 Live Benefit & E-commerce Coupon Popups */
+    /* 3. 7.4.3/7.4.5/7.4.7 Live Benefit, E-commerce Coupon, Pause & Short-Video Comment Ads */
+    GateConstBool0("SSBizVideoAdABTestHelper", "enableShortVideoPauseAd", YES, NO, feedRule, FQXShortVideoFeedAdBlocked);
+    GateConstBool0("SSBizVideoAdABTestHelper", "videoEnablePatchAdsV647", YES, NO, patchRule, FQXShortVideoPatchAdBlocked);
+    GateConstBool0("SSBizVideoAdABTestHelper", "enableNaturalAdLandscapeInsert", YES, NO, feedRule, FQXShortVideoFeedAdBlocked);
+    GateConstBool0("SSBizVideoAdABTestHelper", "enableNaturalAdUUIDInsertV737", YES, NO, feedRule, FQXShortVideoFeedAdBlocked);
+
+    GateConstBool0("BDADShortVideoCommentAdManager", "isFitBaseRules", NO, NO, feedRule, FQXShortVideoFeedAdBlocked);
+    GateConstBool0("BDADShortVideoCommentAdManager", "isFitBizControlRules", NO, NO, feedRule, FQXShortVideoFeedAdBlocked);
+    GateVoid1Obj("BDADShortVideoCommentAdManager", "insertContentModel:", NO, feedRule, FQXShortVideoFeedAdBlocked);
+    GateVoid1Obj("BDADShortVideoCommentAdManager", "tryInsertContentModelAfterReq:", NO, feedRule, FQXShortVideoFeedAdBlocked);
+    {
+        Class cAdCls = objc_lookUpClass("BDADShortVideoCommentAdManager");
+        SEL sFirst = Sel("tryFirstScreenAdLoadWithPreloadAdModel:firstLoadInsertionIndex:");
+        __block IMP oFirst = NULL;
+        IMP hFirst = imp_implementationWithBlock(^(id o, id model, NSInteger idx) {
+            if (FQXShortVideoFeedAdBlocked()) return;
+            ((void (*)(id, SEL, id, NSInteger))oFirst)(o, sFirst, model, idx);
+        });
+        if (!FQXInstallOwnedHook(cAdCls, sFirst, NO, "v32@0:8@16q24", hFirst, &oFirst)) imp_removeBlock(hFirst);
+
+        SEL sSend = Sel("trySendReqWithEndSectionIndex:isInsertToFirstScreen:");
+        __block IMP oSend = NULL;
+        IMP hSend = imp_implementationWithBlock(^(id o, NSInteger idx, BOOL first) {
+            if (FQXShortVideoFeedAdBlocked()) return;
+            ((void (*)(id, SEL, NSInteger, BOOL))oSend)(o, sSend, idx, first);
+        });
+        if (!FQXInstallOwnedHook(cAdCls, sSend, NO, "v28@0:8q16B24", hSend, &oSend)) imp_removeBlock(hSend);
+
+        SEL sReq = Sel("shouldReqWithEndSectionIndex:commentListDataSourceIndex:isInsertToFirstScreen:");
+        __block IMP oReq = NULL;
+        IMP hReq = imp_implementationWithBlock(^BOOL(id o, NSInteger endIdx, NSInteger dsIdx, BOOL first) {
+            if (FQXShortVideoFeedAdBlocked()) return NO;
+            return ((BOOL (*)(id, SEL, NSInteger, NSInteger, BOOL))oReq)(o, sReq, endIdx, dsIdx, first);
+        });
+        if (!FQXInstallOwnedHook(cAdCls, sReq, NO, "B36@0:8q16q24B32", hReq, &oReq)) imp_removeBlock(hReq);
+
+        SEL sTryIns = Sel("tryInsertWillInsertContentModel:endSectionIndex:");
+        __block IMP oTryIns = NULL;
+        IMP hTryIns = imp_implementationWithBlock(^BOOL(id o, NSInteger idx, NSInteger endIdx) {
+            if (FQXShortVideoFeedAdBlocked()) return NO;
+            return ((BOOL (*)(id, SEL, NSInteger, NSInteger))oTryIns)(o, sTryIns, idx, endIdx);
+        });
+        if (!FQXInstallOwnedHook(cAdCls, sTryIns, NO, "B32@0:8q16q24", hTryIns, &oTryIns)) imp_removeBlock(hTryIns);
+
+        SEL sGetView = Sel("getCommentAdViewWithContentModel:isDarkMode:");
+        __block IMP oGetView = NULL;
+        IMP hGetView = imp_implementationWithBlock(^id(id o, id model, BOOL dark) {
+            if (FQXShortVideoFeedAdBlocked()) return nil;
+            return ((id (*)(id, SEL, id, BOOL))oGetView)(o, sGetView, model, dark);
+        });
+        if (!FQXInstallOwnedHook(cAdCls, sGetView, NO, "@28@0:8@16B24", hGetView, &oGetView)) imp_removeBlock(hGetView);
+    }
+    InstallControlledViewVisibilityHooks("BDADShortVideoCommentAdContainerView", feedRule, FQXShortVideoFeedAdBlocked);
+
     GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowBalanceCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
     GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowExpansionCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
     GateBool1Obj("SSCouponPopupFrequencyHelper", "canShowPopup:", YES, popupRule, FQXBookstoreAndPopupAdBlocked);

@@ -2292,11 +2292,18 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         REPLACE(NativeHasUnconsumedBanner, "SSBookShelfChaseBookModel", "hasUnconsumedVideoBanner", "B16@0:8", HasUnconsumedBanner);
         for (const char **s = (const char *[]){"bannerModel", "currentBanner", "activeBanner", "topBanner", "ipBanner",
                                                "seriesOriginalBanner", "chaseBookBanner", "videoBanner", "displayBanner",
-                                               "validBanner", "bannerList", "banners", "validBanners", "bannerModels", NULL}; *s; ++s) {
+                                               "validBanner", "bannerList", "banners", "validBanners", "bannerModels",
+                                               "selectSameIpBanner", NULL}; *s; ++s) {
             InstallOptionalShelfBannerObjectHook("SSBookShelfChaseBookModel", *s);
         }
         InstallOptionalShelfBannerBoolArgHook("SSBookShelfChaseBookModel", "canShowIpBanner:");
         InstallOptionalShelfBannerBoolArgHook("SSBookShelfChaseBookModel", "canShowBanner:");
+        // Fanqie 7.4.7: SSBookShelfChaseBookManager hosts canShowIpBanner: and adaptation banner getters.
+        InstallOptionalShelfBannerBoolArgHook("SSBookShelfChaseBookManager", "canShowIpBanner:");
+        for (const char **s = (const char *[]){"unconsumedVideoBanner", "unconsumedIpStableEntranceBanner",
+                                               "bookEndRelateVideoBanner", "sameIpBannerCandidates", NULL}; *s; ++s) {
+            InstallOptionalShelfBannerObjectHook("SSBookShelfChaseBookManager", *s);
+        }
         for (const char **s = (const char *[]){"chaseBookBannerModel", "topBannerModel", "bannerModel", "bookshelfBannerModel",
                                                "seriesOriginalBannerModel", "ipBannerModel", "bannerModels", "banners", NULL}; *s; ++s) {
             InstallOptionalShelfBannerObjectHook("SSBookShelfViewModel", *s);
