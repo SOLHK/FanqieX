@@ -16077,6 +16077,141 @@ static void FQXCollectDramaGenreTagLabelsDepth(UIView *node,
     }
 }
 
+static BOOL FQXDramaIsForbiddenDropView(UIView *v,
+                                        UIView *control,
+                                        UIView *baseInfo,
+                                        UIView *descLabel,
+                                        UIView *railView,
+                                        UIView *aboveProg,
+                                        UIView *bookCard,
+                                        NSArray<UIView *> *tagTargets) {
+    if (![v isKindOfClass:UIView.class]) return YES;
+    if (v == control || v == baseInfo || v == descLabel ||
+        v == railView || v == aboveProg || v == bookCard) return YES;
+    if (descLabel && ([descLabel isDescendantOfView:v] || [v isDescendantOfView:descLabel])) return YES;
+    if (railView && [railView isDescendantOfView:v]) return YES;
+    if (aboveProg && ([aboveProg isDescendantOfView:v] || [v isDescendantOfView:aboveProg])) return YES;
+    for (UIView *tv in tagTargets) {
+        if (v == tv || [tv isDescendantOfView:v] || [v isDescendantOfView:tv]) return YES;
+    }
+    NSString *cn = NSStringFromClass(v.class) ?: @"";
+    if ([cn containsString:@"RightInteraction"] ||
+        [cn containsString:@"ProgressView"] ||
+        [cn containsString:@"PlayerBottomView"] ||
+        [cn containsString:@"BottomDistribution"] ||
+        [cn containsString:@"BottomInsertView"] ||
+        [cn containsString:@"Gradient"] ||
+        [cn containsString:@"FullScreen"] ||
+        [cn containsString:@"Fullscreen"] ||
+        [cn containsString:@"Loading"] ||
+        [cn containsString:@"Error"] ||
+        [cn containsString:@"Completion"] ||
+        [cn containsString:@"FastPlay"] ||
+        [cn containsString:@"Tips"] ||
+        [cn containsString:@"BookCard"]) {
+        return YES;
+    }
+    if (FQXViewTreeContainsMediaSurface(v, 0)) return YES;
+    return NO;
+}
+
+static void FQXCollectDramaTitleRowCompanionsDepth(UIView *node,
+                                                   NSInteger depth,
+                                                   UIView *control,
+                                                   UIView *baseInfo,
+                                                   UIView *titleRow,
+                                                   UIView *titleLabel,
+                                                   UIView *descLabel,
+                                                   UIView *railView,
+                                                   UIView *aboveProg,
+                                                   UIView *bookCard,
+                                                   NSArray<UIView *> *tagTargets,
+                                                   CGFloat titleMinY,
+                                                   CGFloat titleMaxY,
+                                                   CGFloat ctrlW,
+                                                   NSMutableArray<UIView *> *dropCandidates) {
+    if (!node || depth > 3) return;
+    for (UIView *sub in node.subviews) {
+        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
+        if (sub.hidden || sub.alpha <= 0.01) continue;
+        if (FQXDramaIsForbiddenDropView(sub, control, baseInfo, descLabel, railView, aboveProg, bookCard, tagTargets)) continue;
+        if ([titleLabel isDescendantOfView:sub]) {
+            FQXCollectDramaTitleRowCompanionsDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                                   railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
+            continue;
+        }
+        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+        if (FQXDramaViewIsTitleRowCompanion(CGRectGetMinX(sr), CGRectGetMinY(sr),
+                                            CGRectGetWidth(sr), CGRectGetHeight(sr),
+                                            titleMinY, titleMaxY, ctrlW)) {
+            [dropCandidates addObject:sub];
+        } else if (CGRectGetMaxY(sr) >= titleMinY - 16.0 && CGRectGetMinY(sr) <= titleMaxY + 16.0) {
+            FQXCollectDramaTitleRowCompanionsDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                                   railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
+        }
+    }
+}
+
+static void FQXCollectDramaAboveLeftStackDepth(UIView *node,
+                                               NSInteger depth,
+                                               UIView *control,
+                                               UIView *baseInfo,
+                                               UIView *titleRow,
+                                               UIView *titleLabel,
+                                               UIView *descLabel,
+                                               UIView *railView,
+                                               UIView *aboveProg,
+                                               UIView *bookCard,
+                                               NSArray<UIView *> *tagTargets,
+                                               CGFloat titleMinY,
+                                               CGFloat ctrlW,
+                                               NSMutableArray<UIView *> *dropCandidates) {
+    if (!node || depth > 6) return;
+    for (UIView *sub in node.subviews) {
+        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
+        if (sub.hidden || sub.alpha <= 0.01) continue;
+        if (sub == railView || sub == aboveProg || sub == bookCard || sub == descLabel) continue;
+        NSString *cn = NSStringFromClass(sub.class) ?: @"";
+        if ([cn containsString:@"RightInteraction"] ||
+            [cn containsString:@"ProgressView"] ||
+            [cn containsString:@"PlayerBottomView"] ||
+            [cn containsString:@"BottomDistribution"] ||
+            [cn containsString:@"BottomInsertView"] ||
+            [cn containsString:@"Gradient"] ||
+            [cn containsString:@"FullScreen"] ||
+            [cn containsString:@"Fullscreen"] ||
+            [cn containsString:@"Loading"] ||
+            [cn containsString:@"Error"] ||
+            [cn containsString:@"Completion"] ||
+            [cn containsString:@"FastPlay"] ||
+            [cn containsString:@"Tips"] ||
+            [cn containsString:@"BookCard"]) {
+            continue;
+        }
+        if (FQXViewTreeContainsMediaSurface(sub, 0)) continue;
+        BOOL containsCore = [titleLabel isDescendantOfView:sub] ||
+                            (descLabel && [descLabel isDescendantOfView:sub]) ||
+                            (railView && [railView isDescendantOfView:sub]) ||
+                            (aboveProg && [aboveProg isDescendantOfView:sub]);
+        if (containsCore) {
+            FQXCollectDramaAboveLeftStackDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                               railView, aboveProg, bookCard, tagTargets, titleMinY, ctrlW, dropCandidates);
+            continue;
+        }
+        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+        if (FQXDramaViewIsAboveTitleLeftStack(CGRectGetMinX(sr), CGRectGetMinY(sr),
+                                              CGRectGetWidth(sr), CGRectGetHeight(sr),
+                                              titleMinY, ctrlW)) {
+            if (!FQXDramaIsForbiddenDropView(sub, control, baseInfo, descLabel, railView, aboveProg, bookCard, tagTargets)) {
+                [dropCandidates addObject:sub];
+            }
+        } else if (CGRectGetMaxY(sr) >= titleMinY - 180.0 && CGRectGetMinY(sr) <= titleMinY + 24.0) {
+            FQXCollectDramaAboveLeftStackDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                               railView, aboveProg, bookCard, tagTargets, titleMinY, ctrlW, dropCandidates);
+        }
+    }
+}
+
 static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
     if (![control isKindOfClass:UIView.class] || !control.window) return;
     CGFloat ctrlW = CGRectGetWidth(control.bounds);
@@ -16329,37 +16464,6 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 UIView *aboveProg = FQXRawIvarObj(control, "_insertAboveProgressView") ?: FQXRawIvarObj(control, "_aboveProgressView");
                 UIView *bookCard = FQXRawIvarObj(control, "_bookCardView");
 
-                BOOL (^isForbiddenDropView)(UIView *) = ^BOOL(UIView *v) {
-                    if (![v isKindOfClass:UIView.class]) return YES;
-                    if (v == control || v == baseInfo || v == res.descLabel ||
-                        v == railView || v == aboveProg || v == bookCard) return YES;
-                    if (res.descLabel && ([res.descLabel isDescendantOfView:v] || [v isDescendantOfView:res.descLabel])) return YES;
-                    if (railView && [railView isDescendantOfView:v]) return YES;
-                    if (aboveProg && ([aboveProg isDescendantOfView:v] || [v isDescendantOfView:aboveProg])) return YES;
-                    for (UIView *tv in tagTargets) {
-                        if (v == tv || [tv isDescendantOfView:v] || [v isDescendantOfView:tv]) return YES;
-                    }
-                    NSString *cn = NSStringFromClass(v.class) ?: @"";
-                    if ([cn containsString:@"RightInteraction"] ||
-                        [cn containsString:@"ProgressView"] ||
-                        [cn containsString:@"PlayerBottomView"] ||
-                        [cn containsString:@"BottomDistribution"] ||
-                        [cn containsString:@"BottomInsertView"] ||
-                        [cn containsString:@"Gradient"] ||
-                        [cn containsString:@"FullScreen"] ||
-                        [cn containsString:@"Fullscreen"] ||
-                        [cn containsString:@"Loading"] ||
-                        [cn containsString:@"Error"] ||
-                        [cn containsString:@"Completion"] ||
-                        [cn containsString:@"FastPlay"] ||
-                        [cn containsString:@"Tips"] ||
-                        [cn containsString:@"BookCard"]) {
-                        return YES;
-                    }
-                    if (FQXViewTreeContainsMediaSurface(v, 0)) return YES;
-                    return NO;
-                };
-
                 [dropCandidates addObject:titleRow];
 
                 // (a) Explicit title-row ivar companions on titleRow.superview / _leftContainerView
@@ -16374,7 +16478,8 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                     for (size_t ii = 0; ii < sizeof(companionIvars) / sizeof(*companionIvars); ++ii) {
                         UIView *iv = FQXRawIvarObj(host, companionIvars[ii]);
                         if (![iv isKindOfClass:UIView.class] || iv == titleRow || [iv isDescendantOfView:titleRow]) continue;
-                        if (isForbiddenDropView(iv) || [res.titleLabel isDescendantOfView:iv]) continue;
+                        if (FQXDramaIsForbiddenDropView(iv, control, baseInfo, res.descLabel, railView, aboveProg, bookCard, tagTargets) ||
+                            [res.titleLabel isDescendantOfView:iv]) continue;
                         if (ii == 0) {
                             [dropCandidates addObject:iv];
                         } else if (!iv.hidden && iv.alpha > 0.01) {
@@ -16389,83 +16494,18 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 }
 
                 // (b) Structural same-row companions ("上新" pill, trailing ">" chevron, icons)
-                __block void (^collectRowCompanions)(UIView *, NSInteger);
-                collectRowCompanions = ^(UIView *node, NSInteger depth) {
-                    if (!node || depth > 3) return;
-                    for (UIView *sub in node.subviews) {
-                        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
-                        if (sub.hidden || sub.alpha <= 0.01) continue;
-                        if (isForbiddenDropView(sub)) continue;
-                        if ([res.titleLabel isDescendantOfView:sub]) {
-                            collectRowCompanions(sub, depth + 1);
-                            continue;
-                        }
-                        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
-                        if (FQXDramaViewIsTitleRowCompanion(CGRectGetMinX(sr), CGRectGetMinY(sr),
-                                                            CGRectGetWidth(sr), CGRectGetHeight(sr),
-                                                            titleMinY, titleMaxY, ctrlW)) {
-                            [dropCandidates addObject:sub];
-                        } else if (CGRectGetMaxY(sr) >= titleMinY - 16.0 && CGRectGetMinY(sr) <= titleMaxY + 16.0) {
-                            collectRowCompanions(sub, depth + 1);
-                        }
-                    }
-                };
                 if (titleRow.superview && titleRow.superview != control) {
-                    collectRowCompanions(titleRow.superview, 0);
+                    FQXCollectDramaTitleRowCompanionsDepth(titleRow.superview, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
+                                                           railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
                 }
                 if (scanRoot && scanRoot != titleRow.superview) {
-                    collectRowCompanions(scanRoot, 0);
+                    FQXCollectDramaTitleRowCompanionsDepth(scanRoot, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
+                                                           railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
                 }
-                collectRowCompanions = nil;
 
                 // (c) Above-title left stack ("原著《...》 >" RcmdReason, "弹" Danmaku, AboveLeftContainer)
-                __block void (^collectAboveLeftStack)(UIView *, NSInteger);
-                collectAboveLeftStack = ^(UIView *node, NSInteger depth) {
-                    if (!node || depth > 6) return;
-                    for (UIView *sub in node.subviews) {
-                        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
-                        if (sub.hidden || sub.alpha <= 0.01) continue;
-                        if (sub == railView || sub == aboveProg || sub == bookCard || sub == res.descLabel) continue;
-                        NSString *cn = NSStringFromClass(sub.class) ?: @"";
-                        if ([cn containsString:@"RightInteraction"] ||
-                            [cn containsString:@"ProgressView"] ||
-                            [cn containsString:@"PlayerBottomView"] ||
-                            [cn containsString:@"BottomDistribution"] ||
-                            [cn containsString:@"BottomInsertView"] ||
-                            [cn containsString:@"Gradient"] ||
-                            [cn containsString:@"FullScreen"] ||
-                            [cn containsString:@"Fullscreen"] ||
-                            [cn containsString:@"Loading"] ||
-                            [cn containsString:@"Error"] ||
-                            [cn containsString:@"Completion"] ||
-                            [cn containsString:@"FastPlay"] ||
-                            [cn containsString:@"Tips"] ||
-                            [cn containsString:@"BookCard"]) {
-                            continue;
-                        }
-                        if (FQXViewTreeContainsMediaSurface(sub, 0)) continue;
-                        BOOL containsCore = [res.titleLabel isDescendantOfView:sub] ||
-                                            (res.descLabel && [res.descLabel isDescendantOfView:sub]) ||
-                                            (railView && [railView isDescendantOfView:sub]) ||
-                                            (aboveProg && [aboveProg isDescendantOfView:sub]);
-                        if (containsCore) {
-                            collectAboveLeftStack(sub, depth + 1);
-                            continue;
-                        }
-                        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
-                        if (FQXDramaViewIsAboveTitleLeftStack(CGRectGetMinX(sr), CGRectGetMinY(sr),
-                                                              CGRectGetWidth(sr), CGRectGetHeight(sr),
-                                                              titleMinY, ctrlW)) {
-                            if (!isForbiddenDropView(sub)) {
-                                [dropCandidates addObject:sub];
-                            }
-                        } else if (CGRectGetMaxY(sr) >= titleMinY - 180.0 && CGRectGetMinY(sr) <= titleMinY + 24.0) {
-                            collectAboveLeftStack(sub, depth + 1);
-                        }
-                    }
-                };
-                collectAboveLeftStack(control, 0);
-                collectAboveLeftStack = nil;
+                FQXCollectDramaAboveLeftStackDepth(control, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
+                                                   railView, aboveProg, bookCard, tagTargets, titleMinY, ctrlW, dropCandidates);
 
                 // (d) Deduplicate ancestor/descendant so no view ever receives double dropTy
                 for (UIView *cand in dropCandidates) {
@@ -16750,6 +16790,59 @@ static CGFloat FQXComputeNormalizedDockTopInControl(UIView *control, UIWindow *w
     return [control convertPoint:CGPointMake(0.0, dockWinY) fromView:win].y;
 }
 
+static BOOL FQXScanDramaTrackSubviewDepth(UIView *node,
+                                          NSInteger depth,
+                                          UIView *control,
+                                          CGFloat railW,
+                                          CGRect *outRect) {
+    if (!node || depth > 3) return NO;
+    for (UIView *sub in node.subviews) {
+        if (sub.hidden || sub.alpha <= 0.01) continue;
+        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+        if (CGRectGetWidth(sr) >= railW * 0.45 && CGRectGetHeight(sr) >= 1.0 && CGRectGetHeight(sr) <= 8.0) {
+            if (outRect) *outRect = sr;
+            return YES;
+        }
+        if (FQXScanDramaTrackSubviewDepth(sub, depth + 1, control, railW, outRect)) return YES;
+    }
+    return NO;
+}
+
+static void FQXScanDramaUpperGlassDepth(UIView *node,
+                                        NSInteger depth,
+                                        UIView *control,
+                                        CGFloat trackTop,
+                                        BOOL *foundGlass,
+                                        CGFloat *bestGlassBottom,
+                                        BOOL *foundContent,
+                                        CGFloat *bestContentBottom) {
+    if (!node || depth > 6) return;
+    if (node.hidden || node.alpha <= 0.01) return;
+    CGRect r = FQXDramaUntransformedRectInControl(node, control);
+    CGFloat w = CGRectGetWidth(r);
+    CGFloat h = CGRectGetHeight(r);
+    CGFloat maxY = CGRectGetMaxY(r);
+    if (w >= 96.0 && h >= 22.0 && h <= 64.0 &&
+        maxY <= trackTop + 6.0 && maxY >= trackTop - 64.0) {
+        if ([node isKindOfClass:UIVisualEffectView.class]) {
+            if (maxY > *bestGlassBottom) {
+                *bestGlassBottom = maxY;
+                *foundGlass = YES;
+            }
+        } else if (depth > 0 && ([node isKindOfClass:UIButton.class] ||
+                                 node.layer.cornerRadius >= 8.0 ||
+                                 (node.backgroundColor && CGColorGetAlpha(node.backgroundColor.CGColor) > 0.02))) {
+            if (maxY > *bestContentBottom) {
+                *bestContentBottom = maxY;
+                *foundContent = YES;
+            }
+        }
+    }
+    for (UIView *sub in node.subviews) {
+        FQXScanDramaUpperGlassDepth(sub, depth + 1, control, trackTop, foundGlass, bestGlassBottom, foundContent, bestContentBottom);
+    }
+}
+
 static BOOL FQXFindVisibleDramaTrackInControl(UIView *control, BOOL isOuter, UIView **outRail, CGRect *outTrackRect) {
     if (outRail) *outRail = nil;
     if (outTrackRect) *outTrackRect = CGRectZero;
@@ -16805,26 +16898,8 @@ static BOOL FQXFindVisibleDramaTrackInControl(UIView *control, BOOL isOuter, UIV
     }
 
     // 3. Structural scan inside rail (depth <= 3) for wide thin horizontal track bar
-    __block CGRect foundRect = CGRectZero;
-    __block BOOL found = NO;
-    __block void (^scanTrack)(UIView *, NSInteger);
-    scanTrack = ^(UIView *node, NSInteger depth) {
-        if (!node || depth > 3 || found) return;
-        for (UIView *sub in node.subviews) {
-            if (sub.hidden || sub.alpha <= 0.01) continue;
-            CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
-            if (CGRectGetWidth(sr) >= railW * 0.45 && CGRectGetHeight(sr) >= 1.0 && CGRectGetHeight(sr) <= 8.0) {
-                foundRect = sr;
-                found = YES;
-                return;
-            }
-            scanTrack(sub, depth + 1);
-            if (found) return;
-        }
-    };
-    scanTrack(rail, 0);
-    scanTrack = nil;
-    if (found) {
+    CGRect foundRect = CGRectZero;
+    if (FQXScanDramaTrackSubviewDepth(rail, 0, control, railW, &foundRect)) {
         if (outTrackRect) *outTrackRect = foundRect;
         return YES;
     }
@@ -16842,40 +16917,11 @@ static BOOL FQXFindVisibleUpperBottomInControl(UIView *control, BOOL isOuter, CG
     CGRect entryRect = FQXDramaUntransformedRectInControl(entry, control);
     if (CGRectGetWidth(entryRect) < 60.0 || CGRectGetHeight(entryRect) < 16.0) return NO;
 
-    __block BOOL foundGlass = NO;
-    __block CGFloat bestGlassBottom = -CGFLOAT_MAX;
-    __block BOOL foundContent = NO;
-    __block CGFloat bestContentBottom = -CGFLOAT_MAX;
-    __block void (^scanUpper)(UIView *, NSInteger);
-    scanUpper = ^(UIView *node, NSInteger depth) {
-        if (!node || depth > 6) return;
-        if (node.hidden || node.alpha <= 0.01) return;
-        CGRect r = FQXDramaUntransformedRectInControl(node, control);
-        CGFloat w = CGRectGetWidth(r);
-        CGFloat h = CGRectGetHeight(r);
-        CGFloat maxY = CGRectGetMaxY(r);
-        if (w >= 96.0 && h >= 22.0 && h <= 64.0 &&
-            maxY <= trackTop + 6.0 && maxY >= trackTop - 64.0) {
-            if ([node isKindOfClass:UIVisualEffectView.class]) {
-                if (maxY > bestGlassBottom) {
-                    bestGlassBottom = maxY;
-                    foundGlass = YES;
-                }
-            } else if (depth > 0 && ([node isKindOfClass:UIButton.class] ||
-                                     node.layer.cornerRadius >= 8.0 ||
-                                     (node.backgroundColor && CGColorGetAlpha(node.backgroundColor.CGColor) > 0.02))) {
-                if (maxY > bestContentBottom) {
-                    bestContentBottom = maxY;
-                    foundContent = YES;
-                }
-            }
-        }
-        for (UIView *sub in node.subviews) {
-            scanUpper(sub, depth + 1);
-        }
-    };
-    scanUpper(entry, 0);
-    scanUpper = nil;
+    BOOL foundGlass = NO;
+    CGFloat bestGlassBottom = -CGFLOAT_MAX;
+    BOOL foundContent = NO;
+    CGFloat bestContentBottom = -CGFLOAT_MAX;
+    FQXScanDramaUpperGlassDepth(entry, 0, control, trackTop, &foundGlass, &bestGlassBottom, &foundContent, &bestContentBottom);
 
     if (foundGlass) {
         if (outUpperEntry) *outUpperEntry = entry;
