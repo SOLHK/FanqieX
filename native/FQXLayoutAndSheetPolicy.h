@@ -1234,4 +1234,77 @@ static inline int FQXResolveDramaEpisodeSheetSurfaceMode(int glassDisabled,
     return 1;
 }
 
+/* Short Drama Episode Picker Left/Right Vertical Edge-Mask Strip Detection:
+   Matches narrow side fade/mask strips flush against the left/right edges of the
+   episode sheet (which otherwise leave opaque black/white side bars on glass) while
+   never matching content views (labels, buttons, episode tiles, cover thumbnails). */
+static inline int FQXDramaEpisodeViewIsSideEdgeMask(double minXInSheet,
+                                                    double maxXInSheet,
+                                                    double width,
+                                                    double height,
+                                                    double sheetWidth,
+                                                    int hasContentChild) {
+    if (hasContentChild) return 0;
+    if (!isfinite(minXInSheet) || !isfinite(maxXInSheet) ||
+        !isfinite(width) || !isfinite(height) || !isfinite(sheetWidth)) {
+        return 0;
+    }
+    if (sheetWidth < 200.0 || width < 2.0 || width > 44.0 || height < 28.0) return 0;
+    int flushLeft = (minXInSheet <= 8.0);
+    int flushRight = (maxXInSheet >= sheetWidth - 8.0);
+    return (flushLeft || flushRight) ? 1 : 0;
+}
+
+static inline int FQXDramaEpisodeLayerIsSideEdgeMask(double layerMinX,
+                                                     double layerMaxX,
+                                                     double layerWidth,
+                                                     double layerHeight,
+                                                     double hostWidth) {
+    if (!isfinite(layerMinX) || !isfinite(layerMaxX) ||
+        !isfinite(layerWidth) || !isfinite(layerHeight) || !isfinite(hostWidth)) {
+        return 0;
+    }
+    if (hostWidth < 200.0 || layerWidth < 2.0 || layerWidth > 44.0 || layerHeight < 24.0) return 0;
+    return (layerMinX <= 8.0 || layerMaxX >= hostWidth - 8.0) ? 1 : 0;
+}
+
+/* Mine Shortcut Cell Objective-C Ivar Name Matcher for Red Dots & Reminder Badges */
+static inline int FQXMineIvarNameIsRedDotOrBadge(const char *ivarName) {
+    if (!ivarName || !ivarName[0]) return 0;
+    if (FQXAsciiContainsCI(ivarName, "pagecontrol") ||
+        FQXAsciiContainsCI(ivarName, "pageindicator") ||
+        FQXAsciiContainsCI(ivarName, "avatar") ||
+        FQXAsciiContainsCI(ivarName, "productimage") ||
+        FQXAsciiContainsCI(ivarName, "functiontype") ||
+        FQXAsciiContainsCI(ivarName, "background")) {
+        return 0;
+    }
+    return (FQXAsciiContainsCI(ivarName, "reddot") ||
+            FQXAsciiContainsCI(ivarName, "redpoint") ||
+            FQXAsciiContainsCI(ivarName, "badge") ||
+            FQXAsciiContainsCI(ivarName, "unread") ||
+            FQXAsciiContainsCI(ivarName, "dotview") ||
+            FQXAsciiContainsCI(ivarName, "pointview") ||
+            FQXAsciiContainsCI(ivarName, "tipview") ||
+            FQXAsciiContainsCI(ivarName, "tipbadge") ||
+            FQXAsciiContainsCI(ivarName, "bubble") ||
+            FQXAsciiContainsCI(ivarName, "remind") ||
+            FQXAsciiContainsCI(ivarName, "notice") ||
+            FQXAsciiContainsCI(ivarName, "tagview") ||
+            FQXAsciiContainsCI(ivarName, "taglabel") ||
+            FQXAsciiContainsCI(ivarName, "corner")) ? 1 : 0;
+}
+
+/* Short Drama Detail Top Button (< Back / ⋮ More) Glass Backing Candidate Matcher:
+   PlaceDramaGlass in AlignedGlass.m uses a non-interactive UIButton configured with
+   UIButtonConfiguration.glassButtonConfiguration (not UIVisualEffectView). */
+static inline int FQXIsDramaDetailGlassBackingCandidateSpec(int isSameAsOwner,
+                                                            int userInteractionEnabled,
+                                                            int isVisualEffectView,
+                                                            int isAlignedGlassButton,
+                                                            int isHiddenNonInteractiveEmptyButton) {
+    if (isSameAsOwner || userInteractionEnabled) return 0;
+    return (isVisualEffectView || isAlignedGlassButton || isHiddenNonInteractiveEmptyButton) ? 1 : 0;
+}
+
 #endif

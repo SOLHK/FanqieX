@@ -12235,6 +12235,10 @@ static const char FQXK_DramaActionRoseGlassViewKey = 0;
 static const char FQXK_DramaActionDefaultGlassViewKey = 0;
 #define DramaActionDefaultGlassViewKey ((const void *)&FQXK_DramaActionDefaultGlassViewKey)
 
+static void FQXSetLayerInvisiblePaintMask(UIView *view, BOOL invisible);
+static const char FQXK_FQXDramaDetailGlassHidKey = 0;
+#define FQXDramaDetailGlassHidKey ((const void *)&FQXK_FQXDramaDetailGlassHidKey)
+
 static void FQXApplyDramaGlassButtonSurface(UIView *glass, UIView *owner) {
     if (![glass isKindOfClass:UIButton.class] || ![owner isKindOfClass:UIView.class]) return;
     UIButton *btn = (UIButton *)glass;
@@ -12324,6 +12328,10 @@ static void FQXApplyDramaGlassButtonSurface(UIView *glass, UIView *owner) {
         objc_setAssociatedObject(btn, DramaSurfaceAppliedVideoBaseKey, @(FQXDramaButtonSurfaceDefaultGlass), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     FQXApplyDramaButtonVideoInkTree(owner, glass, lightBase, 0);
+    if (objc_getAssociatedObject(glass, FQXDramaDetailGlassHidKey)) {
+        if (!glass.hidden) glass.hidden = YES;
+        FQXSetLayerInvisiblePaintMask(glass, YES);
+    }
 }
 
 static BOOL FQXGlyphHasNaloiaVectorLayer(UIImageView *glyph) {
@@ -17394,8 +17402,6 @@ static const char FQXK_FQXDramaDetailEmptyMaskKey = 0;
 #define FQXDramaDetailEmptyMaskKey ((const void *)&FQXK_FQXDramaDetailEmptyMaskKey)
 static const char FQXK_FQXDramaDetailSavedMaskKey = 0;
 #define FQXDramaDetailSavedMaskKey ((const void *)&FQXK_FQXDramaDetailSavedMaskKey)
-static const char FQXK_FQXDramaDetailGlassHidKey = 0;
-#define FQXDramaDetailGlassHidKey ((const void *)&FQXK_FQXDramaDetailGlassHidKey)
 static const char FQXK_FQXDramaDetailCachedGlassKey = 0;
 #define FQXDramaDetailCachedGlassKey ((const void *)&FQXK_FQXDramaDetailCachedGlassKey)
 
@@ -17438,12 +17444,31 @@ static void FQXSetLayerInvisiblePaintMask(UIView *view, BOOL invisible) {
     }
 }
 
+static BOOL FQXIsDramaDetailGlassBackingCandidate(UIView *v, UIButton *ownerButton) {
+    if (![v isKindOfClass:UIView.class]) return NO;
+    BOOL isVisualEffect = [v isKindOfClass:UIVisualEffectView.class];
+    BOOL isAlignedGlassBtn = ([v isKindOfClass:UIButton.class] && FQXIsAlignedDramaGlassButton((UIButton *)v));
+    BOOL isHiddenEmptyBtn = ([v isKindOfClass:UIButton.class] &&
+                             v.accessibilityElementsHidden && !v.isAccessibilityElement &&
+                             !((UIButton *)v).currentImage && !((UIButton *)v).currentTitle.length);
+    return FQXIsDramaDetailGlassBackingCandidateSpec(
+        (v == ownerButton) ? 1 : 0,
+        v.userInteractionEnabled ? 1 : 0,
+        isVisualEffect ? 1 : 0,
+        isAlignedGlassBtn ? 1 : 0,
+        isHiddenEmptyBtn ? 1 : 0) != 0;
+}
+
 static NSArray<UIView *> *FQXCollectDramaDetailButtonGlassViews(UIButton *button, UIView *navContainer) {
     if (![button isKindOfClass:UIButton.class]) return @[];
     NSHashTable<UIView *> *cached = objc_getAssociatedObject(button, FQXDramaDetailCachedGlassKey);
     if (!cached) {
         cached = [NSHashTable weakObjectsHashTable];
         objc_setAssociatedObject(button, FQXDramaDetailCachedGlassKey, cached, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIView *trackedRef = FQXGetWeakAssocView(button, DramaSurfaceGlassRefKey);
+    if (FQXIsDramaDetailGlassBackingCandidate(trackedRef, button)) {
+        [cached addObject:trackedRef];
     }
     UIView *parent = button.superview;
     UIView *glyph = button.imageView;
@@ -17452,36 +17477,44 @@ static NSArray<UIView *> *FQXCollectDramaDetailButtonGlassViews(UIButton *button
             id a = c.firstItem;
             id b = c.secondItem;
             UIView *cand = nil;
-            if ((b == button || b == glyph) && [a isKindOfClass:UIVisualEffectView.class] && a != button) {
+            if ((b == button || b == glyph) && [a isKindOfClass:UIView.class]) {
                 cand = (UIView *)a;
-            } else if ((a == button || a == glyph) && [b isKindOfClass:UIVisualEffectView.class] && b != button) {
+            } else if ((a == button || a == glyph) && [b isKindOfClass:UIView.class]) {
                 cand = (UIView *)b;
             }
-            if (cand && !cand.userInteractionEnabled) {
+            if (FQXIsDramaDetailGlassBackingCandidate(cand, button)) {
                 [cached addObject:cand];
             }
         }
+        NSArray<UIView *> *sibs = parent.subviews;
+        NSUInteger btnIdx = [sibs indexOfObjectIdenticalTo:button];
+        if (btnIdx != NSNotFound && btnIdx > 0) {
+            UIView *directBelow = sibs[btnIdx - 1];
+            if (FQXIsDramaDetailGlassBackingCandidate(directBelow, button)) {
+                [cached addObject:directBelow];
+            }
+        }
         CGPoint bc = button.center;
-        for (UIView *sib in parent.subviews) {
-            if (sib == button || ![sib isKindOfClass:UIVisualEffectView.class] || sib.userInteractionEnabled) continue;
+        for (UIView *sib in sibs) {
+            if (!FQXIsDramaDetailGlassBackingCandidate(sib, button)) continue;
             CGFloat sw = CGRectGetWidth(sib.bounds), sh = CGRectGetHeight(sib.bounds);
             if (sw >= 24.0 && sw <= 56.0 && sh >= 24.0 && sh <= 56.0 && fabs(sw - sh) <= 8.0) {
                 CGPoint sc = sib.center;
-                if (hypot(sc.x - bc.x, sc.y - bc.y) <= 34.0) {
+                if (hypot(sc.x - bc.x, sc.y - bc.y) <= 36.0) {
                     [cached addObject:sib];
                 }
             }
         }
     }
     for (UIView *sub in button.subviews) {
-        if ([sub isKindOfClass:UIVisualEffectView.class] && !sub.userInteractionEnabled) {
+        if (FQXIsDramaDetailGlassBackingCandidate(sub, button)) {
             [cached addObject:sub];
         }
     }
     if ([navContainer isKindOfClass:UIView.class] && navContainer != parent &&
         CGRectGetWidth(navContainer.bounds) > 0.0 && CGRectGetWidth(navContainer.bounds) <= 80.0) {
         for (UIView *sub in navContainer.subviews) {
-            if (sub != button && [sub isKindOfClass:UIVisualEffectView.class] && !sub.userInteractionEnabled) {
+            if (FQXIsDramaDetailGlassBackingCandidate(sub, button)) {
                 [cached addObject:sub];
             }
         }
@@ -19954,6 +19987,7 @@ static void HookScrollFoldLayout(UIView *self, SEL _cmd) {
         [FQXMineShortcutViewport applyToView:self enabled:clipEnabled];
         FQXMineViewportSyncInFlight = NO;
     }
+    FQXSyncMineRedDotsInSubtree(self, FQXMineShortcutCardForView(self) ?: self, FQXMineHideRedDotsEnabled(), 0);
 }
 
 static void (*OrigScrollFoldAttachView)(id, SEL, id, NSInteger);
@@ -20363,9 +20397,13 @@ static void FQXSetMineRedDotHidden(UIView *view, BOOL hide) {
             objc_setAssociatedObject(view, FQXMineRedDotHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         [FQXTrackedMineRedDotViews() addObject:view];
+        // Apply BOTH hidden=YES and an empty CALayer paint mask so asynchronous unread-count callbacks
+        // that later call [redDot setHidden:NO] without re-running layoutSubviews render zero pixels.
         if (!view.hidden) view.hidden = YES;
+        FQXSetLayerInvisiblePaintMask(view, YES);
     } else if (objc_getAssociatedObject(view, FQXMineRedDotHiddenKey)) {
         objc_setAssociatedObject(view, FQXMineRedDotHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        FQXSetLayerInvisiblePaintMask(view, NO);
         if (view.hidden) view.hidden = NO;
     }
 }
@@ -20421,7 +20459,8 @@ static BOOL FQXMineViewClassIsPagination(UIView *view) {
            [cls containsString:@"pageindicator"] ||
            [cls containsString:@"dotindicator"] ||
            [cls containsString:@"bannerindicator"] ||
-           [cls containsString:@"pageindex"];
+           [cls containsString:@"pageindex"] ||
+           [cls containsString:@"fqreadersaasbookstoreselectview"];
 }
 
 static BOOL FQXMineViewClassHasBadgeCue(UIView *view) {
@@ -20475,6 +20514,148 @@ static NSString *FQXMineShortTextInView(UIView *view, NSInteger depth) {
     return nil;
 }
 
+static NSMutableDictionary<NSString *, NSArray<NSValue *> *> *FQXMineBadgeIvarCache(void) {
+    static NSMutableDictionary<NSString *, NSArray<NSValue *> *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    return cache;
+}
+
+static NSArray<NSValue *> *FQXMineBadgeIvarsForClass(Class cls) {
+    if (!cls) return @[];
+    NSString *key = NSStringFromClass(cls);
+    if (!key.length) return @[];
+    NSMutableDictionary<NSString *, NSArray<NSValue *> *> *cache = FQXMineBadgeIvarCache();
+    NSArray<NSValue *> *cached = cache[key];
+    if (cached) return cached;
+    NSMutableArray<NSValue *> *found = [NSMutableArray array];
+    for (Class c = cls; c && c != UICollectionViewCell.class && c != UIView.class && c != NSObject.class;
+         c = class_getSuperclass(c)) {
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(c, &count);
+        for (unsigned int i = 0; i < count; ++i) {
+            const char *name = ivar_getName(ivars[i]);
+            const char *enc = ivar_getTypeEncoding(ivars[i]);
+            if (name && enc && enc[0] == '@' && FQXMineIvarNameIsRedDotOrBadge(name)) {
+                [found addObject:[NSValue valueWithPointer:ivars[i]]];
+            }
+        }
+        if (ivars) free(ivars);
+    }
+    cache[key] = [found copy];
+    return cache[key];
+}
+
+static void FQXEnsureMineShortcutCellUpdateHooks(Class cls) {
+    if (!cls || cls == UICollectionViewCell.class || cls == UIView.class) return;
+    static NSMutableSet<NSString *> *hookedClasses;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ hookedClasses = [NSMutableSet set]; });
+    NSString *clsName = NSStringFromClass(cls);
+    if (!clsName.length || [hookedClasses containsObject:clsName]) return;
+    [hookedClasses addObject:clsName];
+
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    for (unsigned int i = 0; i < count; ++i) {
+        SEL sel = method_getName(methods[i]);
+        const char *sname = sel_getName(sel);
+        const char *enc = method_getTypeEncoding(methods[i]);
+        if (!sname || !enc) continue;
+        if (strcmp(sname, "layoutSubviews") == 0 || strcmp(sname, "setFrame:") == 0 ||
+            strcmp(sname, "applyLayoutAttributes:") == 0 || strcmp(sname, "dealloc") == 0 ||
+            strncmp(sname, "init", 4) == 0 || strncmp(sname, "fqx", 3) == 0) {
+            continue;
+        }
+        NSString *lower = [NSString stringWithUTF8String:sname].lowercaseString ?: @"";
+        BOOL relevant = ([lower containsString:@"reddot"] || [lower containsString:@"redpoint"] ||
+                         [lower containsString:@"badge"] || [lower containsString:@"unread"] ||
+                         [lower containsString:@"dot"] || [lower containsString:@"config"] ||
+                         [lower containsString:@"update"] || [lower containsString:@"refresh"] ||
+                         [lower containsString:@"bind"] || [lower containsString:@"model"] ||
+                         [lower isEqualToString:@"prepareforreuse"]);
+        if (!relevant) continue;
+
+        if (strcmp(enc, "v16@0:8") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj) {
+                if (orig) ((void (*)(id, SEL))orig)(selfObj, sel);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v20@0:8B16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, BOOL arg) {
+                if (orig) ((void (*)(id, SEL, BOOL))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v24@0:8@16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, id arg) {
+                if (orig) ((void (*)(id, SEL, id))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v24@0:8q16") == 0 || strcmp(enc, "v24@0:8Q16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, NSInteger arg) {
+                if (orig) ((void (*)(id, SEL, NSInteger))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v20@0:8i16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, int arg) {
+                if (orig) ((void (*)(id, SEL, int))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        }
+    }
+    if (methods) free(methods);
+}
+
+static void FQXSyncMineRedDotSublayers(UIView *host, BOOL hide) {
+    if (![host isKindOfClass:UIView.class]) return;
+    for (CALayer *sub in host.layer.sublayers) {
+        if (sub.delegate != nil) continue;
+        if (!hide) {
+            if ([objc_getAssociatedObject(sub, FQXMineRedDotHiddenKey) boolValue]) {
+                objc_setAssociatedObject(sub, FQXMineRedDotHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                sub.hidden = NO;
+            }
+            continue;
+        }
+        CGRect f = sub.frame;
+        CGFloat w = CGRectGetWidth(f), h = CGRectGetHeight(f);
+        if (w < 3.0 || w > 22.0 || h < 3.0 || h > 22.0) continue;
+        BOOL warm = NO;
+        if (sub.backgroundColor && CGColorGetAlpha(sub.backgroundColor) >= 0.45) {
+            warm = FQXColorHasMineWarmBadgeTone([UIColor colorWithCGColor:sub.backgroundColor], host.traitCollection);
+        } else if ([sub isKindOfClass:CAShapeLayer.class]) {
+            CAShapeLayer *sl = (CAShapeLayer *)sub;
+            if (sl.fillColor && CGColorGetAlpha(sl.fillColor) >= 0.45) {
+                warm = FQXColorHasMineWarmBadgeTone([UIColor colorWithCGColor:sl.fillColor], host.traitCollection);
+            }
+        }
+        if (warm) {
+            objc_setAssociatedObject(sub, FQXMineRedDotHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (!sub.hidden) sub.hidden = YES;
+        }
+    }
+}
+
 static void FQXSyncMineRedDotsInShortcutContainer(UIView *container,
                                                   UICollectionViewCell *cell,
                                                   UIView *primaryGlyph,
@@ -20482,14 +20663,44 @@ static void FQXSyncMineRedDotsInShortcutContainer(UIView *container,
                                                   UIView *caption,
                                                   BOOL hide,
                                                   NSInteger depth) {
-    if (!container || depth > 3) return;
+    if (!container || depth > 4) return;
     CGFloat cellW = CGRectGetWidth(cell.contentView.bounds);
     CGFloat cellH = CGRectGetHeight(cell.contentView.bounds);
     if (cellW < 36.0 || cellH < 28.0) return;
 
     for (UIView *sub in [container.subviews copy]) {
-        if (!sub || sub == primaryGlyph || sub == fallbackGlyph || sub == caption ||
-            [sub isKindOfClass:UIVisualEffectView.class] || FQXMineViewClassIsPagination(sub)) {
+        if (!sub || FQXMineViewClassIsPagination(sub)) continue;
+        if (sub == primaryGlyph || sub == fallbackGlyph) {
+            // Recurse into glyph's children in case a red dot is mounted directly on the icon imageView.
+            for (UIView *gSub in [sub.subviews copy]) {
+                if (FQXMineViewClassIsPagination(gSub) || [gSub isKindOfClass:UIVisualEffectView.class]) continue;
+                if (!hide) {
+                    FQXSetMineRedDotHidden(gSub, NO);
+                } else {
+                    CGRect gb = gSub.bounds;
+                    CGFloat gw = CGRectGetWidth(gb), gh = CGRectGetHeight(gb);
+                    if ((gw <= 28.0 && gh <= 28.0) || FQXMineViewClassHasBadgeCue(gSub) || FQXViewHasMineWarmBadgeColor(gSub)) {
+                        FQXSetMineRedDotHidden(gSub, YES);
+                    }
+                }
+            }
+            FQXSyncMineRedDotSublayers(sub, hide);
+            continue;
+        }
+        if (sub == caption) continue;
+        if ([sub isKindOfClass:UIVisualEffectView.class]) {
+            UIView *evContent = ((UIVisualEffectView *)sub).contentView;
+            for (UIView *eSub in [evContent.subviews copy]) {
+                NSString *ec = NSStringFromClass(eSub.class) ?: @"";
+                if ([ec hasPrefix:@"_UI"] || FQXMineViewClassIsPagination(eSub)) continue;
+                if (eSub == primaryGlyph || eSub == fallbackGlyph || eSub == caption) continue;
+                if (!hide) {
+                    FQXSetMineRedDotHidden(eSub, NO);
+                } else if (FQXMineViewClassHasBadgeCue(eSub) || FQXViewHasMineWarmBadgeColor(eSub) ||
+                           (CGRectGetWidth(eSub.bounds) <= 24.0 && CGRectGetHeight(eSub.bounds) <= 24.0)) {
+                    FQXSetMineRedDotHidden(eSub, YES);
+                }
+            }
             continue;
         }
         BOOL wrapsCore = (primaryGlyph && [primaryGlyph isDescendantOfView:sub]) ||
@@ -20504,25 +20715,36 @@ static void FQXSyncMineRedDotsInShortcutContainer(UIView *container,
             FQXSyncMineRedDotsInShortcutContainer(sub, cell, primaryGlyph, fallbackGlyph, caption, NO, depth + 1);
             continue;
         }
-        if (sub.hidden && !objc_getAssociatedObject(sub, FQXMineRedDotHiddenKey)) continue;
 
+        // Do NOT skip sub.hidden == YES here: message red dots often start hidden during initial layout
+        // and get unhidden asynchronously without re-triggering layoutSubviews.
         CGRect inContent = [sub convertRect:sub.bounds toView:cell.contentView];
         CGFloat w = CGRectGetWidth(inContent);
         CGFloat h = CGRectGetHeight(inContent);
-        if (w <= 0.5 || h <= 0.5) continue;
+        BOOL hasCueOrWarm = FQXMineViewClassHasBadgeCue(sub) || FQXViewHasMineWarmBadgeColor(sub);
+        if (w <= 0.5 || h <= 0.5) {
+            if (hasCueOrWarm || (sub.subviews.count == 0 && ([sub isKindOfClass:UIImageView.class] || [sub isKindOfClass:UILabel.class] || sub.layer.cornerRadius >= 2.0))) {
+                FQXSetMineRedDotHidden(sub, YES);
+            }
+            continue;
+        }
         // Skip full-cell transparent touch/background wrappers and recurse into them instead.
         if (w >= cellW * 0.72 && h >= cellH * 0.72) {
             FQXSyncMineRedDotsInShortcutContainer(sub, cell, primaryGlyph, fallbackGlyph, caption, hide, depth + 1);
             continue;
         }
-        // Protect an unlinked centered main icon image view if a cell variant uses a different ivar name.
+        // Protect an unlinked centered main icon image view or bottom caption label if a cell variant uses different ivar names.
         if ([sub isKindOfClass:UIImageView.class] && w >= 18.0 && h >= 18.0 &&
             fabs(CGRectGetMidX(inContent) - cellW * 0.5) <= 12.0 &&
             fabs(CGRectGetMidY(inContent) - cellH * 0.5) <= 16.0 &&
-            !FQXMineViewClassHasBadgeCue(sub) && !FQXViewHasMineWarmBadgeColor(sub)) {
+            !hasCueOrWarm) {
             continue;
         }
-        int isSmallDot = (w >= 3.0 && w <= 15.0 && h >= 3.0 && h <= 15.0 && fabs(w - h) <= 4.0) ? 1 : 0;
+        if ([sub isKindOfClass:UILabel.class] && !caption &&
+            CGRectGetMidY(inContent) >= cellH * 0.52 && !hasCueOrWarm) {
+            continue;
+        }
+        int isSmallDot = (w >= 3.0 && w <= 16.0 && h >= 3.0 && h <= 16.0 && fabs(w - h) <= 4.0) ? 1 : 0;
         int isSmallPill = (w >= 12.0 && w <= 88.0 && h >= 10.0 && h <= 30.0) ? 1 : 0;
         int isBadge = FQXMineBadgeIsReminderView(1,
                                                  FQXMineViewClassHasBadgeCue(sub) ? 1 : 0,
@@ -20535,10 +20757,12 @@ static void FQXSyncMineRedDotsInShortcutContainer(UIView *container,
             FQXSetMineRedDotHidden(sub, YES);
         }
     }
+    FQXSyncMineRedDotSublayers(container, hide);
 }
 
 static void FQXSyncMineRedDotsInShortcutCell(UICollectionViewCell *cell) {
     if (![cell isKindOfClass:UICollectionViewCell.class] || FQXIsInsideMineSidebar(cell)) return;
+    FQXEnsureMineShortcutCellUpdateHooks(object_getClass(cell));
     [FQXTrackedMineRedDotCells() addObject:cell];
     BOOL hide = FQXMineHideRedDotsEnabled();
     UIView *primaryGlyph = FQXObjGet(cell, "productImage");
@@ -20546,9 +20770,38 @@ static void FQXSyncMineRedDotsInShortcutCell(UICollectionViewCell *cell) {
     UIView *caption = FQXObjGet(cell, "functionType") ?: FQXObjGet(cell, "label");
     FQXSyncMineRedDotsInShortcutContainer(cell.contentView, cell, primaryGlyph, fallbackGlyph, caption, hide, 0);
 
+    // Also inspect any extra direct subviews of cell outside contentView/backgroundView.
+    for (UIView *sub in [cell.subviews copy]) {
+        if (sub == cell.contentView || sub == cell.backgroundView || sub == cell.selectedBackgroundView ||
+            sub == primaryGlyph || sub == fallbackGlyph || sub == caption ||
+            [sub isKindOfClass:UIVisualEffectView.class] || FQXMineViewClassIsPagination(sub)) {
+            continue;
+        }
+        if (!hide) {
+            FQXSetMineRedDotHidden(sub, NO);
+        } else {
+            CGRect b = sub.bounds;
+            CGFloat w = CGRectGetWidth(b), h = CGRectGetHeight(b);
+            if ((w <= 88.0 && h <= 30.0) || FQXMineViewClassHasBadgeCue(sub) || FQXViewHasMineWarmBadgeColor(sub)) {
+                FQXSetMineRedDotHidden(sub, YES);
+            }
+        }
+    }
+
+    // Introspect ALL Obj-C ivars matching badge/redDot/dot/unread/point/tip/bubble names.
+    for (NSValue *ivVal in FQXMineBadgeIvarsForClass(object_getClass(cell))) {
+        Ivar iv = (Ivar)ivVal.pointerValue;
+        id obj = iv ? object_getIvar(cell, iv) : nil;
+        if ([obj isKindOfClass:UIView.class] && obj != primaryGlyph && obj != fallbackGlyph &&
+            obj != caption && obj != cell.contentView && !FQXMineViewClassIsPagination((UIView *)obj)) {
+            FQXSetMineRedDotHidden((UIView *)obj, hide);
+        }
+    }
+
     static const char *const kBadgeGetters[] = {
         "redDot", "redDotView", "dotView", "badgeView", "badgeLabel",
         "tipView", "tipLabel", "bubbleView", "tagLabel", "redPointView",
+        "redPoint", "msgRedDot", "messageRedDot", "unreadDot", "pointView",
         "unreadView", "unreadLabel", "cornerBadgeView", NULL
     };
     for (int i = 0; kBadgeGetters[i]; ++i) {
@@ -20583,7 +20836,8 @@ static void FQXSyncMineRedDotsInSubtree(UIView *view, UIView *shortcutCard, BOOL
     });
     if ((funCls && [view isKindOfClass:funCls]) ||
         (orderCls && [view isKindOfClass:orderCls]) ||
-        (entryCls && [view isKindOfClass:entryCls])) {
+        (entryCls && [view isKindOfClass:entryCls]) ||
+        (shortcutCard && view != shortcutCard && [view isKindOfClass:UICollectionViewCell.class])) {
         FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)view);
         return;
     }
@@ -30885,6 +31139,10 @@ static NSInteger FQXCurrentAudioSheetBlurPercent(void) {
 static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root);
 static void FQXApplyAudioSheetSubtreeCleanup(UIView *view, UIView *rootSheet, BOOL clear, BOOL isDark, NSInteger depth);
 
+static const char FQXK_FQXDramaEpisodeSheetCardKey = 0;
+#define FQXDramaEpisodeSheetCardKey ((const void *)&FQXK_FQXDramaEpisodeSheetCardKey)
+static void FQXStyleDramaEpisodeSheetCard(UIView *sheet);
+
 static void HookDynamicAudioSheetLayout(UIView *view, SEL cmd) {
     IMP orig = NULL;
     if (gFQXDynamicAudioSheetOrigLayouts) {
@@ -30902,6 +31160,14 @@ static void HookDynamicAudioSheetLayout(UIView *view, SEL cmd) {
     if (card && card.window) {
         UIView *root = FQXGetWeakAssocView(card, FQXAudioSheetRootKey) ?: card.superview;
         FQXStyleAudioPlaySheet(card, root);
+        return;
+    }
+    UIView *epCard = FQXGetWeakAssocView(view, FQXDramaEpisodeSheetCardKey);
+    if (!epCard && objc_getAssociatedObject(view, FQXDramaEpisodeSheetMarkedKey)) {
+        epCard = view;
+    }
+    if (epCard && epCard.window) {
+        FQXStyleDramaEpisodeSheetCard(epCard);
     }
 }
 
@@ -30977,6 +31243,7 @@ static const char FQXK_FQXDramaEpisodeSheetSurfaceKey = 0;
 static const char FQXK_FQXDramaEpisodeSheetDarkModeKey = 0;
 #define FQXDramaEpisodeSheetDarkModeKey ((const void *)&FQXK_FQXDramaEpisodeSheetDarkModeKey)
 static void FQXApplyDramaEpisodeWarmActiveTilePass(UIView *view, BOOL active, BOOL isDark, NSInteger depth);
+static void FQXCleanDramaEpisodeEdgeMasksAndSublayers(UIView *view, UIView *rootSheet, BOOL active, BOOL isDark, NSInteger depth);
 
 static void HookDynamicAudioSheetCellLayout(UIView *cell, SEL cmd) {
     IMP orig = NULL;
@@ -31007,6 +31274,7 @@ static void HookDynamicAudioSheetCellLayout(UIView *cell, SEL cmd) {
             if (objc_getAssociatedObject(cur, FQXDramaEpisodeSheetSurfaceKey)) {
                 BOOL isDark = [objc_getAssociatedObject(cur, FQXDramaEpisodeSheetDarkModeKey) boolValue];
                 FQXApplyAudioSheetSubtreeCleanup(cell, cur, YES, isDark, 0);
+                FQXCleanDramaEpisodeEdgeMasksAndSublayers(cell, cur, YES, isDark, 0);
                 FQXApplyDramaEpisodeWarmActiveTilePass(cell, YES, isDark, 0);
             }
             break;
@@ -32807,6 +33075,184 @@ static void FQXSyncDramaEpisodeReadabilityVeil(UIVisualEffectView *surface, BOOL
     if (fabs(fill.layer.cornerRadius - radius) > 0.25) fill.layer.cornerRadius = radius;
 }
 
+static BOOL FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(UIView *view, NSInteger depth) {
+    if (!view || depth > 4) return NO;
+    if ([view isKindOfClass:UILabel.class] ||
+        [view isKindOfClass:UIButton.class] ||
+        [view isKindOfClass:UIControl.class] ||
+        [view isKindOfClass:UIScrollView.class] ||
+        [view isKindOfClass:UITextView.class] ||
+        [view isKindOfClass:UITextField.class]) {
+        return YES;
+    }
+    for (UIView *sub in view.subviews) {
+        if (!sub.hidden && sub.alpha > 0.01 &&
+            FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(sub, depth + 1)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void FQXCleanDramaEpisodeEdgeMasksAndSublayers(UIView *view,
+                                                      UIView *rootSheet,
+                                                      BOOL active,
+                                                      BOOL isDark,
+                                                      NSInteger depth) {
+    (void)isDark;
+    if (![view isKindOfClass:UIView.class] || !rootSheet || depth > 18) return;
+    if ([view isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+        [view isKindOfClass:FQXBackdropBlurView.class] ||
+        [view isKindOfClass:UISwitch.class] ||
+        [view isKindOfClass:UISlider.class] ||
+        [view isKindOfClass:UIPageControl.class]) {
+        return;
+    }
+    NSString *clsName = NSStringFromClass(view.class) ?: @"";
+    if ([clsName containsString:@"ScrollIndicator"]) return;
+
+    if (!active) {
+        FQXHideAudioSheetNeutralSublayers(view, NO);
+        FQXAudioSetHiddenTracked(view, NO);
+        FQXAudioClearBackground(view, NO);
+        for (UIView *sub in view.subviews) {
+            FQXCleanDramaEpisodeEdgeMasksAndSublayers(sub, rootSheet, NO, NO, depth + 1);
+        }
+        return;
+    }
+
+    // 1. Unconditionally hide neutral gradient/shape/backdrop sublayers even when view.backgroundColor == nil,
+    //    plus narrow left/right edge mask sublayers that FQXHideAudioSheetNeutralSublayers' 65% width filter skips.
+    if (![view isKindOfClass:UILabel.class] && ![view isKindOfClass:UIButton.class]) {
+        FQXHideAudioSheetNeutralSublayers(view, YES);
+        CGFloat hostW = CGRectGetWidth(view.bounds);
+        for (CALayer *sub in view.layer.sublayers) {
+            if (sub.delegate != nil || sub.hidden) continue;
+            CGRect sf = sub.frame;
+            if (FQXDramaEpisodeLayerIsSideEdgeMask(CGRectGetMinX(sf), CGRectGetMaxX(sf),
+                                                   CGRectGetWidth(sf), CGRectGetHeight(sf), hostW)) {
+                BOOL neutralLayer = [sub isKindOfClass:CAGradientLayer.class]
+                    ? FQXGradientLayerIsNeutral((CAGradientLayer *)sub, view.traitCollection)
+                    : YES;
+                if (neutralLayer) {
+                    if ([sub isKindOfClass:CAGradientLayer.class]) {
+                        FQXAudioHideGradient(sub, YES);
+                    } else {
+                        objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        sub.hidden = YES;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Views whose own backing +layerClass is CAGradientLayer with neutral colors (e.g. side/bottom fade masks).
+    if ([view.layer isKindOfClass:CAGradientLayer.class] &&
+        !FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(view, 0) &&
+        FQXGradientLayerIsNeutral((CAGradientLayer *)view.layer, view.traitCollection)) {
+        FQXAudioSetHiddenTracked(view, YES);
+        return;
+    }
+
+    // 3. Narrow left/right vertical edge-mask or side-inset bars flush with sheet edges (e.g. 12..32pt
+    //    opaque white/black strips beside the horizontal episode range tabs & episode grid), plus wide
+    //    neutral fade-image overlays up to 240pt tall.
+    if (view != rootSheet) {
+        CGRect inSheet = [view convertRect:view.bounds toView:rootSheet];
+        CGFloat sheetW = CGRectGetWidth(rootSheet.bounds);
+        BOOL hasContent = FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(view, 0);
+        if (!hasContent && [view isKindOfClass:UIImageView.class] &&
+            CGRectGetWidth(inSheet) >= sheetW * 0.80 &&
+            CGRectGetHeight(inSheet) >= 12.0 && CGRectGetHeight(inSheet) <= 240.0 &&
+            ((UIImageView *)view).image != nil &&
+            FQXImageIsNeutralBackdropBar(((UIImageView *)view).image)) {
+            FQXAudioClearBackground(view, YES);
+            FQXAudioSetHiddenTracked(view, YES);
+            return;
+        }
+        if (FQXDramaEpisodeViewIsSideEdgeMask(CGRectGetMinX(inSheet), CGRectGetMaxX(inSheet),
+                                              CGRectGetWidth(inSheet), CGRectGetHeight(inSheet),
+                                              sheetW, hasContent ? 1 : 0)) {
+            BOOL isNeutralEdge = NO;
+            if ([view isKindOfClass:UIImageView.class]) {
+                UIImage *img = ((UIImageView *)view).image;
+                isNeutralEdge = (!img || FQXImageIsNeutralBackdropBar(img) ||
+                                 FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection));
+            } else {
+                isNeutralEdge = FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection) ||
+                                (view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.005 &&
+                                 FQXColorIsNeutralSurface([UIColor colorWithCGColor:view.layer.backgroundColor], view.traitCollection)) ||
+                                [view.layer isKindOfClass:CAGradientLayer.class] ||
+                                [view.layer isKindOfClass:CAShapeLayer.class] ||
+                                view.layer.sublayers.count > 0;
+            }
+            if (isNeutralEdge) {
+                FQXAudioClearBackground(view, YES);
+                FQXAudioSetHiddenTracked(view, YES);
+                return;
+            }
+        }
+    }
+
+    for (UIView *sub in view.subviews) {
+        FQXCleanDramaEpisodeEdgeMasksAndSublayers(sub, rootSheet, YES, isDark, depth + 1);
+    }
+}
+
+static void FQXEnsureDramaEpisodeContainerClassHooked(UIView *target, UIView *card) {
+    if (!target || !card) return;
+    if (target != card) {
+        FQXSetWeakAssocView(target, FQXDramaEpisodeSheetCardKey, card);
+    }
+    Class cls = object_getClass(target);
+    if (!cls || cls == UIView.class) return;
+    NSString *name = NSStringFromClass(cls);
+    if (!name.length || [name hasPrefix:@"UI"] || [name hasPrefix:@"_UI"] ||
+        [name hasPrefix:@"FQX"] || [name hasPrefix:@"FanqieX"]) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gFQXDynamicAudioSheetOrigLayouts = [NSMutableDictionary dictionary]; });
+    if (gFQXDynamicAudioSheetOrigLayouts[name]) return;
+    IMP orig = NULL;
+    if (FQXInstallOwnedHook(cls, @selector(layoutSubviews), NO, "v16@0:8",
+                            (IMP)HookDynamicAudioSheetLayout, &orig) && orig) {
+        gFQXDynamicAudioSheetOrigLayouts[name] = [NSValue valueWithPointer:(const void *)orig];
+    }
+}
+
+static void FQXHookDramaEpisodeContainerSubtree(UIView *card) {
+    if (!card) return;
+    FQXEnsureDramaEpisodeContainerClassHooked(card, card);
+    NSMutableArray<UIView *> *queue = [NSMutableArray array];
+    for (UIView *sub in card.subviews) {
+        if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+    }
+    NSInteger hookedCount = 0;
+    NSInteger visited = 0;
+    while (queue.count > 0 && visited < 120 && hookedCount < 10) {
+        UIView *cur = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        visited++;
+        if ([cur isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+            [cur isKindOfClass:FQXBackdropBlurView.class] ||
+            [cur isKindOfClass:UILabel.class] ||
+            [cur isKindOfClass:UIImageView.class] ||
+            [cur isKindOfClass:UICollectionViewCell.class] ||
+            [cur isKindOfClass:UITableViewCell.class]) {
+            continue;
+        }
+        NSString *name = NSStringFromClass(cur.class) ?: @"";
+        if (name.length && ![name hasPrefix:@"UI"] && ![name hasPrefix:@"_UI"] &&
+            ![name hasPrefix:@"FQX"] && ![name hasPrefix:@"FanqieX"] &&
+            CGRectGetWidth(cur.bounds) >= 60.0 && CGRectGetHeight(cur.bounds) >= 24.0) {
+            FQXEnsureDramaEpisodeContainerClassHooked(cur, card);
+            hookedCount++;
+        }
+        for (UIView *sub in cur.subviews) {
+            if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+        }
+    }
+}
+
 static void FQXRemoveDramaEpisodeSheetStyling(UIView *sheet) {
     if (![sheet isKindOfClass:UIView.class]) return;
     UIVisualEffectView *surface = objc_getAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey);
@@ -32823,6 +33269,7 @@ static void FQXRemoveDramaEpisodeSheetStyling(UIView *sheet) {
     }
     FQXSetShareSheetHostClipping(sheet, NO);
     FQXApplyDramaEpisodeWarmActiveTilePass(sheet, NO, NO, 0);
+    FQXCleanDramaEpisodeEdgeMasksAndSublayers(sheet, sheet, NO, NO, 0);
     FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, NO, NO, 0);
 }
 
@@ -32923,8 +33370,10 @@ static UIView *FQXResolveDramaEpisodeSheetCardForVC(UIViewController *vc) {
     return largest;
 }
 
+static BOOL FQXDramaEpisodeStylingInFlight = NO;
+
 static void FQXStyleDramaEpisodeSheetCard(UIView *sheet) {
-    if (![sheet isKindOfClass:UIView.class] || !sheet.window) return;
+    if (FQXDramaEpisodeStylingInFlight || ![sheet isKindOfClass:UIView.class] || !sheet.window) return;
     CGRect sb = sheet.bounds;
     if (CGRectGetWidth(sb) < 200.0 || CGRectGetHeight(sb) < 180.0) return;
 
@@ -32936,6 +33385,7 @@ static void FQXStyleDramaEpisodeSheetCard(UIView *sheet) {
         }
     }
 
+    FQXDramaEpisodeStylingInFlight = YES;
     [FQXTrackedDramaEpisodeSheetCards() addObject:sheet];
     objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetMarkedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
@@ -32957,6 +33407,7 @@ static void FQXStyleDramaEpisodeSheetCard(UIView *sheet) {
         if (objc_getAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey)) {
             FQXRemoveDramaEpisodeSheetStyling(sheet);
         }
+        FQXDramaEpisodeStylingInFlight = NO;
         return;
     }
 
@@ -33015,8 +33466,10 @@ static void FQXStyleDramaEpisodeSheetCard(UIView *sheet) {
     FQXSyncSheetBlurWithCornerKind(sheet, surface, wantsGaussian, effBlurInt, isDark, maxGlassTint, cornerR, FQXCommentCornerTopSheet);
     FQXSyncDramaEpisodeReadabilityVeil(surface, clearGlass && !reduceTrans, isDark, cornerR);
     FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, YES, isDark, 0);
+    FQXCleanDramaEpisodeEdgeMasksAndSublayers(sheet, sheet, YES, isDark, 0);
     FQXApplyDramaEpisodeWarmActiveTilePass(sheet, YES, isDark, 0);
     [CATransaction commit];
+    FQXHookDramaEpisodeContainerSubtree(sheet);
 
     if (!wantsGaussian) {
         FQXCommentGlassSurfaceView *gv = (FQXCommentGlassSurfaceView *)surface;
@@ -33053,6 +33506,31 @@ static void FQXStyleDramaEpisodeSheetCard(UIView *sheet) {
             }, NO);
         }
     }
+    FQXDramaEpisodeStylingInFlight = NO;
+}
+
+static const char FQXK_FQXDramaEpisodeSettleScheduledKey = 0;
+#define FQXDramaEpisodeSettleScheduledKey ((const void *)&FQXK_FQXDramaEpisodeSettleScheduledKey)
+
+static void FQXScheduleDramaEpisodeSheetSettle(UIView *sheet) {
+    if (!sheet || objc_getAssociatedObject(sheet, FQXDramaEpisodeSettleScheduledKey)) return;
+    objc_setAssociatedObject(sheet, FQXDramaEpisodeSettleScheduledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakSheet = sheet;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *s = weakSheet;
+        if (s && s.window && objc_getAssociatedObject(s, FQXDramaEpisodeSheetMarkedKey)) {
+            FQXStyleDramaEpisodeSheetCard(s);
+        }
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.28 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *s = weakSheet;
+        if (s) {
+            objc_setAssociatedObject(s, FQXDramaEpisodeSettleScheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (s.window && objc_getAssociatedObject(s, FQXDramaEpisodeSheetMarkedKey)) {
+                FQXStyleDramaEpisodeSheetCard(s);
+            }
+        }
+    });
 }
 
 static void FQXStyleDramaEpisodeSheetForVC(UIViewController *vc) {
@@ -33062,6 +33540,9 @@ static void FQXStyleDramaEpisodeSheetForVC(UIViewController *vc) {
     UIView *card = FQXResolveDramaEpisodeSheetCardForVC(vc);
     if (card) {
         FQXStyleDramaEpisodeSheetCard(card);
+        if (FQXCurrentDramaEpisodeSheetMaterialStyle() != 0 && !FQXHotPrefsSnapshot().glassDisabled) {
+            FQXScheduleDramaEpisodeSheetSettle(card);
+        }
     }
 }
 

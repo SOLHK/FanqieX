@@ -25,6 +25,9 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
             "FQXRefreshAllMineRedDots",
             "FQXMineBadgeIsProtectedPaginationDot",
             "FQXMineContainerIsHorizontalDotStrip",
+            "FQXMineBadgeIvarsForClass",
+            "FQXEnsureMineShortcutCellUpdateHooks",
+            "fqreadersaasbookstoreselectview",
             'POST_HOOK("SSMyUserBar", "layoutSubviews"',
             'POST_HOOK("SSMyUser621ViewController", "viewDidLayoutSubviews"',
         ):
@@ -48,6 +51,8 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
             self.assertIn(key, self.backup)
         for token in (
             "FQXSetLayerInvisiblePaintMask",
+            "FQXIsDramaDetailGlassBackingCandidate",
+            "FQXIsAlignedDramaGlassButton",
             "FQXCollectDramaDetailButtonGlassViews",
             "FQXApplyDramaDetailTopButtonMode",
             "FQXSyncDramaDetailTopButtonsForNavComponent",
@@ -77,6 +82,9 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
             "FQXRemoveDramaEpisodeSheetStyling",
             "FQXRefreshAllDramaEpisodeSheets",
             "FQXApplyDramaEpisodeWarmActiveTilePass",
+            "FQXCleanDramaEpisodeEdgeMasksAndSublayers",
+            "FQXHookDramaEpisodeContainerSubtree",
+            "FQXDramaEpisodeViewIsSideEdgeMask",
             'HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "viewDidLayoutSubviews"',
             'HOOK_INST("SSShortVideoEpisodesViewController", "viewWillAppear:"',
             'HOOK_INST("SSShortVideoEpisodesViewController", "viewDidAppear:"',

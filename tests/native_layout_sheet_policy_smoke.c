@@ -640,6 +640,32 @@ static void test_mine_reddots_drama_top_buttons_and_episode_sheet_policy(void) {
     assert(effMat == 2 && effBlur == 100);
     assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 1, 1, 1, 50, &effMat, &effBlur) == 1);
     assert(effMat == 1 && effBlur == 0);
+
+    /* 4. Episode sheet left/right vertical edge-mask strip detection (Images 1 & 2 fix) */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(0.0, 16.0, 16.0, 118.0, 440.0, 0) == 1);    /* left white/black bar */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(424.0, 440.0, 16.0, 118.0, 440.0, 0) == 1); /* right white/black bar */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(16.0, 72.0, 56.0, 56.0, 440.0, 1) == 0);    /* episode tile 1 */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(16.0, 68.0, 52.0, 68.0, 440.0, 0) == 0);    /* cover thumbnail (x=16, w=52) */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(200.0, 236.0, 36.0, 4.0, 440.0, 0) == 0);   /* grabber bar */
+    assert(FQXDramaEpisodeLayerIsSideEdgeMask(0.0, 16.0, 16.0, 118.0, 440.0) == 1);
+    assert(FQXDramaEpisodeLayerIsSideEdgeMask(424.0, 440.0, 16.0, 118.0, 440.0) == 1);
+    assert(FQXDramaEpisodeLayerIsSideEdgeMask(60.0, 76.0, 16.0, 118.0, 440.0) == 0);
+
+    /* 5. Mine shortcut cell badge ivar matcher (Image 3 fix) */
+    assert(FQXMineIvarNameIsRedDotOrBadge("_redDotView") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_msgRedPoint") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_unreadDot") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_badgeLabel") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_pageControl") == 0);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_productImage") == 0);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_functionType") == 0);
+
+    /* 6. Drama detail top button glass backing candidate matcher (Image 4 fix: PlaceDramaGlass UIButton!) */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 0, 0, 1, 0) == 1); /* AlignedGlass UIButton glass disk */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 0, 1, 0, 0) == 1); /* UIVisualEffectView fallback */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 0, 0, 0, 1) == 1); /* Matte/Rose non-interactive empty UIButton */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(1, 0, 0, 1, 0) == 0); /* never match owner button itself */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 1, 0, 1, 0) == 0); /* never match interactive controls */
 }
 
 int main(void) {
