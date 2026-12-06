@@ -497,6 +497,59 @@ static void test_audiobook_sheets_and_video_palette_policy(void) {
     assert(FQXShelfAdaptationTextMatches(0, 0, 1) == 0);
 }
 
+static void test_drama_info_alignment_and_progress_dock_spacing(void) {
+    /* 1. Title drop distance closes hidden genre-tag gap cleanly while keeping >= 8pt above descLabel */
+    double drop = FQXDramaTitleDropCompute(1, 690.0, 724.0, 696.0, 716.0);
+    assert(fabs(drop - 26.0) < 1e-6);
+    assert(FQXDramaTitleDropCompute(1, 710.0, 720.0, 711.0, 718.0) == 0.0); /* Too small / already tight */
+    assert(FQXDramaTitleDropCompute(0, 690.0, 0.0, 696.0, 714.0) == 24.0);
+
+    /* 2. Same-row companions: catches green "上新" badge on the left (Images 1 & 2) AND
+          ">" chevron arrowImageView on the right (Images 3 & 4), rejects descLabel below & right-rail */
+    assert(FQXDramaViewIsTitleRowCompanion(16.0, 672.0, 32.0, 16.0, 670.0, 692.0, 402.0) == 1);  /* 上新 badge */
+    assert(FQXDramaViewIsTitleRowCompanion(204.0, 674.0, 14.0, 14.0, 670.0, 692.0, 402.0) == 1); /* '>' chevron */
+    assert(FQXDramaViewIsTitleRowCompanion(16.0, 720.0, 260.0, 18.0, 670.0, 692.0, 402.0) == 0); /* descLabel below */
+    assert(FQXDramaViewIsTitleRowCompanion(350.0, 670.0, 40.0, 40.0, 670.0, 692.0, 402.0) == 0); /* right rail */
+
+    /* 3. Above-title left stack: catches "原著《...》 >" pill & "弹" danmaku button (Images 3 & 4),
+          rejects right-rail buttons and distant top bar */
+    assert(FQXDramaViewIsAboveTitleLeftStack(16.0, 634.0, 240.0, 24.0, 670.0, 402.0) == 1);  /* 原著 pill */
+    assert(FQXDramaViewIsAboveTitleLeftStack(16.0, 588.0, 32.0, 32.0, 670.0, 402.0) == 1);   /* 弹 button */
+    assert(FQXDramaViewIsAboveTitleLeftStack(352.0, 620.0, 40.0, 40.0, 670.0, 402.0) == 0);  /* right rail */
+    assert(FQXDramaViewIsAboveTitleLeftStack(16.0, 420.0, 120.0, 32.0, 670.0, 402.0) == 0);  /* too far above */
+
+    /* 4. Progress bar symmetric vertical spacing (Image 4 expanded Dock vs Image 3 TikTok compact Dock):
+          - Expanded Dock with captions (dockTop=810, native track=[803..805], episodeBottom=791):
+            progress lifts UP by 7pt, episode+info lifts UP by 7pt -> topGap == bottomGap == 12.0pt!
+          - TikTok compact Dock (dockTop=819, native track=[803..805], episodeBottom=791):
+            progress lowers by 2pt, episode+info lowers by 2pt -> topGap == bottomGap == 12.0pt!
+          - SiriAI collapsed line (dockTop=862, safeBottomLimit=856):
+            clamped cleanly at safeBottomLimit -> topGap == bottomGap == 12.0pt above safe floor! */
+    FQXDramaProgressDockLayout expanded = FQXSolveDramaProgressDockLayout(803.0, 805.0, 810.0, 856.0, 1, 791.0);
+    assert(expanded.valid == 1);
+    assert(fabs(expanded.progressShiftY - (-7.0)) < 1e-6);
+    assert(fabs(expanded.upperShiftY - (-7.0)) < 1e-6);
+    assert(fabs(expanded.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(expanded.finalBottomGap - 12.0) < 1e-6);
+
+    FQXDramaProgressDockLayout compact = FQXSolveDramaProgressDockLayout(803.0, 805.0, 819.0, 856.0, 1, 791.0);
+    assert(compact.valid == 1);
+    assert(fabs(compact.progressShiftY - 2.0) < 1e-6);
+    assert(fabs(compact.upperShiftY - 2.0) < 1e-6);
+    assert(fabs(compact.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(compact.finalBottomGap - 12.0) < 1e-6);
+
+    FQXDramaProgressDockLayout siriLine = FQXSolveDramaProgressDockLayout(803.0, 805.0, 864.0, 856.0, 1, 791.0);
+    assert(siriLine.valid == 1);
+    assert(fabs(siriLine.finalTrackBottom - 844.0) < 1e-6);
+    assert(fabs(siriLine.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(siriLine.finalBottomGap - 12.0) < 1e-6);
+
+    /* Viewport-normalized dock top across paging cells */
+    assert(fabs(FQXProgressDockPageTop(810.0, 0.0, 0.0, 0.0, 0.0) - 810.0) < 1e-6);
+    assert(fabs(FQXProgressDockPageTop(810.0, 44.0, 10.0, 0.0, 0.0) - 756.0) < 1e-6);
+}
+
 int main(void) {
     test_drama_top_capsule_alignment();
     test_sheet_blur_policy();
@@ -505,6 +558,7 @@ int main(void) {
     test_video_backdrop_viewport_and_single_series_tray_policy();
     test_pinch_pure_clean_session_and_745_gates();
     test_audiobook_sheets_and_video_palette_policy();
+    test_drama_info_alignment_and_progress_dock_spacing();
     puts("Layout and sheet policy: concentric capsule, hardware sheet blur, strip compaction & visible pager passed.");
     return 0;
 }

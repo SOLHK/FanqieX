@@ -3758,6 +3758,7 @@ static BOOL FQXFeedMotionSupported(void) {
 @property(nonatomic) NSUInteger slotIndex;
 @property(nonatomic) CGFloat restOffsetX;
 @property(nonatomic) CGFloat restSlotWidth;
+@property(nonatomic) CGFloat gripX;
 @property(nonatomic) BOOL hasIcon;
 @property(nonatomic) BOOL hasCaption;
 @property(nonatomic) BOOL isPrimaryTitle;
@@ -3797,6 +3798,17 @@ static BOOL FQXFeedMotionSupported(void) {
 - (void)advance:(CADisplayLink *)link;
 @end
 
+@interface FQXDirectDockPanGesture : UIGestureRecognizer <UIGestureRecognizerDelegate> {
+    CGPoint _origin;
+    CGPoint _lastPoint;
+    NSTimeInterval _lastTime;
+    CGFloat _velocityY;
+    BOOL _hasVelocity;
+    DKFeedPanState _pan;
+}
+@property(nonatomic, weak) FQXTabBarInteraction *owner;
+@end
+
 @interface FQXTabBarInteraction : NSObject <UITabBarDelegate, UIGestureRecognizerDelegate> {
 @public
     __weak UIView *_bar;
@@ -3828,15 +3840,70 @@ static BOOL FQXFeedMotionSupported(void) {
     CGRect _dockLastProxyFrame;
     CGSize _expandedDockFraction;
     CGRect _dockRenderedPlatterRectInBar;
+    CGRect _dockPlatterInBar;
     CGFloat _lastDockLiftY;
     CFTimeInterval _lastNativeTabSelectTime;
     NSUInteger _dockLastItemCount;
     BOOL _nativeDockActive;
     BOOL _routingHostDockNavigation;
     FQXDockCollapseMode _appliedCollapseMode;
-    DKFeedSpringState _feedSpring;
+    // DYe 2.0.3 unified 240Hz multi-axis physics engine & liquid optics state
+    DKDockMotion _dockMotion;
+    double _feedProgress;
+    double _feedOvertravel;
+    double _grabOvertravel;
+    double _feedDragTarget;
+    BOOL _feedCompact;
+    BOOL _feedFollowing;
+    double _siriaiMaterialProgress;
+    BOOL _siriaiFadingLine;
+    BOOL _siriaiHidesLine;
+    NSUInteger _siriaiFadeGeneration;
+    NSUInteger _feedSessionGeneration;
+    BOOL _siriaiBreathing;
+    double _siriaiBreathTakeoverScale;
+    double _feedLastFrame;
+    BOOL _hasDockPose;
+    DKDisplayedDock _previousDockPose;
+    DKDisplayedDock _lastDockPose;
+    DKDockFrame _submittedDockFrame;
+    double _submittedMaterial;
+    double _submittedBreath;
+    double _gripWindowX;
+    double _gripWidth;
+    double _gripFraction;
+    BOOL _feedBarInteractive;
+    BOOL _feedCameraInteractive;
+    BOOL _feedWasDeferringLayout;
+    BOOL _directDragActive;
+    CGFloat _feedCompactCapsuleWidth;
+    CGFloat _publishedDockTop;
+    BOOL _publishedDockExact;
     CADisplayLink *_feedDisplayLink;
-    UIView *_siriaiMinimumFillView;
+    CALayer *_siriaiMinimumFillLayer;
+    NSInteger _siriaiAppliedPalette;
+    double _siriaiFillSheen;
+    CAShapeLayer *_rimTopLayer;
+    CAShapeLayer *_rimBottomLayer;
+    CAShapeLayer *_detachedRimTopLayer;
+    CAShapeLayer *_detachedRimBottomLayer;
+    CALayer *_dockEdgeShadow;
+    CGSize _rimBoundsSize;
+    CGFloat _rimCornerSoft;
+    CGFloat _rimBend;
+    CGSize _detachedRimBoundsSize;
+    CGFloat _detachedRimCornerSoft;
+    double _lastTopRimOpacity;
+    double _lastBotRimOpacity;
+    BOOL _rimColorApplied;
+    BOOL _lastRimLight;
+    __weak CALayer *_dockShellLayer;
+    CATransform3D _dockShellBase;
+    CATransform3D _dockShellApplied;
+    __weak CALayer *_dockLensLayer;
+    CATransform3D _dockLensBase;
+    CATransform3D _dockLensApplied;
+    FQXDirectDockPanGesture *_directDockPan;
     UIView *_feedContentOverlay;
     NSArray<FQXFeedDockSlotView *> *_feedDockSlots;
     CGRect _feedCapsuleAtRest;
@@ -3847,10 +3914,6 @@ static BOOL FQXFeedMotionSupported(void) {
     CGFloat _feedGap;
     NSUInteger _feedLastSelectedIndex;
     BOOL _feedControlsHidden;
-    BOOL _feedAppliedValid;
-    double _feedAppliedProgress;
-    double _feedAppliedOvertravel;
-    double _feedAppliedSiriaiOpeningMat;
     NSString *_feedSlotVisualsSig;
     BOOL _dockSelectionLensHidden;
     BOOL _feedNeedsPostMotionSync;
@@ -3872,12 +3935,23 @@ static BOOL FQXFeedMotionSupported(void) {
 - (void)layoutNativeDockInBar:(UIView *)bar proxy:(UIVisualEffectView *)proxy forceMeasure:(BOOL)forceMeasure;
 - (void)setNativeDockVisible:(BOOL)visible restoreProxy:(BOOL)restoreProxy;
 - (BOOL)usesFeedMotion;
+- (BOOL)feedReady;
 - (BOOL)feedCompact;
-- (BOOL)beginFeedDrag;
-- (void)moveFeedDrag:(CGFloat)delta;
-- (void)endFeedDrag:(BOOL)compact velocity:(CGFloat)velocity;
+- (BOOL)feedPhysicsActive;
+- (BOOL)feedMotionDefersLayout;
+- (CGFloat)currentFeedShown;
+- (BOOL)beginFeedDragAtWindowPoint:(CGPoint)originInWindow caught:(BOOL *)caughtMotion;
+- (void)updateFeedDragTarget:(CGFloat)target
+             rawTranslationY:(CGFloat)rawTranslationY
+                   velocityY:(CGFloat)velocityY
+                     windowX:(CGFloat)windowX
+                   timestamp:(NSTimeInterval)timestamp;
+- (void)endFeedDragCompact:(BOOL)compact velocityY:(CGFloat)velocityY cancelReturn:(BOOL)cancelReturn;
 - (void)setFeedCompact:(BOOL)compact animated:(BOOL)animated;
+- (void)applyFeedMotionExact:(double)progress exact:(BOOL)exact;
+- (void)applyFeedMotion:(double)progress;
 - (void)advanceFeedSpring:(CADisplayLink *)link;
+- (void)reconcileFeedIdle:(BOOL)hasActivePan;
 - (void)refreshForCollapseModeChange;
 - (void)settleFeedMotionImmediate;
 - (void)teardown;
@@ -3896,6 +3970,8 @@ static BOOL FQXFeedMotionSupported(void) {
 
 static NSHashTable<FQXTabBarInteraction *> *FQXTrackedDockInteractions(void);
 static FQXTabBarInteraction *FQXActiveDockInteractionForBar(UIView *bar);
+static BOOL FQXLiveDockTopInWindowForBar(UIView *bar, CGFloat *outTopY);
+static void FQXNotifyDramaControlsOfDockTopChange(UIView *bar);
 static BOOL FQXVideoBackdropSingleList(UIViewController *owner);
 static BOOL FQXVideoBackdropHasTransition(UIViewController *owner);
 static BOOL FQXHasVisibleCommentSheetInWindow(UIWindow *window, UIViewController *excludingVC);
@@ -3926,16 +4002,31 @@ static const char FQXK_FQXFeedPanTargetAttachedKey = 0;
     NSHashTable<UIScrollView *> *_trackedCollections;
     __weak UIPanGestureRecognizer *_feedPan;
     __weak UIPanGestureRecognizer *_feedPendingPan;
+    __weak UIPanGestureRecognizer *_invalidatedFeedPan;
     __weak UIWindow *_feedPendingWindow;
     __weak FQXTabBarInteraction *_activeInteraction;
     FQXDockCollapseMode _feedMode;
     DKFeedPanState _panState;
+    CGPoint _feedPanOrigin;
+    CGFloat _feedStartOffsetY;
+    BOOL _feedPendingFromChanged;
+    __weak UITouch *_contact;
+    __weak UITouch *_panTouch;
+    __weak UIScrollView *_contactScroll;
+    __weak FQXTabBarInteraction *_contactInteraction;
+    CGPoint _contactOrigin;
+    NSTimeInterval _contactTime;
+    CGFloat _contactProgress;
+    BOOL _contactDriving;
+    BOOL _contactCaught;
     CFTimeInterval _lastOverlayCheckTime;
     CFTimeInterval _lastWindowScanTime;
 }
 + (instancetype)shared;
 - (void)syncCollectionView:(UIScrollView *)scroll;
 - (void)prepareForTouchOnView:(UIView *)leaf;
+- (void)observeTouchEvent:(UIEvent *)event inWindow:(UIWindow *)window;
+- (BOOL)hasActiveFeedPan;
 - (void)clearStaleFeedPanIfNeeded;
 - (void)scanWindowsForMountedCollections;
 - (void)resetFeedGesture;
@@ -3956,17 +4047,54 @@ static const char FQXK_FQXFeedPanTargetAttachedKey = 0;
     self = [super init];
     if (self) {
         _trackedCollections = [NSHashTable weakObjectsHashTable];
-        DKFeedPanReset(&_panState);
+        DKFeedPanReset(&_panState, 0, 0, 0.0);
     }
     return self;
 }
 
+- (void)endContact {
+    BOOL releaseDock = _contactDriving;
+    FQXTabBarInteraction *inter = _contactInteraction;
+    _contactDriving = NO;
+    _contactCaught = NO;
+    _contact = nil;
+    _contactScroll = nil;
+    _contactInteraction = nil;
+    if (releaseDock && inter) {
+        [inter endFeedDragCompact:[inter feedCompact] velocityY:0.0 cancelReturn:YES];
+    }
+}
+
 - (void)resetFeedGesture {
+    [self endContact];
+    _panTouch = nil;
+    UIPanGestureRecognizer *pan = _feedPan ?: _feedPendingPan;
+    if (pan && (pan.state == UIGestureRecognizerStateBegan || pan.state == UIGestureRecognizerStateChanged)) {
+        _invalidatedFeedPan = pan;
+    }
     _feedPan = nil;
     _feedPendingPan = nil;
     _feedPendingWindow = nil;
     _activeInteraction = nil;
-    DKFeedPanReset(&_panState);
+    _feedPanOrigin = CGPointZero;
+    _feedStartOffsetY = 0.0;
+    _feedPendingFromChanged = NO;
+    DKFeedPanReset(&_panState, 0, 0, 0.0);
+}
+
+- (BOOL)ignoreInvalidatedFeedPan:(UIPanGestureRecognizer *)pan {
+    if (_invalidatedFeedPan != pan) return NO;
+    if (pan.state != UIGestureRecognizerStateBegan) return YES;
+    _invalidatedFeedPan = nil;
+    return NO;
+}
+
+- (BOOL)hasActiveFeedPan {
+    if (_contactDriving && _contact) return YES;
+    UIPanGestureRecognizer *pan = _feedPan;
+    if (!pan) return NO;
+    UIGestureRecognizerState state = pan.state;
+    return state == UIGestureRecognizerStateBegan || state == UIGestureRecognizerStateChanged;
 }
 
 - (void)cancelActivePan {
@@ -3979,22 +4107,26 @@ static const char FQXK_FQXFeedPanTargetAttachedKey = 0;
 }
 
 - (void)cancelFeedPan:(UIPanGestureRecognizer *)pan {
+    if (_contactScroll && pan == _contactScroll.panGestureRecognizer) [self endContact];
     if (_feedPendingPan == pan) [self resetFeedGesture];
     if (_feedPan != pan) return;
     FQXTabBarInteraction *inter = _activeInteraction;
     BOOL startedCompact = (_panState.startedCompact != 0);
     [self resetFeedGesture];
-    [inter setFeedCompact:startedCompact animated:YES];
+    if (inter) {
+        [inter endFeedDragCompact:startedCompact velocityY:0.0 cancelReturn:YES];
+    }
 }
 
 - (void)clearStaleFeedPanIfNeeded {
+    if (_contactDriving && !_contact) [self endContact];
     UIPanGestureRecognizer *active = _feedPan;
     if (active) {
         UIGestureRecognizerState st = active.state;
         BOOL alive = (st == UIGestureRecognizerStateBegan || st == UIGestureRecognizerStateChanged) &&
                      active.view.window != nil;
         if (!alive) {
-            [self resetFeedGesture];
+            [self cancelFeedPan:active];
         }
     }
     UIPanGestureRecognizer *pending = _feedPendingPan;
@@ -4023,6 +4155,99 @@ static const char FQXK_FQXFeedPanTargetAttachedKey = 0;
             }
         }
     }
+}
+
+- (void)observeTouchEvent:(UIEvent *)event inWindow:(UIWindow *)window {
+    if (!event || !window || event.type != UIEventTypeTouches) return;
+    NSSet<UITouch *> *winTouches = [event touchesForWindow:window];
+    if (winTouches.count != 1) {
+        if (_contact || _contactDriving) [self endContact];
+        return;
+    }
+    UITouch *touch = winTouches.anyObject;
+    if (!touch) return;
+    UITouchPhase phase = touch.phase;
+
+    if (phase == UITouchPhaseBegan) {
+        [self prepareForTouchOnView:touch.view];
+        _panTouch = touch;
+        if (_contact || _contactDriving) [self endContact];
+        if (_feedPan != nil) return;
+        FQXDockCollapseMode mode = FQXCurrentDockCollapseMode();
+        if (!FQXFeedMotionSupported() || !FQXDockCollapseModeUsesFeedMotion(mode)) return;
+        for (UIView *cur = touch.view; cur; cur = cur.superview) {
+            if ([cur isKindOfClass:UIScrollView.class] && ![cur isKindOfClass:UITextView.class] && cur.window == window) {
+                UIScrollView *sv = (UIScrollView *)cur;
+                FQXTabBarInteraction *inter = nil;
+                BOOL waiting = NO;
+                if ([self canTrackFeed:sv mode:mode outInteraction:&inter waitingForMount:&waiting] &&
+                    inter && !inter->_directDragActive && [inter feedReady]) {
+                    _contact = touch;
+                    _contactScroll = sv;
+                    _contactInteraction = inter;
+                    _contactOrigin = [touch locationInView:window];
+                    _contactTime = touch.timestamp;
+                    _contactDriving = NO;
+                    _contactCaught = NO;
+                    break;
+                }
+            }
+        }
+        return;
+    }
+
+    if (!_contact || _contact != touch) {
+        if (_contactDriving && (!_contact || phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled)) {
+            [self endContact];
+        }
+        return;
+    }
+    UIScrollView *sv = _contactScroll;
+    FQXTabBarInteraction *inter = _contactInteraction;
+    if (phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled ||
+        !sv || sv.window != window || !inter || ![inter feedReady] || inter->_directDragActive) {
+        [self endContact];
+        return;
+    }
+    UIGestureRecognizerState panState = sv.panGestureRecognizer.state;
+    if (panState == UIGestureRecognizerStateBegan || panState == UIGestureRecognizerStateChanged) return;
+    if (panState != UIGestureRecognizerStatePossible) {
+        [self endContact];
+        return;
+    }
+    if (phase != UITouchPhaseMoved || touch.timestamp <= _contactTime) return;
+    CGPoint point = [touch locationInView:window];
+    CGFloat dx = point.x - _contactOrigin.x;
+    CGFloat dy = point.y - _contactOrigin.y;
+    if (fabs(dx) > 3.0 && !DKFeedVerticalContact(dx, dy)) {
+        [self endContact];
+        return;
+    }
+    if (!_contactDriving && !DKFeedVerticalContact(dx, dy)) return;
+    for (UIGestureRecognizer *gr in touch.gestureRecognizers) {
+        if (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged) {
+            [self endContact];
+            return;
+        }
+    }
+    if (!_contactDriving) {
+        BOOL caught = NO;
+        if (![inter beginFeedDragAtWindowPoint:_contactOrigin caught:&caught]) {
+            [self endContact];
+            return;
+        }
+        _contactDriving = YES;
+        _contactCaught = caught;
+        _contactProgress = [inter currentFeedShown];
+    }
+    NSTimeInterval dt = touch.timestamp - _contactTime;
+    CGFloat velocity = (dt > 0.0) ? ((point.y - [touch previousLocationInView:window].y) / dt) : 0.0;
+    _contactTime = touch.timestamp;
+    [inter updateFeedDragTarget:_contactProgress
+                rawTranslationY:dy
+                      velocityY:velocity
+                        windowX:point.x
+                      timestamp:touch.timestamp];
 }
 
 - (void)syncCollectionView:(UIScrollView *)scroll {
@@ -4202,6 +4427,7 @@ static BOOL FQXControllerNameBlocksFeedDockMotion(NSString *name) {
 }
 
 - (void)handleFeedPan:(UIPanGestureRecognizer *)pan {
+    if ([self ignoreInvalidatedFeedPan:pan]) return;
     UIScrollView *scroll = [pan.view isKindOfClass:UIScrollView.class] ? (UIScrollView *)pan.view : nil;
     if (!scroll) return;
     UIGestureRecognizerState state = pan.state;
@@ -4218,6 +4444,8 @@ static BOOL FQXControllerNameBlocksFeedDockMotion(NSString *name) {
         _feedPendingPan = pan;
         _feedPendingWindow = scroll.window;
         _feedMode = mode;
+        _feedStartOffsetY = scroll.contentOffset.y;
+        _feedPendingFromChanged = adoptingOnChanged;
     }
     if (_feedPendingPan == pan) {
         if ((state != UIGestureRecognizerStateBegan &&
@@ -4233,19 +4461,38 @@ static BOOL FQXControllerNameBlocksFeedDockMotion(NSString *name) {
             if (!waiting || state == UIGestureRecognizerStateEnded) [self resetFeedGesture];
             return;
         }
+        if (inter->_directDragActive) {
+            [self resetFeedGesture];
+            return;
+        }
+        BOOL handoff = (_contactDriving && _contactScroll == scroll && _contactInteraction == inter);
+        if (!handoff) [self endContact];
+        BOOL caughtMotion = handoff ? _contactCaught : NO;
+        CGPoint currentTranslation = [pan translationInView:scroll.window];
+        CGPoint location = [pan locationInView:scroll.window];
+        CGPoint origin = CGPointMake(location.x - currentTranslation.x, location.y - currentTranslation.y);
+        BOOL began = handoff ? YES : [inter beginFeedDragAtWindowPoint:origin caught:&caughtMotion];
+        if (!began) {
+            if (state == UIGestureRecognizerStateEnded) [self resetFeedGesture];
+            return;
+        }
+        BOOL anchorOrigin = (state != UIGestureRecognizerStateEnded) &&
+                            (caughtMotion || (_feedPendingFromChanged && fabs(currentTranslation.y) > DKFeedDragStroke));
         _feedPendingPan = nil;
         _feedPendingWindow = nil;
+        _feedPendingFromChanged = NO;
         _feedPan = pan;
         _activeInteraction = inter;
         _lastOverlayCheckTime = CACurrentMediaTime();
-        BOOL siriai = (mode == FQXDockCollapseModeSiriai);
         BOOL startedCompact = [inter feedCompact];
-        BOOL caughtMotion = [inter beginFeedDrag];
-        CGPoint origin = (caughtMotion && state == UIGestureRecognizerStateBegan)
-            ? [pan translationInView:scroll.window] : CGPointZero;
-        DKFeedPanBegin(&_panState, CGRectGetHeight(scroll.bounds), siriai ? 1 : 0,
-                       startedCompact ? 1 : 0, caughtMotion ? 1 : 0,
-                       origin.x, origin.y, state == UIGestureRecognizerStateBegan ? 1 : 0);
+        DKFeedPanReset(&_panState, startedCompact ? 1 : 0, caughtMotion ? 1 : 0, [inter currentFeedShown]);
+        _feedPanOrigin = anchorOrigin ? currentTranslation : CGPointZero;
+        if (handoff) {
+            _feedPanOrigin = CGPointMake(currentTranslation.x - (location.x - _contactOrigin.x),
+                                         currentTranslation.y - (location.y - _contactOrigin.y));
+            _contactDriving = NO;
+        }
+        [self endContact];
     }
 
     if (_feedPan != pan) return;
@@ -4268,27 +4515,197 @@ static BOOL FQXControllerNameBlocksFeedDockMotion(NSString *name) {
     }
 
     BOOL ended = (state == UIGestureRecognizerStateEnded);
+    BOOL siriai = (_feedMode == FQXDockCollapseModeSiriai);
     CGPoint translation = [pan translationInView:window];
-    CGFloat velocityY = ended ? [pan velocityInView:window].y : 0.0;
-    double deltaProgress = 0.0;
-    double endVelocityProgress = 0.0;
-    int endCompact = 0;
-    int locked = 0;
-    DKFeedPanResult result = DKFeedPanUpdate(&_panState, translation.x, translation.y,
-                                             velocityY, ended ? 1 : 0,
-                                             &deltaProgress, &endCompact, &endVelocityProgress, &locked);
-    if (result == DKFeedPanFinishedUnlocked) {
-        BOOL keepCompact = (_panState.startedCompact != 0);
+    translation.x -= _feedPanOrigin.x;
+    translation.y -= _feedPanOrigin.y;
+    CGFloat rawVelY = [pan velocityInView:window].y;
+    CGFloat scrollDeltaY = scroll.contentOffset.y - _feedStartOffsetY;
+    CGFloat shownNow = [inter currentFeedShown];
+
+    DKFeedPanDecision dec = DKFeedPanStep(&_panState, translation.x, translation.y,
+                                          rawVelY, scrollDeltaY, shownNow, ended ? 1 : 0);
+    if (ended) {
+        dec = DKFeedDockEndDecision(&_panState, dec, shownNow, siriai ? 1 : 0);
+        BOOL cancel = (dec.action != DKFeedPanActionCommit);
+        CGFloat relVel = cancel ? rawVelY : (CGFloat)dec.releaseVelocityY;
         [self resetFeedGesture];
-        [inter setFeedCompact:keepCompact animated:YES];
+        [inter endFeedDragCompact:(dec.targetCompact != 0) velocityY:relVel cancelReturn:cancel];
         return;
     }
-    if (result == DKFeedPanIgnored) return;
-    if (deltaProgress != 0.0) [inter moveFeedDrag:(CGFloat)deltaProgress];
-    if (result == DKFeedPanEnded) {
+    if (dec.action == DKFeedPanActionCancel || dec.action == DKFeedPanActionCommit) {
+        BOOL cancel = (dec.action != DKFeedPanActionCommit);
+        CGFloat relVel = cancel ? 0.0 : (CGFloat)dec.releaseVelocityY;
         [self resetFeedGesture];
-        [inter endFeedDrag:(endCompact != 0) velocity:(CGFloat)endVelocityProgress];
+        [inter endFeedDragCompact:(dec.targetCompact != 0) velocityY:relVel cancelReturn:cancel];
+        return;
     }
+    BOOL macro = (dec.action == DKFeedPanActionUpdate);
+    if (!macro && !DKFeedVerticalContact(translation.x, translation.y) &&
+        (fabs(translation.x) >= 0.12 || fabs(translation.y) >= 0.12)) {
+        return;
+    }
+    CGFloat target = macro ? (CGFloat)DKFeedDockTrackingTarget(&_panState, siriai ? 1 : 0) : (CGFloat)_panState.anchorProgress;
+    UITouch *touch = _panTouch;
+    NSTimeInterval sampledAt = (touch && touch.window == window && touch.timestamp > 0.0)
+        ? touch.timestamp : CACurrentMediaTime();
+    [inter updateFeedDragTarget:target
+                rawTranslationY:translation.y
+                      velocityY:rawVelY
+                        windowX:[pan locationInView:window].x
+                      timestamp:sampledAt];
+}
+
+@end
+
+@implementation FQXDirectDockPanGesture
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    (void)gestureRecognizer;
+    FQXTabBarInteraction *inter = self.owner;
+    return inter != nil && [inter feedReady] && ![[FQXFeedDockPanController shared] hasActiveFeedPan];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldReceiveTouch:(UITouch *)touch {
+    (void)gr;
+    FQXTabBarInteraction *inter = self.owner;
+    if (!inter || ![inter feedReady] || !touch.window) return NO;
+    if ([[FQXFeedDockPanController shared] hasActiveFeedPan]) return NO;
+    return inter->_feedBarInteractive || inter->_feedCameraInteractive;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    (void)gr; (void)other;
+    return NO;
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesBegan:touches withEvent:event];
+    FQXTabBarInteraction *inter = self.owner;
+    if (touches.count != 1 || !inter || ![inter feedReady] ||
+        [[FQXFeedDockPanController shared] hasActiveFeedPan]) {
+        self.state = (self.state == UIGestureRecognizerStatePossible)
+            ? UIGestureRecognizerStateFailed : UIGestureRecognizerStateCancelled;
+        return;
+    }
+    UITouch *touch = touches.anyObject;
+    _origin = _lastPoint = [touch locationInView:touch.window];
+    _lastTime = touch.timestamp;
+    _velocityY = 0.0;
+    _hasVelocity = NO;
+}
+
+- (void)trackTouch:(UITouch *)touch ended:(BOOL)ended {
+    FQXTabBarInteraction *inter = self.owner;
+    if (!touch || !inter || !touch.window) {
+        if (inter && inter->_directDragActive) {
+            inter->_directDragActive = NO;
+            [inter endFeedDragCompact:(_pan.startedCompact != 0) velocityY:0.0 cancelReturn:YES];
+        }
+        self.state = (self.state == UIGestureRecognizerStatePossible)
+            ? UIGestureRecognizerStateFailed : UIGestureRecognizerStateCancelled;
+        return;
+    }
+    CGPoint point = [touch locationInView:touch.window];
+    CGFloat dx = point.x - _origin.x;
+    CGFloat dy = point.y - _origin.y;
+    CGFloat instantVelY = _velocityY;
+    NSTimeInterval dt = touch.timestamp - _lastTime;
+    if (dt > 0.0) {
+        CGFloat sample = fmax(-2500.0, fmin(2500.0, (point.y - _lastPoint.y) / dt));
+        instantVelY = sample;
+        if (!_hasVelocity) {
+            _velocityY = sample;
+            _hasVelocity = YES;
+        } else {
+            _velocityY += (sample - _velocityY) * (-expm1(-dt / 0.014));
+        }
+        _lastPoint = point;
+        _lastTime = touch.timestamp;
+    }
+
+    if (self.state == UIGestureRecognizerStatePossible) {
+        if (ended || (fabs(dx) > 3.0 && fabs(dy) <= 1.35 * fabs(dx))) {
+            if (inter->_directDragActive) {
+                inter->_directDragActive = NO;
+                [inter endFeedDragCompact:(_pan.startedCompact != 0)
+                                velocityY:(ended ? _velocityY : 0.0)
+                             cancelReturn:YES];
+            }
+            self.state = UIGestureRecognizerStateFailed;
+            return;
+        }
+        if (!inter->_directDragActive) {
+            if (!DKTikTokDirectPanShouldEngage(dx, dy)) return;
+            BOOL caught = NO;
+            if ([[FQXFeedDockPanController shared] hasActiveFeedPan] ||
+                ![inter beginFeedDragAtWindowPoint:_origin caught:&caught]) {
+                self.state = UIGestureRecognizerStateFailed;
+                return;
+            }
+            DKFeedPanReset(&_pan, [inter feedCompact] ? 1 : 0, caught ? 1 : 0, [inter currentFeedShown]);
+            if (caught) {
+                _origin = point;
+                dx = dy = 0.0;
+            }
+            inter->_directDragActive = YES;
+        }
+        if (DKFeedDirectPanClaimsTouch(dx, dy)) {
+            self.state = UIGestureRecognizerStateBegan;
+        }
+    } else if (!inter->_directDragActive) {
+        return;
+    } else if (!ended) {
+        self.state = UIGestureRecognizerStateChanged;
+    }
+
+    BOOL siriai = (inter->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    CGFloat shownNow = [inter currentFeedShown];
+    DKFeedPanDecision decision = DKFeedPanStep(&_pan, dx, dy, _velocityY, 0.0, shownNow, ended ? 1 : 0);
+    if (ended) {
+        decision = DKFeedDockEndDecision(&_pan, decision, shownNow, siriai ? 1 : 0);
+        inter->_directDragActive = NO;
+        [inter endFeedDragCompact:(decision.targetCompact != 0)
+                        velocityY:_velocityY
+                     cancelReturn:(decision.action != DKFeedPanActionCommit)];
+        self.state = UIGestureRecognizerStateEnded;
+    } else if (decision.action == DKFeedPanActionUpdate || decision.action == DKFeedPanActionNone) {
+        double target = DKFeedDirectMacroTarget(&_pan, decision, siriai ? 1 : 0);
+        [inter updateFeedDragTarget:(CGFloat)target
+                    rawTranslationY:dy
+                          velocityY:instantVelY
+                            windowX:point.x
+                          timestamp:touch.timestamp];
+    }
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesMoved:touches withEvent:event];
+    [self trackTouch:touches.anyObject ended:NO];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesEnded:touches withEvent:event];
+    [self trackTouch:touches.anyObject ended:YES];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesCancelled:touches withEvent:event];
+    FQXTabBarInteraction *inter = self.owner;
+    if (inter && inter->_directDragActive) {
+        inter->_directDragActive = NO;
+        [inter endFeedDragCompact:(_pan.startedCompact != 0) velocityY:0.0 cancelReturn:YES];
+    }
+    self.state = (self.state == UIGestureRecognizerStatePossible)
+        ? UIGestureRecognizerStateFailed : UIGestureRecognizerStateCancelled;
+}
+
+- (void)reset {
+    [super reset];
+    FQXTabBarInteraction *inter = self.owner;
+    if (inter) inter->_directDragActive = NO;
+    _hasVelocity = NO;
+    _velocityY = 0.0;
 }
 
 @end
@@ -4301,6 +4718,47 @@ static FQXTabBarInteraction *FQXActiveDockInteractionForBar(UIView *bar) {
         }
     }
     return nil;
+}
+
+static BOOL FQXLiveDockTopInWindowForBar(UIView *bar, CGFloat *outTopY) {
+    if (!bar || !bar.window || bar.hidden || bar.alpha <= 0.01) return NO;
+    UIWindow *win = bar.window;
+    CGFloat winW = CGRectGetWidth(win.bounds);
+    CGFloat winH = CGRectGetHeight(win.bounds);
+    if (winW <= 0.0 || winH <= 0.0 || winW >= winH) return NO;
+    CGRect barInWin = [bar convertRect:bar.bounds toView:win];
+    if (CGRectGetMinX(barInWin) < -8.0 || CGRectGetMaxX(barInWin) > winW + 8.0) return NO;
+    if (CGRectGetMinY(barInWin) >= winH - 4.0) return NO;
+
+    FQXTabBarInteraction *inter = FQXActiveDockInteractionForBar(bar);
+    if (inter && inter->_nativeDockActive && inter->_bar == bar &&
+        inter->_nativeDockBar && !inter->_nativeDockBar.hidden) {
+        CGRect liveInBar = inter->_dockRenderedPlatterRectInBar;
+        if (CGRectIsEmpty(liveInBar) || CGRectGetHeight(liveInBar) < 1.0) {
+            liveInBar = [inter->_nativeDockBar convertRect:inter->_nativeDockBar.bounds toView:bar];
+        }
+        if (inter->_detachedHostIndex != NSNotFound && inter->_detachedButton &&
+            inter->_detachedButton.superview == bar && !inter->_detachedButton.hidden &&
+            inter->_detachedButton.alpha > 0.05) {
+            CGRect detInBar = [inter->_detachedButton convertRect:inter->_detachedButton.bounds toView:bar];
+            if (!CGRectIsEmpty(detInBar) && CGRectGetHeight(detInBar) >= 1.0 &&
+                CGRectGetMinY(detInBar) < CGRectGetMinY(liveInBar)) {
+                liveInBar.origin.y = CGRectGetMinY(detInBar);
+            }
+        }
+        if (!CGRectIsEmpty(liveInBar) && CGRectGetWidth(liveInBar) > 4.0) {
+            CGPoint topWin = [bar convertPoint:CGPointMake(CGRectGetMidX(liveInBar), CGRectGetMinY(liveInBar)) toView:win];
+            if (isfinite(topWin.y) && topWin.y > winH * 0.5) {
+                if (outTopY) *outTopY = topWin.y;
+                return YES;
+            }
+        }
+    }
+    if (!CGRectIsEmpty(barInWin) && CGRectGetMinY(barInWin) > winH * 0.5) {
+        if (outTopY) *outTopY = CGRectGetMinY(barInWin);
+        return YES;
+    }
+    return NO;
 }
 
 static BOOL FQXHasVisibleActiveDockInWindow(UIWindow *window) {
@@ -4367,7 +4825,8 @@ static BOOL HookSSTabBarPointInside(UIView *bar, SEL cmd, CGPoint point, UIEvent
             }
         }
         if (FQXNativeDockAtPoint(inter, bar, point)) return YES;
-        if ([inter usesFeedMotion] && (inter->_feedSpring.progress > 0.005 || inter->_feedSpring.overtravel != 0.0)) {
+        if ([inter usesFeedMotion] && (inter->_feedProgress > 0.005 || inter->_feedOvertravel != 0.0 ||
+                                       fabs(inter->_dockMotion.frame.shellY) > 0.05)) {
             return NO;
         }
         if ([objc_getAssociatedObject(inter->_proxy, &FQXDockCompactKey) boolValue]) return NO;
@@ -4421,7 +4880,8 @@ static UIView *HookSSTabBarHitTest(UIView *bar, SEL cmd, CGPoint point, UIEvent 
                 return hit;
             }
         }
-        if ([inter usesFeedMotion] && (inter->_feedSpring.progress > 0.005 || inter->_feedSpring.overtravel != 0.0)) {
+        if ([inter usesFeedMotion] && (inter->_feedProgress > 0.005 || inter->_feedOvertravel != 0.0 ||
+                                       fabs(inter->_dockMotion.frame.shellY) > 0.05)) {
             return nil;
         }
         if ([objc_getAssociatedObject(inter->_proxy, &FQXDockCompactKey) boolValue]) return nil;
@@ -4476,6 +4936,150 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     }
 }
 
+static NSString *const kFQXSiriaiBreathAnimKey = @"FanqieX.siriai.lineBreath";
+static const uint32_t kFQXHighFrameRateReasonUIKit = (3u << 16) | 1u;
+
+static void FQXConfigureHighRefreshDisplayLink(CADisplayLink *link) {
+    if (!link) return;
+    static dispatch_once_t once;
+    static SEL getSel = NULL, setSel = NULL;
+    static uint32_t (*getImp)(id, SEL) = NULL;
+    static void (*setImp)(id, SEL, uint32_t) = NULL;
+    static BOOL probed = NO;
+    if (!probed) {
+        dispatch_once(&once, ^{
+            getSel = sel_registerName("highFrameRateReason");
+            setSel = sel_registerName("setHighFrameRateReason:");
+            Class cls = object_getClass(link);
+            if (cls && [cls instancesRespondToSelector:getSel] && [cls instancesRespondToSelector:setSel]) {
+                Method gm = class_getInstanceMethod(cls, getSel);
+                Method sm = class_getInstanceMethod(cls, setSel);
+                if (gm && sm) {
+                    char retType[32] = {0};
+                    char argType[32] = {0};
+                    method_getReturnType(gm, retType, sizeof(retType));
+                    method_getArgumentType(sm, 2, argType, sizeof(argType));
+                    const char *intChars = "IiQqLl";
+                    if (retType[0] && strchr(intChars, retType[0]) &&
+                        argType[0] && strchr(intChars, argType[0])) {
+                        getImp = (uint32_t (*)(id, SEL))method_getImplementation(gm);
+                        setImp = (void (*)(id, SEL, uint32_t))method_getImplementation(sm);
+                    }
+                }
+            }
+            probed = YES;
+        });
+    }
+    UIScreen *screen = UIScreen.mainScreen;
+    BOOL supportsHFR = (screen && screen.maximumFramesPerSecond > 60);
+    if (supportsHFR && setImp) {
+        setImp(link, setSel, kFQXHighFrameRateReasonUIKit);
+    }
+    if ([link respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
+        link.preferredFrameRateRange = CAFrameRateRangeMake(80.0f, 120.0f, 120.0f);
+    }
+    if (supportsHFR && setImp && getImp && getImp(link, getSel) != kFQXHighFrameRateReasonUIKit) {
+        setImp(link, setSel, kFQXHighFrameRateReasonUIKit);
+    }
+}
+
+static UIView *FQXFindDockSelectionLens(UIView *root, NSInteger depth) {
+    if (!root || depth > 5) return nil;
+    NSString *clsName = NSStringFromClass(root.class);
+    if ([clsName containsString:@"TabSelectionView"] || [clsName containsString:@"SelectionPlatter"]) {
+        return root;
+    }
+    for (UIView *sub in root.subviews) {
+        UIView *found = FQXFindDockSelectionLens(sub, depth + 1);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static CAShapeLayer *FQXMakeRimArcLayer(void) {
+    CAShapeLayer *layer = [CAShapeLayer layer];
+    layer.zPosition = 2.0;
+    layer.fillColor = NULL;
+    layer.lineWidth = 0.85;
+    layer.lineCap = kCALineCapRound;
+    layer.masksToBounds = NO;
+    layer.opacity = 0.0f;
+    layer.hidden = YES;
+    layer.contentsScale = UIScreen.mainScreen.scale;
+    return layer;
+}
+
+static void FQXUpdateRimArcPaths(CAShapeLayer *topArc, CAShapeLayer *botArc,
+                                 CGRect bounds, CGFloat cornerSoftness, CGFloat bend,
+                                 BOOL trackBend, CGSize *cachedSize, CGFloat *cachedSoft,
+                                 CGFloat *cachedBend) {
+    if (!topArc || !botArc) return;
+    if (!isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||
+        bounds.size.width <= 1.0 || bounds.size.height <= 1.0) return;
+    BOOL sizeChanged = fabs(cachedSize->width - bounds.size.width) > 0.1 ||
+                       fabs(cachedSize->height - bounds.size.height) > 0.1;
+    BOOL softChanged = fabs(*cachedSoft - cornerSoftness) > 0.01;
+    BOOL bendChanged = trackBend && cachedBend && fabs(bend - *cachedBend) > 0.18;
+    if (!sizeChanged && !softChanged && !bendChanged && topArc.path && botArc.path) return;
+    if (trackBend && cachedBend) *cachedBend = bend;
+
+    topArc.frame = bounds;
+    botArc.frame = bounds;
+    CGRect inset = CGRectInset(bounds, 0.425, 0.425);
+    CGFloat w = CGRectGetWidth(inset);
+    CGFloat h = CGRectGetHeight(inset);
+    if (w <= 1.0 || h <= 1.0) return;
+    CGFloat maxR = MIN(w, h) * 0.5;
+    CGFloat r = MIN(maxR, maxR * MAX(0.94, MIN(1.0, cornerSoftness)));
+    CGFloat minX = CGRectGetMinX(inset), maxX = CGRectGetMaxX(inset);
+    CGFloat minY = CGRectGetMinY(inset), maxY = CGRectGetMaxY(inset);
+    CGFloat leftCX = minX + r, rightCX = maxX - r;
+    CGFloat topCY = minY + r, botCY = maxY - r;
+    const CGFloat pi = (CGFloat)M_PI;
+    const CGFloat padAngle = pi * 0.12;
+
+    UIBezierPath *topPath = [UIBezierPath bezierPath];
+    if (rightCX <= leftCX + 0.5) {
+        CGPoint c = CGPointMake(CGRectGetMidX(inset), CGRectGetMidY(inset));
+        [topPath addArcWithCenter:c radius:r startAngle:(pi - padAngle) endAngle:(-padAngle) clockwise:YES];
+    } else {
+        [topPath addArcWithCenter:CGPointMake(leftCX, topCY) radius:r
+                       startAngle:(pi - padAngle) endAngle:(-pi * 0.5) clockwise:YES];
+        [topPath addQuadCurveToPoint:CGPointMake(rightCX, minY)
+                        controlPoint:CGPointMake((leftCX + rightCX) * 0.5, minY - 2.35 * bend)];
+        [topPath addArcWithCenter:CGPointMake(rightCX, topCY) radius:r
+                       startAngle:(-pi * 0.5) endAngle:(-padAngle) clockwise:YES];
+    }
+    topArc.path = topPath.CGPath;
+
+    UIBezierPath *botPath = [UIBezierPath bezierPath];
+    if (rightCX <= leftCX + 0.5) {
+        CGPoint c = CGPointMake(CGRectGetMidX(inset), CGRectGetMidY(inset));
+        [botPath addArcWithCenter:c radius:r startAngle:padAngle endAngle:(pi - padAngle) clockwise:YES];
+    } else {
+        [botPath addArcWithCenter:CGPointMake(rightCX, botCY) radius:r
+                       startAngle:padAngle endAngle:(pi * 0.5) clockwise:YES];
+        [botPath addQuadCurveToPoint:CGPointMake(leftCX, maxY)
+                        controlPoint:CGPointMake((leftCX + rightCX) * 0.5, maxY + 0.75 * bend)];
+        [botPath addArcWithCenter:CGPointMake(leftCX, botCY) radius:r
+                       startAngle:(pi * 0.5) endAngle:(pi - padAngle) clockwise:YES];
+    }
+    botArc.path = botPath.CGPath;
+
+    *cachedSize = bounds.size;
+    *cachedSoft = cornerSoftness;
+}
+
+static inline BOOL FQXPointNear(CGPoint a, CGPoint b) {
+    return fabs(a.x - b.x) <= 0.02 && fabs(a.y - b.y) <= 0.02;
+}
+
+static inline BOOL FQXTransformNear(CGAffineTransform a, CGAffineTransform b) {
+    return fabs(a.a - b.a) <= 1e-4 && fabs(a.d - b.d) <= 1e-4 &&
+           fabs(a.b - b.b) <= 1e-4 && fabs(a.c - b.c) <= 1e-4 &&
+           fabs(a.tx - b.tx) <= 0.02 && fabs(a.ty - b.ty) <= 0.02;
+}
+
 @implementation FQXTabBarInteraction
 
 - (instancetype)init {
@@ -4491,7 +5095,21 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         _feedLastSelectedIndex = NSNotFound;
         _feedBaseScaleX = 1.0;
         _feedBaseScaleY = 1.0;
-        DKFeedSpringInit(&_feedSpring);
+        _siriaiMaterialProgress = 1.0;
+        _siriaiBreathTakeoverScale = 1.0;
+        _siriaiAppliedPalette = -1;
+        _rimCornerSoft = -1.0;
+        _detachedRimCornerSoft = -1.0;
+        _lastTopRimOpacity = -1.0;
+        _lastBotRimOpacity = -1.0;
+        _feedBarInteractive = YES;
+        _feedCameraInteractive = YES;
+        _publishedDockTop = CGFLOAT_MAX;
+        _dockShellBase = CATransform3DIdentity;
+        _dockShellApplied = CATransform3DIdentity;
+        _dockLensBase = CATransform3DIdentity;
+        _dockLensApplied = CATransform3DIdentity;
+        DKDockMotionReset(&_dockMotion, 0, 0.0);
     }
     return self;
 }
@@ -4505,8 +5123,93 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     return FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(self->_appliedCollapseMode);
 }
 
+- (BOOL)feedReady {
+    return [self usesFeedMotion] && self->_nativeDockActive &&
+           self->_nativeDockBar != nil && self->_nativeDockBar.window != nil &&
+           CGRectGetWidth(self->_feedCapsuleAtRest) > 0.0;
+}
+
 - (BOOL)feedCompact {
-    return self->_feedSpring.compact != 0;
+    return self->_feedCompact;
+}
+
+- (BOOL)feedPhysicsActive {
+    return self->_feedFollowing || (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
+}
+
+- (BOOL)feedMotionDefersLayout {
+    if (![self usesFeedMotion]) return NO;
+    return self->_feedFollowing || DKDockMotionDefersLayout(&self->_dockMotion) != 0;
+}
+
+- (CGFloat)currentFeedShown {
+    return (CGFloat)MIN(1.0, MAX(0.0, self->_feedProgress + self->_feedOvertravel));
+}
+
+- (double)feedRestMaterialTarget:(BOOL)compact {
+    if (!compact || self->_appliedCollapseMode != FQXDockCollapseModeSiriai) return 1.0;
+    return self->_siriaiFadingLine ? DKSiriaiHiddenProgress : DKSiriaiWhiteProgress;
+}
+
+- (void)resetFeedPhysicsStateForMode:(FQXDockCollapseMode)mode {
+    BOOL siri = (mode == FQXDockCollapseModeSiriai);
+    DKDockMotionReset(&self->_dockMotion, siri ? 1 : 0, 0.0);
+    self->_feedProgress = 0.0;
+    self->_feedOvertravel = 0.0;
+    self->_grabOvertravel = 0.0;
+    self->_feedDragTarget = 0.0;
+    self->_feedCompact = NO;
+    self->_feedFollowing = NO;
+    self->_siriaiMaterialProgress = 1.0;
+    self->_siriaiFadingLine = NO;
+    self->_siriaiHidesLine = (siri && FQXHotPrefsSnapshot().dockSiriaiHideLine);
+    self->_siriaiFadeGeneration++;
+    self->_feedSessionGeneration++;
+    self->_siriaiBreathing = NO;
+    self->_siriaiBreathTakeoverScale = 1.0;
+    self->_feedLastFrame = 0.0;
+    self->_hasDockPose = NO;
+    self->_feedBarInteractive = YES;
+    self->_feedCameraInteractive = YES;
+    self->_feedWasDeferringLayout = NO;
+    self->_directDragActive = NO;
+    self->_publishedDockTop = CGFLOAT_MAX;
+    self->_publishedDockExact = NO;
+}
+
+- (void)resetDirectDockPan {
+    if (self->_directDragActive) {
+        self->_directDragActive = NO;
+        if (self->_directDockPan) {
+            self->_directDockPan.enabled = NO;
+            self->_directDockPan.enabled = YES;
+        }
+    }
+}
+
+- (void)syncDirectDockPanInBar:(UIView *)bar {
+    if (![self usesFeedMotion] || !bar) {
+        [self resetDirectDockPan];
+        if (self->_directDockPan.view) {
+            [self->_directDockPan.view removeGestureRecognizer:self->_directDockPan];
+        }
+        return;
+    }
+    if (!self->_directDockPan) {
+        FQXDirectDockPanGesture *pan = [FQXDirectDockPanGesture new];
+        pan.owner = self;
+        pan.delegate = pan;
+        pan.cancelsTouchesInView = YES;
+        pan.delaysTouchesBegan = NO;
+        pan.delaysTouchesEnded = NO;
+        self->_directDockPan = pan;
+    }
+    if (self->_directDockPan.view != bar) {
+        if (self->_directDockPan.view) {
+            [self->_directDockPan.view removeGestureRecognizer:self->_directDockPan];
+        }
+        [bar addGestureRecognizer:self->_directDockPan];
+    }
 }
 
 static void FQXCollectTabButtonsRecursive(UIView *root, Class buttonClass, NSMutableArray<UIView *> *result) {
@@ -4525,33 +5228,375 @@ static inline void FQXSetViewAlphaIfNeeded(UIView *view, CGFloat alpha) {
     }
 }
 
-static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transform, CGPoint center) {
+static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoint center, BOOL exact) {
     if (!view) return;
-    CGAffineTransform cur = view.transform;
-    if (fabs(cur.a - transform.a) > 1e-4 || fabs(cur.d - transform.d) > 1e-4 ||
-        fabs(cur.b - transform.b) > 1e-4 || fabs(cur.c - transform.c) > 1e-4 ||
-        fabs(cur.tx - transform.tx) > 0.02 || fabs(cur.ty - transform.ty) > 0.02) {
+    if (!isfinite(transform.a) || !isfinite(transform.d) || !isfinite(transform.tx) || !isfinite(transform.ty) ||
+        !isfinite(center.x) || !isfinite(center.y)) return;
+    if (exact ? !CGAffineTransformEqualToTransform(view.transform, transform)
+              : !FQXTransformNear(view.transform, transform)) {
         view.transform = transform;
     }
-    CGPoint curCenter = view.center;
-    if (fabs(curCenter.x - center.x) > 0.02 || fabs(curCenter.y - center.y) > 0.02) {
+    if (exact ? !CGPointEqualToPoint(view.center, center)
+              : !FQXPointNear(view.center, center)) {
         view.center = center;
     }
 }
 
+- (void)applyMaterialTransformToShell:(BOOL)isShell layer:(CALayer *)layer delta:(CATransform3D)delta {
+    CALayer *old = isShell ? self->_dockShellLayer : self->_dockLensLayer;
+    CATransform3D base = isShell ? self->_dockShellBase : self->_dockLensBase;
+    CATransform3D applied = isShell ? self->_dockShellApplied : self->_dockLensApplied;
+    BOOL rest = CATransform3DIsIdentity(delta);
+    if (old && (old != layer || rest)) {
+        if (CATransform3DEqualToTransform(old.sublayerTransform, applied)) {
+            old.sublayerTransform = base;
+        }
+        if (isShell) self->_dockShellLayer = nil;
+        else self->_dockLensLayer = nil;
+    }
+    if (rest || !layer) return;
+    CATransform3D current = layer.sublayerTransform;
+    if (old != layer || !CATransform3DEqualToTransform(current, applied)) {
+        base = current;
+    }
+    CATransform3D composed = CATransform3DConcat(base, delta);
+    if (!CATransform3DEqualToTransform(current, composed)) {
+        layer.sublayerTransform = composed;
+    }
+    CATransform3D stored = layer.sublayerTransform;
+    if (isShell) {
+        self->_dockShellLayer = layer;
+        self->_dockShellBase = base;
+        self->_dockShellApplied = stored;
+    } else {
+        self->_dockLensLayer = layer;
+        self->_dockLensBase = base;
+        self->_dockLensApplied = stored;
+    }
+}
+
+- (void)deformMaterialWithCapsule:(CGRect)capsule scaleY:(CGFloat)sy {
+    UITabBar *tabBar = self->_nativeDockBar;
+    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    if (!platter) return;
+    DKDockFrame f = self->_dockMotion.frame;
+    CGFloat h = CGRectGetHeight(capsule);
+    CGFloat w = CGRectGetWidth(platter.bounds);
+    CGFloat yScale = MAX(0.001, sy * MAX(0.05, self->_feedBaseScaleY));
+    CGFloat visible = MIN(1.0, MAX(0.0, (h - 8.0) / 18.0));
+    CATransform3D nativeGlass = CATransform3DIdentity;
+    DKDockGlassWarp warp = DKDockGlassProject(f, w, h, yScale);
+    nativeGlass.m14 = warp.perspectiveX;
+    nativeGlass.m41 = warp.offsetX;
+    nativeGlass.m22 = warp.scaleY;
+    nativeGlass.m12 = warp.shearY;
+    nativeGlass.m42 = warp.offsetY;
+    [self applyMaterialTransformToShell:YES layer:platter.layer delta:nativeGlass];
+
+    UIView *lens = (self->_dockCustomSelectedPill && !self->_dockCustomSelectedPill.hidden &&
+                    self->_dockCustomSelectedPill.superview != nil)
+        ? (UIView *)self->_dockCustomSelectedPill
+        : FQXFindDockSelectionLens(platter, 0);
+    if (lens && lens != platter && lens != tabBar) {
+        CGFloat clearance = MAX(0.0, 0.5 * (CGRectGetHeight(platter.bounds) - CGRectGetHeight(lens.bounds)) - 0.5);
+        CGFloat lag = MAX(-clearance, MIN(clearance, visible * (CGFloat)f.pillLagY / yScale));
+        [self applyMaterialTransformToShell:NO layer:lens.layer delta:CATransform3DMakeTranslation(0.0, lag, 0.0)];
+    } else {
+        [self applyMaterialTransformToShell:NO layer:nil delta:CATransform3DIdentity];
+    }
+}
+
+- (void)clearDockOptics {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [self applyMaterialTransformToShell:YES layer:nil delta:CATransform3DIdentity];
+    [self applyMaterialTransformToShell:NO layer:nil delta:CATransform3DIdentity];
+    [self->_dockEdgeShadow removeFromSuperlayer];
+    self->_dockEdgeShadow = nil;
+    CAShapeLayer *rims[4] = {
+        self->_rimTopLayer, self->_rimBottomLayer,
+        self->_detachedRimTopLayer, self->_detachedRimBottomLayer
+    };
+    for (int i = 0; i < 4; ++i) {
+        if (!rims[i]) continue;
+        rims[i].opacity = 0.0f;
+        rims[i].hidden = YES;
+        [rims[i] removeFromSuperlayer];
+    }
+    if (self->_nativeDockBar && (self->_nativeDockBar.layer.shadowOpacity > 0.0f || self->_nativeDockBar.layer.shadowPath != NULL)) {
+        self->_nativeDockBar.layer.shadowOpacity = 0.0f;
+        self->_nativeDockBar.layer.shadowPath = NULL;
+    }
+    if (self->_detachedButton && (self->_detachedButton.layer.shadowOpacity > 0.0f || self->_detachedButton.layer.shadowPath != NULL)) {
+        self->_detachedButton.layer.shadowOpacity = 0.0f;
+        self->_detachedButton.layer.shadowPath = NULL;
+    }
+    self->_rimBoundsSize = CGSizeZero;
+    self->_rimCornerSoft = -1.0;
+    self->_rimBend = 0.0;
+    self->_detachedRimBoundsSize = CGSizeZero;
+    self->_detachedRimCornerSoft = -1.0;
+    self->_lastTopRimOpacity = -1.0;
+    self->_lastBotRimOpacity = -1.0;
+    self->_rimColorApplied = NO;
+    [CATransaction commit];
+}
+
+- (void)applyDockOptics:(DKTikTokLiquidOptics)optics lightPage:(BOOL)lightPage glassAlpha:(CGFloat)glassAlpha exact:(BOOL)exact {
+    UITabBar *tabBar = self->_nativeDockBar;
+    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    DKDockFrame f = self->_dockMotion.frame;
+    BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    CGFloat activity = MIN(1.0, (CGFloat)f.highlight) * glassAlpha;
+    optics.rimOpacity = MAX(optics.rimOpacity, (double)activity * (siri ? 0.26 : 0.44));
+    optics.topEdgeSheen = 0.70 + 0.27 * tanh(2.0 * f.strain);
+    optics.bottomEdgeSheen = 1.40 - optics.topEdgeSheen;
+    CGFloat lift = MAX(0.0, -(CGFloat)f.shellY) / 5.3;
+    optics.shadowOpacity += (double)lift * (siri ? 0.04 : 0.12);
+    optics.shadowRadius += 2.4 * (double)lift;
+    optics.shadowOffsetY += 1.6 * (double)lift;
+
+    // Never place shadowOpacity/shadowPath on UIGlassEffect ancestor layers (prevents CABackdropLayer black flash)
+    if (tabBar && (tabBar.layer.shadowOpacity > 0.0f || tabBar.layer.shadowPath != NULL)) {
+        tabBar.layer.shadowOpacity = 0.0f;
+        tabBar.layer.shadowPath = NULL;
+    }
+    if (self->_detachedButton && (self->_detachedButton.layer.shadowOpacity > 0.0f || self->_detachedButton.layer.shadowPath != NULL)) {
+        self->_detachedButton.layer.shadowOpacity = 0.0f;
+        self->_detachedButton.layer.shadowPath = NULL;
+    }
+
+    BOOL matte = (FQXDockMaterialUsesVideoLightBase((int)FQXCurrentDockMaterialMode()) != 0);
+    float baseRim = (matte ? 0.62f : 1.0f) * (float)fmax(0.0, fmin(1.0, optics.rimOpacity));
+    float topOp = baseRim * (float)fmax(0.0, fmin(1.0, optics.topEdgeSheen));
+    float botOp = baseRim * (float)fmax(0.0, fmin(1.0, optics.bottomEdgeSheen));
+    BOOL wantRim = (topOp > 0.002f || botOp > 0.002f);
+    BOOL prepare = exact && self->_nativeDockActive && tabBar.window != nil;
+
+    BOOL hasPlatter = (platter && CGRectGetWidth(platter.bounds) > 1.0);
+    if ((wantRim || prepare) && hasPlatter) {
+        if (!self->_rimTopLayer) {
+            self->_rimTopLayer = FQXMakeRimArcLayer();
+            self->_rimBottomLayer = FQXMakeRimArcLayer();
+            self->_rimColorApplied = NO;
+        }
+        if (self->_rimTopLayer.superlayer != platter.layer) {
+            [platter.layer addSublayer:self->_rimTopLayer];
+            [platter.layer addSublayer:self->_rimBottomLayer];
+            self->_rimBoundsSize = CGSizeZero;
+            self->_rimColorApplied = NO;
+        }
+        CGFloat bend = (CGFloat)(f.centerStrain - 0.5 * (f.leftStrain + f.rightStrain));
+        FQXUpdateRimArcPaths(self->_rimTopLayer, self->_rimBottomLayer, platter.bounds,
+                             (CGFloat)optics.cornerSoftness, bend, YES,
+                             &self->_rimBoundsSize, &self->_rimCornerSoft, &self->_rimBend);
+    }
+    if (!wantRim || !hasPlatter) {
+        if (self->_rimTopLayer && !self->_rimTopLayer.hidden) {
+            self->_rimTopLayer.opacity = 0.0f;
+            self->_rimTopLayer.hidden = YES;
+        }
+        if (self->_rimBottomLayer && !self->_rimBottomLayer.hidden) {
+            self->_rimBottomLayer.opacity = 0.0f;
+            self->_rimBottomLayer.hidden = YES;
+        }
+    }
+
+    BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
+                        self->_detachedButton != nil &&
+                        !self->_detachedButton.hidden &&
+                        !CGRectIsEmpty(self->_feedDetachedAtRest) &&
+                        CGRectGetWidth(self->_detachedButton.bounds) > 1.0);
+    BOOL showDetRim = wantRim && hasDetached;
+    if ((wantRim || prepare) && hasDetached) {
+        if (!self->_detachedRimTopLayer) {
+            self->_detachedRimTopLayer = FQXMakeRimArcLayer();
+            self->_detachedRimBottomLayer = FQXMakeRimArcLayer();
+            self->_rimColorApplied = NO;
+        }
+        if (self->_detachedRimTopLayer.superlayer != self->_detachedButton.layer) {
+            [self->_detachedButton.layer addSublayer:self->_detachedRimTopLayer];
+            [self->_detachedButton.layer addSublayer:self->_detachedRimBottomLayer];
+            self->_detachedRimBoundsSize = CGSizeZero;
+            self->_rimColorApplied = NO;
+        }
+        FQXUpdateRimArcPaths(self->_detachedRimTopLayer, self->_detachedRimBottomLayer,
+                             self->_detachedButton.bounds, (CGFloat)optics.cornerSoftness, 0.0, NO,
+                             &self->_detachedRimBoundsSize, &self->_detachedRimCornerSoft, NULL);
+    }
+    if (!showDetRim) {
+        if (self->_detachedRimTopLayer && !self->_detachedRimTopLayer.hidden) {
+            self->_detachedRimTopLayer.opacity = 0.0f;
+            self->_detachedRimTopLayer.hidden = YES;
+        }
+        if (self->_detachedRimBottomLayer && !self->_detachedRimBottomLayer.hidden) {
+            self->_detachedRimBottomLayer.opacity = 0.0f;
+            self->_detachedRimBottomLayer.hidden = YES;
+        }
+    }
+
+    if (wantRim) {
+        CGFloat center = 0.13 + 0.74 * (CGFloat)f.highlightX;
+        CGFloat span = (siri ? 0.27 : 0.40) - 0.08 * activity;
+        CGFloat start = MAX(0.0, center - span);
+        CGFloat end = MIN(1.0, center + span);
+        if (self->_rimTopLayer) {
+            if (fabs(self->_rimTopLayer.strokeStart - start) > 0.0004) self->_rimTopLayer.strokeStart = start;
+            if (fabs(self->_rimTopLayer.strokeEnd - end) > 0.0004) self->_rimTopLayer.strokeEnd = end;
+        }
+        if (self->_rimBottomLayer) {
+            if (fabs(self->_rimBottomLayer.strokeStart - (1.0 - end)) > 0.0004) self->_rimBottomLayer.strokeStart = 1.0 - end;
+            if (fabs(self->_rimBottomLayer.strokeEnd - (1.0 - start)) > 0.0004) self->_rimBottomLayer.strokeEnd = 1.0 - start;
+        }
+        if (!self->_rimColorApplied || lightPage != self->_lastRimLight) {
+            CGColorRef stroke = [UIColor colorWithWhite:(lightPage ? 0.96 : 1.0) alpha:1.0].CGColor;
+            if (self->_rimTopLayer) self->_rimTopLayer.strokeColor = stroke;
+            if (self->_rimBottomLayer) self->_rimBottomLayer.strokeColor = stroke;
+            if (self->_detachedRimTopLayer) self->_detachedRimTopLayer.strokeColor = stroke;
+            if (self->_detachedRimBottomLayer) self->_detachedRimBottomLayer.strokeColor = stroke;
+            self->_lastRimLight = lightPage;
+            self->_rimColorApplied = YES;
+        }
+        BOOL topDirty = fabs((double)topOp - self->_lastTopRimOpacity) > 0.002;
+        BOOL botDirty = fabs((double)botOp - self->_lastBotRimOpacity) > 0.002;
+        if (hasPlatter && self->_rimTopLayer) {
+            if (self->_rimTopLayer.hidden != (topOp <= 0.002f)) self->_rimTopLayer.hidden = (topOp <= 0.002f);
+            if (topDirty || fabsf(self->_rimTopLayer.opacity - topOp) > 0.002f) self->_rimTopLayer.opacity = topOp;
+        }
+        if (hasPlatter && self->_rimBottomLayer) {
+            if (self->_rimBottomLayer.hidden != (botOp <= 0.002f)) self->_rimBottomLayer.hidden = (botOp <= 0.002f);
+            if (botDirty || fabsf(self->_rimBottomLayer.opacity - botOp) > 0.002f) self->_rimBottomLayer.opacity = botOp;
+        }
+        if (showDetRim) {
+            if (self->_detachedRimTopLayer) {
+                if (self->_detachedRimTopLayer.hidden != (topOp <= 0.002f)) self->_detachedRimTopLayer.hidden = (topOp <= 0.002f);
+                if (topDirty || fabsf(self->_detachedRimTopLayer.opacity - topOp) > 0.002f) self->_detachedRimTopLayer.opacity = topOp;
+            }
+            if (self->_detachedRimBottomLayer) {
+                if (self->_detachedRimBottomLayer.hidden != (botOp <= 0.002f)) self->_detachedRimBottomLayer.hidden = (botOp <= 0.002f);
+                if (botDirty || fabsf(self->_detachedRimBottomLayer.opacity - botOp) > 0.002f) self->_detachedRimBottomLayer.opacity = botOp;
+            }
+        }
+        self->_lastTopRimOpacity = topOp;
+        self->_lastBotRimOpacity = botOp;
+    } else {
+        self->_lastTopRimOpacity = 0.0;
+        self->_lastBotRimOpacity = 0.0;
+    }
+
+    // Stroked-outline edge lift shadow on index 0 of UITabBar.layer (leaves interior transparent for CABackdropLayer)
+    BOOL supportsShadow = !matte && !siri && hasPlatter && !CGRectIsEmpty(self->_dockPlatterInBar);
+    BOOL liftShadow = supportsShadow && optics.shadowOpacity > 0.002;
+    if ((liftShadow || prepare) && supportsShadow) {
+        if (!self->_dockEdgeShadow) {
+            self->_dockEdgeShadow = [CALayer layer];
+            [tabBar.layer insertSublayer:self->_dockEdgeShadow atIndex:0];
+        } else if (self->_dockEdgeShadow.superlayer != tabBar.layer) {
+            [tabBar.layer insertSublayer:self->_dockEdgeShadow atIndex:0];
+        }
+        CGRect local = self->_dockPlatterInBar;
+        if (fabs(self->_dockEdgeShadow.bounds.size.width - local.size.width) > 0.05 ||
+            fabs(self->_dockEdgeShadow.bounds.size.height - local.size.height) > 0.05) {
+            self->_dockEdgeShadow.bounds = CGRectMake(0.0, 0.0, local.size.width, local.size.height);
+            UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:self->_dockEdgeShadow.bounds
+                                                               cornerRadius:local.size.height * 0.5];
+            CGPathRef stroke = CGPathCreateCopyByStrokingPath(outline.CGPath, NULL, 2.0,
+                                                              kCGLineCapRound, kCGLineJoinRound, 2.0);
+            self->_dockEdgeShadow.shadowPath = stroke;
+            CGPathRelease(stroke);
+        }
+        CGPoint pos = CGPointMake(CGRectGetMidX(local), CGRectGetMidY(local));
+        if (!FQXPointNear(self->_dockEdgeShadow.position, pos)) self->_dockEdgeShadow.position = pos;
+    }
+    if (self->_dockEdgeShadow && self->_dockEdgeShadow.hidden == liftShadow) {
+        self->_dockEdgeShadow.hidden = !liftShadow;
+    }
+    if (liftShadow && self->_dockEdgeShadow) {
+        float opacity = (float)fmin(0.22, optics.shadowOpacity);
+        if (fabsf(self->_dockEdgeShadow.shadowOpacity - opacity) > 0.004f) self->_dockEdgeShadow.shadowOpacity = opacity;
+        if (fabs(self->_dockEdgeShadow.shadowRadius - optics.shadowRadius) > 0.40) self->_dockEdgeShadow.shadowRadius = (CGFloat)optics.shadowRadius;
+        if (fabs(self->_dockEdgeShadow.shadowOffset.height - optics.shadowOffsetY) > 0.25) {
+            self->_dockEdgeShadow.shadowOffset = CGSizeMake(0.0, (CGFloat)optics.shadowOffsetY);
+        }
+    }
+}
+
+- (void)stopSiriaiBreath {
+    if (!self->_siriaiBreathing) return;
+    CALayer *fill = self->_siriaiMinimumFillLayer;
+    if (fill && [fill animationForKey:kFQXSiriaiBreathAnimKey]) {
+        CALayer *presentation = fill.presentationLayer;
+        float modelOpacity = fill.opacity;
+        if (presentation && isfinite(presentation.opacity) && modelOpacity > 1e-4f) {
+            double scale = DKSiriaiBreathTakeoverScale(modelOpacity, presentation.opacity);
+            self->_siriaiBreathTakeoverScale = scale;
+            float snapped = (float)fmax(0.0, fmin(1.0, modelOpacity * scale));
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            fill.opacity = snapped;
+            [fill removeAnimationForKey:kFQXSiriaiBreathAnimKey];
+            [CATransaction commit];
+        } else {
+            [fill removeAnimationForKey:kFQXSiriaiBreathAnimKey];
+            self->_siriaiBreathTakeoverScale = 1.0;
+        }
+    }
+    self->_siriaiBreathing = NO;
+}
+
+- (void)syncSiriaiBreathEligible:(BOOL)eligible baseOpacity:(float)baseOpacity {
+    CALayer *fill = self->_siriaiMinimumFillLayer;
+    if (!eligible || !fill || baseOpacity <= 0.05f) {
+        [self stopSiriaiBreath];
+        return;
+    }
+    if (self->_siriaiBreathing && [fill animationForKey:kFQXSiriaiBreathAnimKey]) return;
+    CABasicAnimation *breath = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    breath.fromValue = @(baseOpacity);
+    breath.toValue = @(baseOpacity * 0.90f);
+    breath.duration = 2.2;
+    breath.autoreverses = YES;
+    breath.repeatCount = HUGE_VALF;
+    breath.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    breath.beginTime = [fill convertTime:CACurrentMediaTime() fromLayer:nil] + 0.35;
+    breath.fillMode = kCAFillModeBackwards;
+    breath.removedOnCompletion = NO;
+    [fill addAnimation:breath forKey:kFQXSiriaiBreathAnimKey];
+    self->_siriaiBreathing = YES;
+}
+
+- (void)syncSiriaiMinimumFillColorWithSheen:(double)sheen lightPage:(BOOL)lightPage {
+    CALayer *fill = self->_siriaiMinimumFillLayer;
+    if (!fill) return;
+    NSInteger paletteKey = lightPage ? 1 : 0;
+    if (self->_siriaiAppliedPalette == paletteKey && fabs(sheen - self->_siriaiFillSheen) < 0.015) return;
+    self->_siriaiAppliedPalette = paletteKey;
+    self->_siriaiFillSheen = sheen;
+    DKFeedDockLinePalette pal = DKFeedDockLinePaletteForPage(lightPage ? 1 : 0, sheen);
+    fill.backgroundColor = [UIColor colorWithWhite:(CGFloat)pal.fillWhite alpha:(CGFloat)pal.fillAlpha].CGColor;
+    fill.borderColor = [UIColor colorWithWhite:(CGFloat)pal.fillWhite alpha:(CGFloat)pal.rimAlpha].CGColor;
+}
+
 - (void)cleanupFeedMotionVisuals {
+    [self stopSiriaiBreath];
+    [self resetDirectDockPan];
+    if (self->_directDockPan.view) {
+        [self->_directDockPan.view removeGestureRecognizer:self->_directDockPan];
+    }
     [self->_feedDisplayLink invalidate];
     self->_feedDisplayLink = nil;
-    self->_feedAppliedValid = NO;
     self->_feedSlotVisualsSig = nil;
     self->_feedNeedsPostMotionSync = NO;
+    self->_hasDockPose = NO;
+    [self clearDockOptics];
     [UIView performWithoutAnimation:^{
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        if (self->_siriaiMinimumFillView) {
-            [self->_siriaiMinimumFillView removeFromSuperview];
-            self->_siriaiMinimumFillView = nil;
+        if (self->_siriaiMinimumFillLayer) {
+            [self->_siriaiMinimumFillLayer removeFromSuperlayer];
+            self->_siriaiMinimumFillLayer = nil;
         }
+        self->_siriaiAppliedPalette = -1;
         if (self->_feedContentOverlay) {
             [self->_feedContentOverlay removeFromSuperview];
             self->_feedContentOverlay = nil;
@@ -4559,6 +5604,8 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
         self->_feedDockSlots = nil;
         if (self->_nativeDockBar) {
             if (self->_nativeDockBar.alpha != 1.0) self->_nativeDockBar.alpha = 1.0;
+            self->_nativeDockBar.userInteractionEnabled = YES;
+            self->_nativeDockBar.accessibilityElementsHidden = NO;
             UIView *platter = FQXFindDockPlatter(self->_nativeDockBar);
             if (platter && platter.alpha != 1.0) platter.alpha = 1.0;
             static Class platterCls = Nil;
@@ -4578,7 +5625,6 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
             }
             FQXBackdropBlurView *blur = objc_getAssociatedObject(self->_nativeDockBar, FQXDockBackdropBlurViewKey);
             if (blur && blur.alpha != 1.0) blur.alpha = 1.0;
-            self->_nativeDockBar.accessibilityElementsHidden = NO;
         }
         if (self->_dockTitleOverlay) {
             if (!CGAffineTransformIsIdentity(self->_dockTitleOverlay.transform)) {
@@ -4595,11 +5641,14 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
             }
             [self->_detachedButton setFeedGlyphScale:1.0];
             if (self->_detachedButton.alpha != 1.0) self->_detachedButton.alpha = 1.0;
+            self->_detachedButton.userInteractionEnabled = YES;
             self->_detachedButton.accessibilityElementsHidden = NO;
         }
         [CATransaction commit];
     }];
     self->_feedControlsHidden = NO;
+    self->_feedBarInteractive = YES;
+    self->_feedCameraInteractive = YES;
 }
 
 - (void)syncFeedDockSlotVisuals {
@@ -4667,7 +5716,6 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
         return;
     }
     self->_feedSlotVisualsSig = visualSig;
-    self->_feedAppliedValid = NO;
 
     for (NSUInteger i = 0; i < count; ++i) {
         FQXFeedDockSlotView *slot = self->_feedDockSlots[i];
@@ -4793,6 +5841,8 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
     CGFloat fallbackSlotW = CGRectGetWidth(fallbackTrack) / (CGFloat)count;
     BOOL useMeasured = (colCenters.count == count);
 
+    CGFloat capW = CGRectGetWidth(self->_feedCapsuleAtRest);
+    CGFloat capMinX = CGRectGetMinX(self->_feedCapsuleAtRest);
     for (NSUInteger col = 0; col < count; ++col) {
         NSUInteger index = rtl ? (count - 1 - col) : col;
         FQXFeedDockSlotView *slot = self->_feedDockSlots[index];
@@ -4802,445 +5852,759 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
         CGFloat sw = useMeasured ? colWidths[col].doubleValue : fallbackSlotW;
         slot.restOffsetX = cx - capMidX;
         slot.restSlotWidth = sw;
+        slot.gripX = (capW > 1.0) ? MAX(0.0, MIN(1.0, (cx - capMinX) / capW)) : 0.5;
         if (slot.hasCaption) {
             CGRect cb = CGRectMake(0.0, 0.0, MAX(20.0, MIN(72.0 * MAX(0.85, self->_feedBaseScaleX), sw - 4.0)),
                                    ceil(slot.captionLabel.font.lineHeight) + 2.0);
             if (!CGRectEqualToRect(slot.captionLabel.bounds, cb)) slot.captionLabel.bounds = cb;
         }
     }
-    self->_feedAppliedValid = NO;
 }
 
 - (void)applyFeedSlotsAtTarget:(CGPoint)target
                         scaleX:(CGFloat)sx
-                        scaleY:(CGFloat)sy
-                    glyphScale:(CGFloat)glyphScale
-                  captionScale:(CGFloat)captionScale
-                 captionAmount:(CGFloat)captionAmount
-                 shownProgress:(double)shownProgress
-                        siriai:(BOOL)siriai
-                  contentAlpha:(CGFloat)contentAlpha {
+                     iconScale:(double)iconScale
+                     iconBaseY:(double)iconBaseY
+                  captionBaseY:(double)captionBaseY
+               captionRelScale:(double)captionRelScale
+                  captionAlpha:(CGFloat)captionAlpha
+                     iconAlpha:(CGFloat)iconAlpha
+                      iconLagY:(double)iconLagY
+                 capsuleHeight:(CGFloat)capsuleHeight
+                         exact:(BOOL)exact {
     UIView *overlay = self->_feedContentOverlay;
     if (!overlay || !self->_feedDockSlots.count) return;
-    FQXSetViewAlphaIfNeeded(overlay, contentAlpha);
-    if (contentAlpha <= 0.001) return;
+    FQXSetViewAlphaIfNeeded(overlay, iconAlpha);
+    if (iconAlpha <= 0.001) return;
 
     CGFloat baseScale = MAX(0.70, MIN(1.30, self->_feedBaseScaleY > 0.05 ? self->_feedBaseScaleY : 1.0));
-    CGFloat safeGlyph = MAX(0.001, baseScale * glyphScale);
-    CGFloat safeTitleScale = MAX(0.001, glyphScale);
-    CGFloat safeCapScale = MAX(0.001, captionScale);
-    CGAffineTransform iconXform = CGAffineTransformMakeScale(safeGlyph, safeGlyph);
-    CGAffineTransform primaryTitleXform = CGAffineTransformMakeScale(safeTitleScale, safeTitleScale);
-    CGAffineTransform capXform = CGAffineTransformMakeScale(safeCapScale, safeCapScale);
-    double rawIconY = 0.0;
-    double rawCapY = 0.0;
-    DKFeedComputeSlotVerticalOffsets(siriai ? 1 : 0,
-                                     shownProgress,
-                                     sy,
-                                     baseScale,
-                                     glyphScale,
-                                     captionScale,
-                                     &rawIconY,
-                                     &rawCapY);
-    CGFloat iconOffsetY = (CGFloat)rawIconY;
-    CGFloat capOffsetY = (CGFloat)rawCapY;
+    double originX = self->_dockMotion.frame.originX;
     const CGPoint slotMid = CGPointMake(32.0, 31.0);
 
     for (FQXFeedDockSlotView *slot in self->_feedDockSlots) {
         CGPoint slotCenter = CGPointMake(target.x + slot.restOffsetX * sx, target.y);
-        CGPoint curSlotCenter = slot.center;
-        if (fabs(curSlotCenter.x - slotCenter.x) > 0.02 || fabs(curSlotCenter.y - slotCenter.y) > 0.02) {
+        if (exact ? !CGPointEqualToPoint(slot.center, slotCenter) : !FQXPointNear(slot.center, slotCenter)) {
             slot.center = slotCenter;
         }
+        BOOL hasBoth = (slot.hasIcon && slot.hasCaption);
+        FQXFeedSlotVisualLayout vis = FQXProjectFeedSlotVisuals(iconScale,
+                                                                iconBaseY,
+                                                                captionBaseY,
+                                                                captionRelScale,
+                                                                (double)captionAlpha,
+                                                                (double)baseScale,
+                                                                (double)slot.gripX,
+                                                                originX,
+                                                                iconLagY,
+                                                                (double)capsuleHeight,
+                                                                hasBoth ? 1 : 0);
+        CGFloat safeIconScale = MAX(0.001, (CGFloat)vis.iconScale);
+        CGFloat safeCapScale = MAX(0.001, (CGFloat)vis.captionScale);
+        CGFloat safeTitleScale = MAX(0.001, (CGFloat)iconScale);
 
-        if (slot.hasIcon && slot.hasCaption) {
-            FQXSetViewTransformAndCenter(slot.iconView, iconXform, CGPointMake(slotMid.x, slotMid.y + iconOffsetY));
-            FQXSetViewAlphaIfNeeded(slot.captionLabel, captionAmount);
-            if (captionAmount > 0.001) {
-                FQXSetViewTransformAndCenter(slot.captionLabel, capXform, CGPointMake(slotMid.x, slotMid.y + capOffsetY));
+        if (hasBoth) {
+            FQXSetViewGeometry(slot.iconView,
+                               CGAffineTransformMakeScale(safeIconScale, safeIconScale),
+                               CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.iconOffsetY),
+                               exact);
+            FQXSetViewAlphaIfNeeded(slot.captionLabel, captionAlpha);
+            if (captionAlpha > 0.001) {
+                FQXSetViewGeometry(slot.captionLabel,
+                                   CGAffineTransformMakeScale(safeCapScale, safeCapScale),
+                                   CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.captionOffsetY),
+                                   exact);
             }
         } else if (slot.hasIcon) {
-            FQXSetViewTransformAndCenter(slot.iconView, iconXform, slotMid);
+            FQXSetViewGeometry(slot.iconView,
+                               CGAffineTransformMakeScale(safeIconScale, safeIconScale),
+                               CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.iconOffsetY),
+                               exact);
         } else if (slot.hasCaption) {
             FQXSetViewAlphaIfNeeded(slot.captionLabel, 1.0);
-            FQXSetViewTransformAndCenter(slot.captionLabel, primaryTitleXform, slotMid);
+            FQXSetViewGeometry(slot.captionLabel,
+                               CGAffineTransformMakeScale(safeTitleScale, safeTitleScale),
+                               CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.iconOffsetY),
+                               exact);
         }
     }
 }
 
-- (void)applySiriaiSurface:(DKSiriaiDockGeometry)shape target:(CGPoint)target {
+- (void)applyFeedFrameWithCapsule:(CGRect)capsule
+                           scaleX:(CGFloat)sx
+                           scaleY:(CGFloat)sy
+                     cameraCenter:(CGPoint)cameraCenter
+                      cameraScale:(CGFloat)cameraScale
+                      cameraAlpha:(CGFloat)cameraAlpha
+                        iconAlpha:(CGFloat)iconAlpha
+                        iconScale:(CGFloat)iconScale
+                            exact:(BOOL)exact {
+    UITabBar *tabBar = self->_nativeDockBar;
+    if (!tabBar) return;
+    CGFloat glassFraction = MIN(1.0, MAX(0.0, (CGRectGetHeight(capsule) - 4.0) / 16.0));
+    CGFloat shift = (CGFloat)self->_dockMotion.frame.shellY * glassFraction;
+    capsule.origin.y += shift;
+    cameraCenter.y += shift * 0.72;
+
+    CGPoint pivot = CGPointMake(CGRectGetMidX(self->_feedCapsuleAtRest), CGRectGetMidY(self->_feedCapsuleAtRest));
+    CGPoint center = CGPointMake(CGRectGetMidX(capsule) + (self->_feedHostCenterAtRest.x - pivot.x) * sx,
+                                 CGRectGetMidY(capsule) + (self->_feedHostCenterAtRest.y - pivot.y) * sy);
+    CGFloat totalSX = self->_feedBaseScaleX * sx;
+    CGFloat totalSY = self->_feedBaseScaleY * sy;
+    CGAffineTransform barTransform = (exact && fabs(totalSX - 1.0) <= 1e-9 && fabs(totalSY - 1.0) <= 1e-9)
+        ? CGAffineTransformIdentity
+        : CGAffineTransformMakeScale(totalSX, totalSY);
+    FQXSetViewGeometry(tabBar, barTransform, center, exact);
+    [self deformMaterialWithCapsule:capsule scaleY:sy];
+
+    DKDisplayedDock pose = {
+        self->_dockMotion.frame.progress,
+        self->_dockMotion.frame.shellY,
+        (double)tabBar.bounds.size.width * (double)barTransform.a,
+        (double)center.y
+    };
+    if (!self->_hasDockPose || pose.width != self->_lastDockPose.width || pose.centerY != self->_lastDockPose.centerY ||
+        pose.progress != self->_lastDockPose.progress || pose.shellY != self->_lastDockPose.shellY) {
+        self->_previousDockPose = self->_hasDockPose ? self->_lastDockPose : pose;
+        self->_lastDockPose = pose;
+    }
+    self->_hasDockPose = YES;
+    self->_dockRenderedPlatterRectInBar = capsule;
+
+    BOOL dockInteractive = self->_nativeDockActive &&
+        DKFeedDockControlAcceptsTouchWithHysteresis((double)iconAlpha,
+                                                    (double)MIN(CGRectGetWidth(capsule), CGRectGetHeight(capsule)),
+                                                    self->_feedBarInteractive ? 1 : 0) != 0;
+    self->_feedBarInteractive = dockInteractive;
+    if (tabBar.accessibilityElementsHidden == dockInteractive) tabBar.accessibilityElementsHidden = !dockInteractive;
+    if (tabBar.userInteractionEnabled != dockInteractive) tabBar.userInteractionEnabled = dockInteractive;
+
+    BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
+                        self->_detachedButton != nil &&
+                        !CGRectIsEmpty(self->_feedDetachedAtRest));
+    BOOL cameraInteractive = NO;
+    if (hasDetached) {
+        CGFloat safeScale = MAX(0.0001, cameraScale);
+        CGFloat diameter = CGRectGetWidth(self->_feedDetachedAtRest) * safeScale;
+        CGAffineTransform camTransform = (exact && fabs(safeScale - 1.0) <= 1e-9)
+            ? CGAffineTransformIdentity
+            : CGAffineTransformMakeScale(safeScale, safeScale);
+        FQXSetViewGeometry(self->_detachedButton, camTransform, cameraCenter, exact);
+        CGFloat glyphRatio = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai)
+            ? 1.0
+            : MAX(0.5, MIN(1.35, iconScale / safeScale));
+        [self->_detachedButton setFeedGlyphScale:glyphRatio];
+        FQXSetViewAlphaIfNeeded(self->_detachedButton, cameraAlpha);
+        cameraInteractive = self->_nativeDockActive &&
+            DKFeedDockControlAcceptsTouchWithHysteresis((double)cameraAlpha,
+                                                        (double)diameter,
+                                                        self->_feedCameraInteractive ? 1 : 0) != 0;
+        if (self->_detachedButton.accessibilityElementsHidden == cameraInteractive) {
+            self->_detachedButton.accessibilityElementsHidden = !cameraInteractive;
+        }
+        if (self->_detachedButton.userInteractionEnabled != cameraInteractive) {
+            self->_detachedButton.userInteractionEnabled = cameraInteractive;
+        }
+    }
+    self->_feedCameraInteractive = cameraInteractive;
+    self->_feedControlsHidden = (!dockInteractive && !cameraInteractive);
+}
+
+- (void)applySiriaiSurface:(DKSiriaiLiquidGeometry)shape exact:(BOOL)exact {
     UITabBar *tabBar = self->_nativeDockBar;
     UIView *bar = self->_bar;
     if (!tabBar || !bar) return;
-    CGFloat glassAlpha = (shape.whiteAmount == 1.0) ? 0.0 : (CGFloat)shape.surfaceAlpha;
-    FQXSetViewAlphaIfNeeded(tabBar, glassAlpha);
-
-    CGFloat fillAlpha = (CGFloat)(shape.whiteAmount * shape.surfaceAlpha);
-    if (fillAlpha <= 0.0005 && (!self->_siriaiMinimumFillView || self->_siriaiMinimumFillView.alpha == 0.0)) return;
-
-    if (fillAlpha > 0.0005) {
-        if (!self->_siriaiMinimumFillView) {
-            UIView *fill = [[UIView alloc] initWithFrame:CGRectZero];
-            fill.userInteractionEnabled = NO;
-            fill.isAccessibilityElement = NO;
-            fill.accessibilityElementsHidden = YES;
-            fill.backgroundColor = UIColor.whiteColor;
-            fill.layer.cornerCurve = kCACornerCurveContinuous;
-            self->_siriaiMinimumFillView = fill;
+    CGFloat glassAlpha = (CGFloat)shape.glassAlpha;
+    UIView *platter = FQXFindDockPlatter(tabBar);
+    if (platter) {
+        if (exact ? (platter.alpha != glassAlpha) : (fabs(platter.alpha - glassAlpha) > 1e-4)) {
+            platter.alpha = glassAlpha;
         }
-        if (self->_siriaiMinimumFillView.superview != bar) {
-            UIView *above = (self->_feedContentOverlay && self->_feedContentOverlay.superview == bar)
-                ? self->_feedContentOverlay : tabBar;
-            [bar insertSubview:self->_siriaiMinimumFillView aboveSubview:above];
-        }
-        CGRect fillBounds = CGRectMake(0.0, 0.0, shape.width, shape.height);
-        CGRect curBounds = self->_siriaiMinimumFillView.bounds;
-        if (fabs(curBounds.size.width - fillBounds.size.width) > 0.02 ||
-            fabs(curBounds.size.height - fillBounds.size.height) > 0.02) {
-            self->_siriaiMinimumFillView.bounds = fillBounds;
-        }
-        CGPoint curCenter = self->_siriaiMinimumFillView.center;
-        if (fabs(curCenter.x - target.x) > 0.02 || fabs(curCenter.y - target.y) > 0.02) {
-            self->_siriaiMinimumFillView.center = target;
-        }
-        CGFloat radius = shape.height * 0.5;
-        if (fabs(self->_siriaiMinimumFillView.layer.cornerRadius - radius) > 0.02) {
-            self->_siriaiMinimumFillView.layer.cornerRadius = radius;
-        }
+        FQXSetViewAlphaIfNeeded(tabBar, 1.0);
+    } else {
+        FQXSetViewAlphaIfNeeded(tabBar, glassAlpha);
     }
-    if (self->_siriaiMinimumFillView) {
-        FQXSetViewAlphaIfNeeded(self->_siriaiMinimumFillView, fillAlpha);
+
+    float rawFill = (float)fmax(0.0, fmin(1.0, shape.whiteAmount * shape.surfaceAlpha * (1.0 + 0.04 * shape.luminousSheen)));
+    if (rawFill <= 0.0005f) {
+        [self stopSiriaiBreath];
+        self->_siriaiBreathTakeoverScale = 1.0;
+        if (self->_siriaiMinimumFillLayer && self->_siriaiMinimumFillLayer.opacity != 0.0f) {
+            self->_siriaiMinimumFillLayer.opacity = 0.0f;
+        }
+        return;
+    }
+
+    CALayer *container = bar.layer;
+    if (!self->_nativeDockActive || tabBar.hidden || !tabBar.window || !container) {
+        [self->_siriaiMinimumFillLayer removeFromSuperlayer];
+        return;
+    }
+    if (!self->_siriaiMinimumFillLayer) {
+        CALayer *fill = [CALayer layer];
+        fill.cornerCurve = kCACornerCurveCircular;
+        self->_siriaiMinimumFillLayer = fill;
+    }
+    CALayer *aboveLayer = (self->_feedContentOverlay && self->_feedContentOverlay.superview == bar)
+        ? self->_feedContentOverlay.layer : tabBar.layer;
+    if (self->_siriaiMinimumFillLayer.superlayer != container) {
+        [container insertSublayer:self->_siriaiMinimumFillLayer above:aboveLayer];
+    }
+    BOOL lightPage = ![self isDarkDock];
+    [self syncSiriaiMinimumFillColorWithSheen:shape.luminousSheen lightPage:lightPage];
+
+    CGRect capsule = self->_dockRenderedPlatterRectInBar;
+    CGPoint pos = CGPointMake(CGRectGetMidX(capsule), CGRectGetMidY(capsule));
+    if (exact ? !CGPointEqualToPoint(self->_siriaiMinimumFillLayer.position, pos)
+              : !FQXPointNear(self->_siriaiMinimumFillLayer.position, pos)) {
+        self->_siriaiMinimumFillLayer.position = pos;
+    }
+    CGRect fillBounds = CGRectMake(0.0, 0.0, (CGFloat)shape.width, (CGFloat)shape.height);
+    if (!CGRectEqualToRect(self->_siriaiMinimumFillLayer.bounds, fillBounds)) {
+        self->_siriaiMinimumFillLayer.bounds = fillBounds;
+    }
+    CGFloat radius = (CGFloat)shape.cornerRadius;
+    if (fabs(self->_siriaiMinimumFillLayer.cornerRadius - radius) > 1e-3) {
+        self->_siriaiMinimumFillLayer.cornerRadius = radius;
+    }
+    CGFloat border = MIN(0.5, (CGFloat)shape.height * 0.16);
+    if (fabs(self->_siriaiMinimumFillLayer.borderWidth - border) > 1e-3) {
+        self->_siriaiMinimumFillLayer.borderWidth = border;
+    }
+    if (self->_feedFollowing || self->_siriaiFadingLine || shape.whiteAmount < 0.95 || shape.surfaceAlpha < 0.95) {
+        [self stopSiriaiBreath];
+    }
+    float fillAlpha = (float)fmax(0.0, fmin(1.0, (double)rawFill * self->_siriaiBreathTakeoverScale));
+    if (exact ? (self->_siriaiMinimumFillLayer.opacity != fillAlpha)
+              : (fabsf(self->_siriaiMinimumFillLayer.opacity - fillAlpha) > 1e-4f)) {
+        self->_siriaiMinimumFillLayer.opacity = fillAlpha;
     }
 }
 
-- (void)applyFeedMotion:(double)progress {
+- (void)publishFeedDockTopExact:(BOOL)exact {
+    UIView *bar = self->_bar;
+    if (!bar || !bar.window || !self->_nativeDockActive) return;
+    CGFloat top = CGRectGetMinY(self->_dockRenderedPlatterRectInBar);
+    BOOL sameTop = exact ? (top == self->_publishedDockTop) : (fabs(top - self->_publishedDockTop) < 0.025);
+    BOOL publish = !sameTop || (exact && !self->_publishedDockExact);
+    self->_publishedDockExact = exact;
+    if (!publish) return;
+    self->_publishedDockTop = top;
+    FQXNotifyDramaControlsOfDockTopChange(bar);
+}
+
+- (void)applySiriaiMotion:(double)progress exact:(BOOL)exact materialOnly:(BOOL)materialOnly {
+    UIView *bar = self->_bar;
+    CGFloat width = CGRectGetWidth(self->_feedCapsuleAtRest);
+    CGFloat height = CGRectGetHeight(self->_feedCapsuleAtRest);
+    if (!bar || width <= 0.0 || height <= 0.0) return;
+
+    BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
+                        self->_detachedButton != nil &&
+                        !CGRectIsEmpty(self->_feedDetachedAtRest));
+    CGRect group = self->_feedCapsuleAtRest;
+    if (hasDetached) group = CGRectUnion(group, self->_feedDetachedAtRest);
+    CGFloat x = CGRectGetMinX(group);
+    CGFloat y = CGRectGetMinY(group);
+    CGFloat camDiam = hasDetached ? CGRectGetWidth(self->_feedDetachedAtRest) : 0.0;
+    CGFloat gap = hasDetached ? self->_feedGap : 0.0;
+    CGFloat bottomLimit = MAX(height + 4.0, CGRectGetMaxY(bar.bounds) - y);
+
+    DKSiriaiLiquidGeometry shape = DKSiriaiLiquidShape(width, height, camDiam, gap, bottomLimit,
+                                                       progress, self->_siriaiMaterialProgress,
+                                                       self->_dockMotion.frame.directionBlend,
+                                                       self->_dockMotion.frame.strain);
+    DKSiriaiLiquidApplyRebound(&shape, self->_feedOvertravel, CGRectGetWidth(group), camDiam, bottomLimit);
+    if (shape.width <= 0.0 || shape.height <= 0.0) return;
+
+    CGRect capsule = CGRectMake(x + (CGFloat)shape.centerX - (CGFloat)shape.width * 0.5,
+                                y + (CGFloat)shape.centerY - (CGFloat)shape.height * 0.5,
+                                (CGFloat)shape.width,
+                                (CGFloat)shape.height);
+    CGFloat sx = MAX(1e-4, (CGFloat)(shape.width / width));
+    CGFloat sy = MAX(1e-4, (CGFloat)(shape.height / height));
+    BOOL lightPage = ![self isDarkDock];
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [UIView performWithoutAnimation:^{
+        if (!materialOnly) {
+            [self applyFeedFrameWithCapsule:capsule
+                                     scaleX:sx
+                                     scaleY:sy
+                               cameraCenter:CGPointMake(x + (CGFloat)shape.cameraX, y + (CGFloat)shape.cameraY)
+                                cameraScale:(CGFloat)shape.cameraScale
+                                cameraAlpha:(CGFloat)shape.cameraAlpha
+                                  iconAlpha:(CGFloat)shape.iconAlpha
+                                  iconScale:(CGFloat)shape.iconScale
+                                      exact:exact];
+        }
+        [self applySiriaiSurface:shape exact:exact];
+        if (materialOnly && self->_dockMotion.frame.highlight <= 0.002 &&
+            fabs(self->_dockMotion.frame.strain) <= 0.002 &&
+            self->_lastTopRimOpacity <= 0.002 && self->_lastBotRimOpacity <= 0.002) {
+            return;
+        }
+        DKTikTokLiquidOptics edges = {0};
+        double tension = self->_dockMotion.frame.strain + 10.0 * self->_feedOvertravel;
+        edges.rimOpacity = fmin(0.28, 0.25 * fabs(tension)) * shape.glassAlpha;
+        edges.topEdgeSheen = 0.6 + 0.35 * tanh(2.0 * tension);
+        edges.bottomEdgeSheen = 1.2 - edges.topEdgeSheen;
+        edges.cornerSoftness = 1.0;
+        edges.shadowRadius = 7.0;
+        edges.shadowOffsetY = 2.0;
+        [self applyDockOptics:edges lightPage:lightPage glassAlpha:(CGFloat)shape.glassAlpha exact:exact];
+        if (materialOnly) return;
+
+        CGRect liveCapsule = self->_dockRenderedPlatterRectInBar;
+        CGPoint liveTarget = CGPointMake(CGRectGetMidX(liveCapsule), CGRectGetMidY(liveCapsule));
+        [self applyFeedSlotsAtTarget:liveTarget
+                              scaleX:sx
+                           iconScale:shape.iconScale
+                           iconBaseY:shape.iconOffsetY
+                        captionBaseY:shape.captionOffsetY
+                     captionRelScale:shape.captionScale
+                        captionAlpha:(CGFloat)shape.captionAlpha
+                           iconAlpha:(CGFloat)shape.iconAlpha
+                            iconLagY:(self->_dockMotion.frame.iconLagY * shape.iconAlpha)
+                       capsuleHeight:CGRectGetHeight(liveCapsule)
+                               exact:exact];
+        [self publishFeedDockTopExact:exact];
+    }];
+    [CATransaction commit];
+}
+
+- (void)applyFeedMotionExact:(double)progress exact:(BOOL)exact {
     UITabBar *tabBar = self->_nativeDockBar;
     UIView *bar = self->_bar;
     CGFloat width = CGRectGetWidth(self->_feedCapsuleAtRest);
     CGFloat height = CGRectGetHeight(self->_feedCapsuleAtRest);
     if (!tabBar || !bar || width <= 0.0 || height <= 0.0) return;
 
-    double overtravel = self->_feedSpring.overtravel;
-    double openingMat = self->_feedSpring.siriaiOpeningMaterial;
-    if (self->_feedAppliedValid &&
-        fabs(progress - self->_feedAppliedProgress) < 1e-5 &&
-        fabs(overtravel - self->_feedAppliedOvertravel) < 1e-5 &&
-        fabs(openingMat - self->_feedAppliedSiriaiOpeningMat) < 1e-5) {
+    double geometry = fmin(1.0, fmax(0.0, progress));
+    self->_feedProgress = geometry;
+    self->_submittedDockFrame = self->_dockMotion.frame;
+    self->_submittedMaterial = self->_siriaiMaterialProgress;
+    self->_submittedBreath = self->_siriaiBreathTakeoverScale;
+
+    if (self->_appliedCollapseMode == FQXDockCollapseModeSiriai) {
+        [self applySiriaiMotion:geometry exact:exact materialOnly:NO];
         return;
     }
-    self->_feedAppliedValid = YES;
-    self->_feedAppliedProgress = progress;
-    self->_feedAppliedOvertravel = overtravel;
-    self->_feedAppliedSiriaiOpeningMat = openingMat;
 
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-
+    // TikTok liquid glass interaction mode (DYe 2.0.3 physics + optics + centered detached circle)
     BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
                         self->_detachedButton != nil &&
                         !CGRectIsEmpty(self->_feedDetachedAtRest));
-    CGPoint pivot = CGPointMake(CGRectGetMidX(self->_feedCapsuleAtRest), CGRectGetMidY(self->_feedCapsuleAtRest));
-
-    if (self->_appliedCollapseMode == FQXDockCollapseModeSiriai) {
-        CGRect group = self->_feedCapsuleAtRest;
-        if (hasDetached) group = CGRectUnion(group, self->_feedDetachedAtRest);
-        CGFloat x = CGRectGetMinX(group);
-        CGFloat y = CGRectGetMinY(group);
-        CGFloat bottomLimit = MAX(height + 4.0, CGRectGetMaxY(bar.bounds) - y);
-        CGFloat camDiam = hasDetached ? CGRectGetWidth(self->_feedDetachedAtRest) : 0.0;
-        CGFloat gap = hasDetached ? self->_feedGap : 0.0;
-        DKSiriaiDockGeometry shape = DKSiriaiDockShape(width, height, camDiam, gap, bottomLimit, progress);
-        DKSiriaiApplyRebound(&shape, overtravel, CGRectGetWidth(group), camDiam, bottomLimit);
-        if (overtravel < 0.0) {
-            double boostX = 1.0 - 0.22 * overtravel;
-            double boostY = fmin(boostX, bottomLimit / fmax(1.0, shape.height));
-            double midX = CGRectGetWidth(group) * 0.5;
-            shape.centerX = midX + (shape.centerX - midX) * boostX;
-            shape.cameraX = midX + (shape.cameraX - midX) * boostX;
-            shape.width *= boostX;
-            shape.height *= boostY;
-            shape.cameraScale *= boostY;
-        }
-        if (openingMat > 1.0) {
-            DKSiriaiSetDockMaterial(&shape, openingMat);
-        }
-        CGPoint target = CGPointMake(x + shape.centerX, y + shape.centerY);
-        CGFloat sx = MAX(0.001, shape.width / width);
-        CGFloat sy = MAX(0.001, shape.height / height);
-        CGPoint hostCenter = CGPointMake(target.x + (self->_feedHostCenterAtRest.x - pivot.x) * sx,
-                                         target.y + (self->_feedHostCenterAtRest.y - pivot.y) * sy);
-        FQXSetViewTransformAndCenter(tabBar,
-                                     CGAffineTransformMakeScale(self->_feedBaseScaleX * sx, self->_feedBaseScaleY * sy),
-                                     hostCenter);
-        self->_dockRenderedPlatterRectInBar = CGRectMake(target.x - shape.width * 0.5,
-                                                         target.y - shape.height * 0.5,
-                                                         shape.width,
-                                                         shape.height);
-        [self applySiriaiSurface:shape target:target];
-        BOOL controlsHidden = (shape.contentAlpha < 0.10);
-        self->_feedControlsHidden = controlsHidden;
-        if (tabBar.accessibilityElementsHidden != controlsHidden) {
-            tabBar.accessibilityElementsHidden = controlsHidden;
-        }
-        CGFloat openRebound = (overtravel < 0.0) ? MAX(1.0, sy) : 1.0;
-        CGFloat effectiveGlyphScale = MAX(0.001, shape.glyphScale * openRebound);
-        CGFloat effectiveCaptionScale = MAX(0.001, shape.captionScale * openRebound);
-        double siriShown = fmin(1.0, fmax(0.0, progress)) + overtravel;
-        [self applyFeedSlotsAtTarget:target
-                              scaleX:sx
-                              scaleY:sy
-                          glyphScale:effectiveGlyphScale
-                        captionScale:effectiveCaptionScale
-                       captionAmount:shape.captionAmount
-                       shownProgress:siriShown
-                              siriai:YES
-                        contentAlpha:shape.contentAlpha];
-        if (hasDetached) {
-            CGFloat cameraScale = MAX(0.001, shape.cameraScale);
-            CGPoint detCenter = CGPointMake(x + shape.cameraX, y + shape.cameraY);
-            FQXSetViewTransformAndCenter(self->_detachedButton,
-                                         CGAffineTransformMakeScale(cameraScale, cameraScale),
-                                         detCenter);
-            [self->_detachedButton setFeedGlyphScale:(effectiveGlyphScale / cameraScale)];
-            FQXSetViewAlphaIfNeeded(self->_detachedButton, shape.contentAlpha);
-            if (self->_detachedButton.accessibilityElementsHidden != controlsHidden) {
-                self->_detachedButton.accessibilityElementsHidden = controlsHidden;
-            }
-        }
-        [CATransaction commit];
-        return;
-    }
-
-    // TikTok interaction mode: 81% group width, 80% height, count * 44pt min capsule width, 91% uniform glyph scale.
-    double shownProgress = progress + overtravel;
     CGFloat camDiam = hasDetached ? CGRectGetWidth(self->_feedDetachedAtRest) : 0.0;
-    CGFloat camMidY = hasDetached ? CGRectGetMidY(self->_feedDetachedAtRest) : pivot.y;
-    NSUInteger itemCount = MAX((NSUInteger)1, self->_dockLastItemCount ?: self->_feedDockSlots.count);
-    DKSiriaiDockGeometry shape = DKTikTokDockShape(CGRectGetMinX(self->_feedCapsuleAtRest),
-                                                   CGRectGetMinY(self->_feedCapsuleAtRest),
-                                                   width,
-                                                   height,
-                                                   camMidY,
-                                                   camDiam,
-                                                   hasDetached ? self->_feedGap : 0.0,
-                                                   (unsigned)itemCount,
-                                                   shownProgress);
-    CGFloat sx = MAX(0.001, shape.width / width);
-    CGFloat sy = MAX(0.001, shape.height / height);
-    CGPoint target = CGPointMake(shape.centerX, shape.centerY);
-    CGPoint hostCenter = CGPointMake(target.x + (self->_feedHostCenterAtRest.x - pivot.x) * sx,
-                                     target.y + (self->_feedHostCenterAtRest.y - pivot.y) * sy);
-    FQXSetViewTransformAndCenter(tabBar,
-                                 CGAffineTransformMakeScale(self->_feedBaseScaleX * sx, self->_feedBaseScaleY * sy),
-                                 hostCenter);
-    self->_dockRenderedPlatterRectInBar = CGRectMake(target.x - shape.width * 0.5,
-                                                     target.y - shape.height * 0.5,
-                                                     shape.width,
-                                                     shape.height);
-    if (self->_siriaiMinimumFillView && self->_siriaiMinimumFillView.alpha != 0.0) {
-        self->_siriaiMinimumFillView.alpha = 0.0;
-    }
-    FQXSetViewAlphaIfNeeded(tabBar, 1.0);
-    self->_feedControlsHidden = NO;
-    if (tabBar.accessibilityElementsHidden) tabBar.accessibilityElementsHidden = NO;
+    CGFloat gap = hasDetached ? self->_feedGap : 0.0;
+    CGFloat x = CGRectGetMinX(self->_feedCapsuleAtRest);
+    CGFloat y = CGRectGetMinY(self->_feedCapsuleAtRest);
+    CGFloat bottomLimit = MAX(height + 4.0, CGRectGetMaxY(bar.bounds) - y);
+    BOOL lightPage = ![self isDarkDock];
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    CGFloat compactW = (self->_feedCompactCapsuleWidth > 1.0)
+        ? self->_feedCompactCapsuleWidth
+        : (CGFloat)DKFeedCompactCapsuleWidth(width, camDiam, gap, (unsigned)MAX((NSUInteger)1, self->_dockLastItemCount ?: self->_feedDockSlots.count));
+    DKTikTokLiquidOptics optics = {0};
+    DKTikTokDockGeometry shape = DKTikTokDockShapeLiquid(width,
+                                                         height,
+                                                         compactW,
+                                                         camDiam,
+                                                         gap,
+                                                         MAX(0.70, self->_feedBaseScaleY),
+                                                         bottomLimit,
+                                                         geometry + self->_feedOvertravel,
+                                                         0.0,
+                                                         0.0,
+                                                         self->_dockMotion.frame.directionBlend,
+                                                         lightPage ? 1 : 0,
+                                                         reduceMotion ? 1 : 0,
+                                                         &optics);
+    if (shape.capsuleWidth <= 0.0 || shape.capsuleHeight <= 0.0) return;
 
-    [self applyFeedSlotsAtTarget:target
-                          scaleX:sx
-                          scaleY:sy
-                      glyphScale:shape.glyphScale
-                    captionScale:shape.captionScale
-                   captionAmount:shape.captionAmount
-                   shownProgress:shownProgress
-                          siriai:NO
-                    contentAlpha:1.0];
-    if (hasDetached) {
-        CGFloat cameraScale = MAX(0.001, shape.cameraScale);
-        CGPoint detCenter = CGPointMake(shape.cameraX, shape.cameraY);
-        FQXSetViewTransformAndCenter(self->_detachedButton,
-                                     CGAffineTransformMakeScale(cameraScale, cameraScale),
-                                     detCenter);
-        [self->_detachedButton setFeedGlyphScale:(shape.glyphScale / cameraScale)];
-        FQXSetViewAlphaIfNeeded(self->_detachedButton, 1.0);
-        if (self->_detachedButton.accessibilityElementsHidden) {
-            self->_detachedButton.accessibilityElementsHidden = NO;
+    CGRect capsule = CGRectMake(x + (CGFloat)shape.capsuleCenterX - (CGFloat)shape.capsuleWidth * 0.5,
+                                y + (CGFloat)shape.capsuleCenterY - (CGFloat)shape.capsuleHeight * 0.5,
+                                (CGFloat)shape.capsuleWidth,
+                                (CGFloat)shape.capsuleHeight);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [UIView performWithoutAnimation:^{
+        [self applyFeedFrameWithCapsule:capsule
+                                 scaleX:(CGFloat)shape.scaleX
+                                 scaleY:(CGFloat)shape.scaleY
+                           cameraCenter:CGPointMake(x + (CGFloat)shape.cameraX, y + (CGFloat)shape.cameraY)
+                            cameraScale:(CGFloat)shape.cameraScale
+                            cameraAlpha:1.0
+                              iconAlpha:1.0
+                              iconScale:(CGFloat)shape.iconScale
+                                  exact:exact];
+        if (self->_siriaiMinimumFillLayer && self->_siriaiMinimumFillLayer.opacity != 0.0f) {
+            [self stopSiriaiBreath];
+            self->_siriaiMinimumFillLayer.opacity = 0.0f;
         }
-    }
+        UIView *platter = FQXFindDockPlatter(tabBar);
+        if (platter && (exact ? (platter.alpha != 1.0) : (fabs(platter.alpha - 1.0) > 1e-4))) {
+            platter.alpha = 1.0;
+        }
+        FQXSetViewAlphaIfNeeded(tabBar, 1.0);
+        [self applyDockOptics:optics lightPage:lightPage glassAlpha:1.0 exact:exact];
+
+        CGRect liveCapsule = self->_dockRenderedPlatterRectInBar;
+        CGPoint liveTarget = CGPointMake(CGRectGetMidX(liveCapsule), CGRectGetMidY(liveCapsule));
+        [self applyFeedSlotsAtTarget:liveTarget
+                              scaleX:(CGFloat)shape.scaleX
+                           iconScale:shape.iconScale
+                           iconBaseY:shape.iconOffsetY
+                        captionBaseY:shape.captionOffsetY
+                     captionRelScale:shape.captionScale
+                        captionAlpha:(CGFloat)shape.captionAlpha
+                           iconAlpha:1.0
+                            iconLagY:self->_dockMotion.frame.iconLagY
+                       capsuleHeight:CGRectGetHeight(liveCapsule)
+                               exact:exact];
+        [self publishFeedDockTopExact:exact];
+    }];
     [CATransaction commit];
 }
 
-- (double)feedDisplayLinkFrameDuration {
-    if (self->_feedDisplayLink) {
-        double dt = self->_feedDisplayLink.targetTimestamp - self->_feedDisplayLink.timestamp;
-        if (dt > 0.001 && dt < 0.05) return dt;
-    }
-    UIScreen *screen = self->_bar.window.screen ?: UIScreen.mainScreen;
-    NSInteger maxFps = screen ? screen.maximumFramesPerSecond : 60;
-    return 1.0 / (double)MAX((NSInteger)60, maxFps);
+- (void)applyFeedMotion:(double)progress {
+    [self applyFeedMotionExact:progress exact:NO];
 }
 
-- (void)startFeedDisplayLink {
-    if (self->_feedDisplayLink) {
-        if (self->_feedDisplayLink.paused) self->_feedDisplayLink.paused = NO;
-        return;
-    }
+- (void)prepareFeedDisplayLink {
+    if (self->_feedDisplayLink) return;
+    self->_feedLastFrame = 0.0;
     FQXFeedSpringTarget *target = [FQXFeedSpringTarget new];
     target.owner = self;
     CADisplayLink *link = [CADisplayLink displayLinkWithTarget:target selector:@selector(advance:)];
-    if ([link respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
-        link.preferredFrameRateRange = CAFrameRateRangeMake(80, 120, 120);
-    }
+    link.paused = YES;
+    FQXConfigureHighRefreshDisplayLink(link);
     [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     self->_feedDisplayLink = link;
 }
 
+- (void)startFeedDisplayLink {
+    if (!self->_nativeDockActive) return;
+    [self prepareFeedDisplayLink];
+    if (self->_feedDisplayLink.paused) {
+        self->_feedLastFrame = 0.0;
+        self->_feedDisplayLink.paused = NO;
+    }
+    if ([self feedMotionDefersLayout]) {
+        self->_feedWasDeferringLayout = YES;
+    }
+}
+
+- (void)pauseFeedDisplayLink {
+    if (self->_feedDisplayLink && !self->_feedDisplayLink.paused) {
+        self->_feedDisplayLink.paused = YES;
+    }
+    self->_feedLastFrame = 0.0;
+}
+
 - (void)scheduleSiriaiFadeIfNeeded {
-    uint64_t ticket = ++self->_feedSpring.siriaiFadeGeneration;
+    NSUInteger ticket = ++self->_siriaiFadeGeneration;
+    NSUInteger session = self->_feedSessionGeneration;
     __weak FQXTabBarInteraction *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(DKSiriaiFadeDelay * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        FQXTabBarInteraction *strongSelf = weakSelf;
-        if (!strongSelf || ![strongSelf usesFeedMotion]) return;
-        if (DKFeedSpringTriggerSiriaiFade(&strongSelf->_feedSpring, ticket)) {
-            [strongSelf startFeedDisplayLink];
+        FQXTabBarInteraction *s = weakSelf;
+        if (!s || s->_appliedCollapseMode != FQXDockCollapseModeSiriai || !s->_nativeDockActive) return;
+        if (!DKSiriaiCanAcceptFadeTicket((unsigned long)ticket, (unsigned long)s->_siriaiFadeGeneration,
+                                         (unsigned long)session, (unsigned long)s->_feedSessionGeneration,
+                                         s->_feedFollowing ? 1 : 0, s->_siriaiHidesLine ? 1 : 0,
+                                         s->_feedCompact ? 1 : 0)) {
+            return;
         }
+        [s stopSiriaiBreath];
+        s->_siriaiFadingLine = YES;
+        [s startFeedDisplayLink];
     });
 }
 
 - (void)syncSiriaiHideLinePreference {
     if (self->_appliedCollapseMode != FQXDockCollapseModeSiriai) return;
     BOOL hideLine = FQXHotPrefsSnapshot().dockSiriaiHideLine;
-    int startLink = 0;
-    int scheduleFade = 0;
-    BOOL linkActive = (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
-    DKFeedSpringUpdateHideLine(&self->_feedSpring, hideLine ? 1 : 0, linkActive ? 1 : 0, &startLink, &scheduleFade);
-    if (startLink) [self startFeedDisplayLink];
-    if (scheduleFade) [self scheduleSiriaiFadeIfNeeded];
-}
-
-- (void)finishFeedSpringAndApply {
-    if (self->_feedDisplayLink && !self->_feedDisplayLink.paused) {
-        self->_feedDisplayLink.paused = YES;
-    }
-    double applyProgress = 0.0;
-    int scheduleFade = 0;
-    DKFeedSpringFinish(&self->_feedSpring, &applyProgress, &scheduleFade);
-    self->_feedAppliedValid = NO;
-    [self applyFeedMotion:applyProgress];
-    if (scheduleFade) [self scheduleSiriaiFadeIfNeeded];
-}
-
-- (void)advanceFeedSpring:(CADisplayLink *)link {
-    if (![self usesFeedMotion] || !self->_nativeDockActive || !self->_nativeDockBar.window) {
-        [self finishFeedSpringAndApply];
-        return;
-    }
-    double applyProgress = 0.0;
-    int shouldApply = 0;
-    int scheduleFade = 0;
-    DKFeedAdvanceResult res = DKFeedSpringAdvance(&self->_feedSpring,
-                                                  link.timestamp,
-                                                  link.targetTimestamp,
-                                                  UIAccessibilityIsReduceMotionEnabled() ? 1 : 0,
-                                                  &applyProgress,
-                                                  &shouldApply,
-                                                  &scheduleFade);
-    if (shouldApply) [self applyFeedMotion:applyProgress];
-    if (res == DKFeedAdvancePauseLink) {
-        link.paused = YES;
-    } else if (res == DKFeedAdvanceFinished) {
-        link.paused = YES;
-        if (scheduleFade) [self scheduleSiriaiFadeIfNeeded];
-        if (self->_feedNeedsPostMotionSync) {
-            self->_feedNeedsPostMotionSync = NO;
-            if (self->_nativeDockActive && self->_bar && self->_nativeDockBar.window) {
-                [self syncSelectionExclusivityAnimated:NO];
-                [self ensureDockZOrderInBar:self->_bar];
-            }
+    if (hideLine != self->_siriaiHidesLine) {
+        BOOL wasFading = self->_siriaiFadingLine || self->_siriaiMaterialProgress > DKSiriaiWhiteProgress;
+        self->_siriaiHidesLine = hideLine;
+        self->_siriaiFadingLine = NO;
+        self->_siriaiFadeGeneration++;
+        if (wasFading && !hideLine && !self->_feedFollowing && self->_feedCompact && self->_nativeDockActive) {
+            [self startFeedDisplayLink];
+        }
+        if (self->_nativeDockActive && ![self feedPhysicsActive] && self->_feedCompact && hideLine) {
+            [self scheduleSiriaiFadeIfNeeded];
         }
     }
 }
 
-- (void)ensureFeedDisplayLinkPaused {
-    if (self->_feedDisplayLink) {
-        if (!self->_feedDisplayLink.paused) self->_feedDisplayLink.paused = YES;
+- (void)finishFeedMotion {
+    [self pauseFeedDisplayLink];
+    self->_feedDragTarget = self->_feedCompact ? 1.0 : 0.0;
+    self->_feedOvertravel = 0.0;
+    BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    DKDockMotionReset(&self->_dockMotion, siri ? 1 : 0, self->_feedDragTarget);
+    self->_siriaiBreathTakeoverScale = 1.0;
+    self->_siriaiMaterialProgress = (siri && self->_feedCompact)
+        ? [self feedRestMaterialTarget:YES] : 1.0;
+    [self applyFeedMotionExact:(self->_feedCompact ? 1.0 : 0.0) exact:YES];
+    NSUInteger session = ++self->_feedSessionGeneration;
+    if (siri) {
+        double matWhite = DKSiriaiSmoothstep(1.0, DKSiriaiWhiteProgress, self->_siriaiMaterialProgress);
+        double surfaceAlpha = 1.0 - DKSiriaiSmoothstep(DKSiriaiWhiteProgress, DKSiriaiHiddenProgress, self->_siriaiMaterialProgress);
+        BOOL breathEligible = DKSiriaiBreathEligible(self->_feedCompact ? 1 : 0,
+                                                     self->_feedFollowing ? 1 : 0,
+                                                     self->_siriaiFadingLine ? 1 : 0,
+                                                     self->_nativeDockActive ? 0 : 1,
+                                                     UIAccessibilityIsReduceMotionEnabled() ? 1 : 0,
+                                                     self->_feedProgress,
+                                                     0.0,
+                                                     surfaceAlpha,
+                                                     matWhite) != 0;
+        [self syncSiriaiBreathEligible:breathEligible
+                           baseOpacity:(self->_siriaiMinimumFillLayer ? self->_siriaiMinimumFillLayer.opacity : 0.0f)];
+        if (self->_siriaiHidesLine && self->_feedCompact && !self->_siriaiFadingLine) {
+            [self scheduleSiriaiFadeIfNeeded];
+        }
+    } else {
+        [self stopSiriaiBreath];
+    }
+    __weak FQXTabBarInteraction *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        FQXTabBarInteraction *s = weakSelf;
+        if (!s || session != s->_feedSessionGeneration || !s->_nativeDockActive || [s feedMotionDefersLayout]) return;
+        if (s->_feedNeedsPostMotionSync) {
+            s->_feedNeedsPostMotionSync = NO;
+            if (s->_bar && s->_nativeDockBar.window) {
+                [s syncSelectionExclusivityAnimated:NO];
+                [s ensureDockZOrderInBar:s->_bar];
+            }
+        }
+    });
+}
+
+- (void)advanceFeedSpring:(CADisplayLink *)link {
+    if (link != self->_feedDisplayLink || ![self usesFeedMotion] || !self->_nativeDockActive || !self->_nativeDockBar.window) {
+        [self finishFeedMotion];
         return;
     }
-    FQXFeedSpringTarget *target = [FQXFeedSpringTarget new];
-    target.owner = self;
-    CADisplayLink *link = [CADisplayLink displayLinkWithTarget:target selector:@selector(advance:)];
-    if ([link respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
-        link.preferredFrameRateRange = CAFrameRateRangeMake(80, 120, 120);
+    double dt = DKDockFrameDelta(&self->_feedLastFrame, link.timestamp, link.targetTimestamp);
+    BOOL siriai = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    double goal = self->_feedFollowing ? self->_feedDragTarget : (self->_feedCompact ? 1.0 : 0.0);
+    double prevGeometry = self->_feedProgress;
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    if (reduceMotion) {
+        DKDockMotionReset(&self->_dockMotion, siriai ? 1 : 0, goal);
     }
-    link.paused = YES;
-    [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-    self->_feedDisplayLink = link;
+    double presentationTime = (link.targetTimestamp > link.timestamp)
+        ? link.targetTimestamp : (link.timestamp + dt);
+    DKDockFrame frame = DKDockMotionStepTimed(&self->_dockMotion, dt, presentationTime);
+    double geometry = fmin(1.0, fmax(0.0, frame.progress));
+    self->_feedProgress = geometry;
+    self->_feedOvertravel = frame.progress - geometry;
+
+    double expectedMaterial = 1.0;
+    if (siriai) {
+        expectedMaterial = (goal >= 0.999 && geometry >= 0.985)
+            ? (self->_siriaiFadingLine ? DKSiriaiHiddenProgress : DKSiriaiWhiteProgress)
+            : 1.0;
+        self->_siriaiMaterialProgress = DKSiriaiMaterialStep(self->_siriaiMaterialProgress,
+                                                             prevGeometry,
+                                                             geometry,
+                                                             goal,
+                                                             self->_siriaiFadingLine ? 1 : 0,
+                                                             reduceMotion ? 1 : 0,
+                                                             dt);
+        if (reduceMotion) {
+            self->_siriaiBreathTakeoverScale = 1.0;
+        } else if (!self->_siriaiFadingLine && fabs(self->_siriaiBreathTakeoverScale - 1.0) > 5e-4) {
+            self->_siriaiBreathTakeoverScale = DKSiriaiBreathTakeoverStep(self->_siriaiBreathTakeoverScale, dt);
+        }
+    } else {
+        self->_siriaiMaterialProgress = 1.0;
+        self->_siriaiBreathTakeoverScale = 1.0;
+    }
+
+    BOOL poseChanged = !self->_hasDockPose || DKDockVisibleFrameChanged(self->_submittedDockFrame, frame) != 0;
+    BOOL materialChanged = fabs(self->_siriaiMaterialProgress - self->_submittedMaterial) > 0.00025 ||
+                           fabs(self->_siriaiBreathTakeoverScale - self->_submittedBreath) > 0.0005;
+    BOOL matSettled = !siriai || fabs(self->_siriaiMaterialProgress - expectedMaterial) <= 1e-5;
+    BOOL breathSettled = !siriai || self->_siriaiFadingLine || fabs(self->_siriaiBreathTakeoverScale - 1.0) <= 5e-4;
+    BOOL settled = (frame.settled != 0) && matSettled && breathSettled;
+
+    if (settled && !self->_feedFollowing) {
+        [self finishFeedMotion];
+        return;
+    }
+    if (poseChanged) {
+        [self applyFeedMotionExact:geometry exact:NO];
+    } else if (siriai && materialChanged) {
+        self->_submittedMaterial = self->_siriaiMaterialProgress;
+        self->_submittedBreath = self->_siriaiBreathTakeoverScale;
+        [self applySiriaiMotion:geometry exact:NO materialOnly:YES];
+    }
+    if (settled) {
+        [self pauseFeedDisplayLink];
+        return;
+    }
+    BOOL nowDeferring = [self feedMotionDefersLayout];
+    if (self->_feedWasDeferringLayout && !nowDeferring && self->_feedNeedsPostMotionSync) {
+        NSUInteger session = self->_feedSessionGeneration;
+        __weak FQXTabBarInteraction *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            FQXTabBarInteraction *s = weakSelf;
+            if (!s || session != s->_feedSessionGeneration || !s->_nativeDockActive || [s feedMotionDefersLayout]) return;
+            if (s->_feedNeedsPostMotionSync) {
+                s->_feedNeedsPostMotionSync = NO;
+                if (s->_bar && s->_nativeDockBar.window) {
+                    [s syncSelectionExclusivityAnimated:NO];
+                    [s ensureDockZOrderInBar:s->_bar];
+                }
+            }
+        });
+    }
+    self->_feedWasDeferringLayout = nowDeferring;
 }
 
-- (BOOL)beginFeedDrag {
-    if (![self usesFeedMotion] || !self->_nativeDockActive || !self->_nativeDockBar.window) return NO;
-    BOOL runningUnpaused = (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
-    int direct = DKFeedSpringBeginDrag(&self->_feedSpring, runningUnpaused ? 1 : 0);
-    [self ensureFeedDisplayLinkPaused];
-    return direct != 0;
+- (BOOL)beginFeedDragAtWindowPoint:(CGPoint)originInWindow caught:(BOOL *)caughtMotion {
+    if (caughtMotion) *caughtMotion = NO;
+    if (![self feedReady]) return NO;
+    [self stopSiriaiBreath];
+    self->_feedSessionGeneration++;
+
+    BOOL active = self->_hasDockPose && self->_feedDisplayLink && !self->_feedDisplayLink.paused;
+    DKDisplayedDock latest = self->_lastDockPose;
+    double progress = self->_feedProgress + self->_feedOvertravel;
+    double shellY = self->_dockMotion.frame.shellY;
+    if (active && self->_nativeDockBar) {
+        CALayer *presented = self->_nativeDockBar.layer.presentationLayer;
+        if (presented) {
+            DKDisplayedDock shown = DKDockReadPresentation(self->_previousDockPose, latest,
+                                                           (double)presented.bounds.size.width * (double)presented.transform.m11,
+                                                           (double)presented.position.y);
+            progress = shown.progress;
+            shellY = shown.shellY;
+        }
+    }
+    UIView *bar = self->_bar;
+    CGRect cap = CGRectIsEmpty(self->_dockRenderedPlatterRectInBar)
+        ? self->_feedCapsuleAtRest : self->_dockRenderedPlatterRectInBar;
+    CGPoint grip = (bar && bar.window) ? [bar convertPoint:originInWindow fromView:bar.window] : CGPointZero;
+    double xFrac = (CGRectGetWidth(cap) > 1.0)
+        ? ((grip.x - CGRectGetMinX(cap)) / CGRectGetWidth(cap)) : 0.5;
+    self->_gripWindowX = originInWindow.x;
+    self->_gripWidth = (bar && bar.window)
+        ? MAX(1.0, CGRectGetWidth([bar convertRect:cap toView:bar.window]))
+        : MAX(1.0, CGRectGetWidth(cap));
+    self->_gripFraction = fmin(1.0, fmax(0.0, xFrac));
+
+    DKDockMotionBegin(&self->_dockMotion, progress, shellY, self->_gripFraction);
+    self->_feedProgress = fmin(1.0, fmax(0.0, progress));
+    self->_grabOvertravel = self->_feedOvertravel = progress - self->_feedProgress;
+
+    BOOL siriai = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    BOOL keepSiriaiFaded = siriai && self->_feedCompact && self->_siriaiHidesLine &&
+                           (self->_siriaiFadingLine || self->_siriaiMaterialProgress > DKSiriaiWhiteProgress);
+    if (!keepSiriaiFaded) {
+        self->_siriaiFadingLine = NO;
+        self->_siriaiFadeGeneration++;
+    }
+    self->_feedFollowing = YES;
+    self->_feedDragTarget = progress;
+    [self startFeedDisplayLink];
+    if (caughtMotion) *caughtMotion = active;
+    return YES;
 }
 
-- (void)moveFeedDrag:(CGFloat)delta {
-    if (![self usesFeedMotion]) return;
-    double frame = [self feedDisplayLinkFrameDuration];
-    BOOL paused = (!self->_feedDisplayLink || self->_feedDisplayLink.paused);
-    if (DKFeedSpringMoveDrag(&self->_feedSpring, delta, CACurrentMediaTime(), frame, paused ? 1 : 0)) {
-        [self startFeedDisplayLink];
+- (void)updateFeedDragTarget:(CGFloat)target
+             rawTranslationY:(CGFloat)rawTranslationY
+                   velocityY:(CGFloat)velocityY
+                     windowX:(CGFloat)windowX
+                   timestamp:(NSTimeInterval)timestamp {
+    if (!self->_feedFollowing) return;
+    BOOL siriai = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    double adjTarget = (double)target + self->_grabOvertravel * exp(-MAX(0.0, fabs(rawTranslationY) - DKFeedDeadZone) / 8.0);
+    double clamped = fmax(siriai ? -0.040 : -0.08, fmin(siriai ? 1.025 : 1.08, adjTarget));
+    if (UIAccessibilityIsReduceMotionEnabled()) clamped = fmax(0.0, fmin(1.0, clamped));
+    self->_feedDragTarget = clamped;
+    double gripNow = self->_gripFraction + (self->_gripWidth > 1.0 ? ((windowX - self->_gripWindowX) / self->_gripWidth) : 0.0);
+    DKDockMotionInput(&self->_dockMotion, clamped, (double)rawTranslationY, (double)velocityY, gripNow, timestamp);
+    if (clamped < 1.0 && siriai && self->_siriaiFadingLine) {
+        self->_siriaiFadingLine = NO;
+        self->_siriaiFadeGeneration++;
     }
+    [self startFeedDisplayLink];
 }
 
-- (void)endFeedDrag:(BOOL)compact velocity:(CGFloat)velocity {
-    if (![self usesFeedMotion]) return;
-    double frame = [self feedDisplayLinkFrameDuration];
-    BOOL linkActive = (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
-    BOOL canAnimate = (self->_nativeDockBar.window != nil && !UIAccessibilityIsReduceMotionEnabled());
-    double applyProgress = 0.0;
-    int finishedImmediately = 0;
-    int startLink = 0;
-    int scheduleFade = 0;
-    DKFeedSpringEndDrag(&self->_feedSpring, compact ? 1 : 0, velocity, CACurrentMediaTime(),
-                        frame, linkActive ? 1 : 0, canAnimate ? 1 : 0,
-                        &applyProgress, &finishedImmediately, &startLink, &scheduleFade);
-    if (finishedImmediately) {
-        if (self->_feedDisplayLink && !self->_feedDisplayLink.paused) self->_feedDisplayLink.paused = YES;
-        [self applyFeedMotion:applyProgress];
-        if (scheduleFade) [self scheduleSiriaiFadeIfNeeded];
-    } else if (startLink) {
-        [self startFeedDisplayLink];
-    }
+- (void)endFeedDragCompact:(BOOL)compact velocityY:(CGFloat)velocityY cancelReturn:(BOOL)cancelReturn {
+    if (!self->_feedFollowing) return;
+    DKDockMotionRelease(&self->_dockMotion, compact ? 1.0 : 0.0, (double)velocityY, cancelReturn ? 1 : 0);
+    [self setFeedCompact:compact animated:YES];
 }
 
 - (void)setFeedCompact:(BOOL)compact animated:(BOOL)animated {
     if (![self usesFeedMotion] || !self->_nativeDockBar) return;
-    BOOL linkActive = (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
-    BOOL canAnimate = (self->_nativeDockBar.window != nil && !UIAccessibilityIsReduceMotionEnabled());
-    double applyProgress = 0.0;
-    int finishedImmediately = 0;
-    int startLink = 0;
-    int scheduleFade = 0;
-    DKFeedSpringSetCompact(&self->_feedSpring, compact ? 1 : 0, animated ? 1 : 0, CACurrentMediaTime(),
-                           linkActive ? 1 : 0, canAnimate ? 1 : 0,
-                           &applyProgress, &finishedImmediately, &startLink, &scheduleFade);
-    if (finishedImmediately) {
-        if (self->_feedDisplayLink && !self->_feedDisplayLink.paused) self->_feedDisplayLink.paused = YES;
-        [self applyFeedMotion:applyProgress];
-        if (scheduleFade) [self scheduleSiriaiFadeIfNeeded];
-    } else if (startLink) {
-        [self startFeedDisplayLink];
+    BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    BOOL wasFollowing = self->_feedFollowing;
+    if (wasFollowing || !compact) {
+        [self stopSiriaiBreath];
+        self->_siriaiFadingLine = compact && siri && self->_siriaiHidesLine && self->_feedProgress >= 0.99 &&
+                                  (self->_siriaiFadingLine || self->_siriaiMaterialProgress > DKSiriaiWhiteProgress);
+        self->_siriaiFadeGeneration++;
+    }
+    double expectedMat = (siri && compact) ? [self feedRestMaterialTarget:YES] : 1.0;
+    double goal = compact ? 1.0 : 0.0;
+    BOOL breathSettled = !siri || self->_siriaiFadingLine || fabs(self->_siriaiBreathTakeoverScale - 1.0) <= 5e-4;
+    if (self->_feedCompact == compact && !wasFollowing && animated && !self->_dockMotion.held &&
+        self->_dockMotion.macroGoal == goal &&
+        ((self->_feedDisplayLink && !self->_feedDisplayLink.paused) ||
+         (self->_feedProgress == goal && self->_feedOvertravel == 0.0 && self->_dockMotion.frame.settled &&
+          breathSettled && fabs(self->_siriaiMaterialProgress - expectedMat) <= 1e-5))) {
+        return;
+    }
+    if (!wasFollowing || self->_dockMotion.held) {
+        DKDockMotionRelease(&self->_dockMotion, goal, 0.0, 0);
+    }
+    self->_feedCompact = compact;
+    self->_feedFollowing = NO;
+
+    if (!animated || !self->_nativeDockBar.window || UIAccessibilityIsReduceMotionEnabled() ||
+        (self->_feedProgress == goal && self->_feedOvertravel == 0.0 &&
+         self->_dockMotion.frame.settled && breathSettled &&
+         fabs(self->_siriaiMaterialProgress - expectedMat) <= 1e-5)) {
+        [self finishFeedMotion];
+        return;
+    }
+    [self startFeedDisplayLink];
+}
+
+- (void)reconcileFeedIdle:(BOOL)hasActivePan {
+    self->_feedLastFrame = 0.0;
+    if (!hasActivePan) [self resetDirectDockPan];
+    if (hasActivePan || ![self usesFeedMotion] || !self->_nativeDockBar) return;
+    if (self->_feedFollowing) {
+        [self endFeedDragCompact:self->_feedCompact velocityY:0.0 cancelReturn:YES];
+    } else if (self->_appliedCollapseMode == FQXDockCollapseModeSiriai && self->_feedCompact && ![self feedPhysicsActive]) {
+        double matWhite = DKSiriaiSmoothstep(1.0, DKSiriaiWhiteProgress, self->_siriaiMaterialProgress);
+        double surfaceAlpha = 1.0 - DKSiriaiSmoothstep(DKSiriaiWhiteProgress, DKSiriaiHiddenProgress, self->_siriaiMaterialProgress);
+        BOOL breathEligible = DKSiriaiBreathEligible(1, 0, self->_siriaiFadingLine ? 1 : 0,
+                                                     self->_nativeDockActive ? 0 : 1,
+                                                     UIAccessibilityIsReduceMotionEnabled() ? 1 : 0,
+                                                     self->_feedProgress, 0.0, surfaceAlpha, matWhite) != 0;
+        [self syncSiriaiBreathEligible:breathEligible
+                           baseOpacity:(self->_siriaiMinimumFillLayer ? self->_siriaiMinimumFillLayer.opacity : 0.0f)];
     }
 }
 
 - (void)settleFeedMotionImmediate {
     if (![self usesFeedMotion]) return;
-    if (self->_feedSpring.following) {
-        self->_feedSpring.following = 0;
+    [self resetDirectDockPan];
+    if (self->_feedFollowing) {
+        self->_feedFollowing = NO;
     }
-    if ((self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused) || self->_feedSpring.overtravel != 0.0) {
-        [self finishFeedSpringAndApply];
+    if ([self feedPhysicsActive] || self->_feedOvertravel != 0.0 || !self->_dockMotion.frame.settled) {
+        [self finishFeedMotion];
     }
 }
 
@@ -5248,12 +6612,10 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
     FQXDockCollapseMode desired = FQXFeedMotionSupported() ? FQXCurrentDockCollapseMode() : FQXDockCollapseModeOff;
     if (desired != self->_appliedCollapseMode) {
         [self cleanupFeedMotionVisuals];
-        DKFeedSpringInit(&self->_feedSpring);
-        self->_feedSpring.siriai = (desired == FQXDockCollapseModeSiriai) ? 1 : 0;
-        self->_feedSpring.siriaiHidesLine = (desired == FQXDockCollapseModeSiriai &&
-                                             FQXHotPrefsSnapshot().dockSiriaiHideLine) ? 1 : 0;
         self->_appliedCollapseMode = desired;
+        [self resetFeedPhysicsStateForMode:desired];
         self->_dockSignature = nil;
+        if (self->_bar) [self syncDirectDockPanInBar:self->_bar];
         if (self->_nativeDockBar && self->_buttons.count) {
             [self syncDockItems];
             if (self->_bar && self->_proxy) {
@@ -5262,10 +6624,8 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
         }
     } else if (desired == FQXDockCollapseModeSiriai) {
         [self syncSiriaiHideLinePreference];
-        BOOL linkRunning = (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
-        if (!linkRunning && !self->_feedSpring.following) {
-            self->_feedAppliedValid = NO;
-            [self applyFeedMotion:self->_feedSpring.progress];
+        if (![self feedPhysicsActive]) {
+            [self applyFeedMotionExact:self->_feedProgress exact:YES];
         }
     }
 }
@@ -5422,11 +6782,13 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
                 [bar insertSubview:feedOverlay aboveSubview:tabBar];
             }
         }
-        UIView *siriaiFill = self->_siriaiMinimumFillView;
-        if (siriaiFill && siriaiFill.superview == bar) {
-            UIView *above = (feedOverlay && feedOverlay.superview == bar) ? feedOverlay : tabBar;
-            if ([bar.subviews indexOfObjectIdenticalTo:siriaiFill] < [bar.subviews indexOfObjectIdenticalTo:above]) {
-                [bar insertSubview:siriaiFill aboveSubview:above];
+        CALayer *siriaiFill = self->_siriaiMinimumFillLayer;
+        if (siriaiFill && siriaiFill.superlayer == bar.layer) {
+            CALayer *aboveLayer = (feedOverlay && feedOverlay.superview == bar) ? feedOverlay.layer : tabBar.layer;
+            NSUInteger fillIdx = [bar.layer.sublayers indexOfObjectIdenticalTo:siriaiFill];
+            NSUInteger aboveIdx = [bar.layer.sublayers indexOfObjectIdenticalTo:aboveLayer];
+            if (fillIdx != NSNotFound && aboveIdx != NSNotFound && fillIdx < aboveIdx) {
+                [bar.layer insertSublayer:siriaiFill above:aboveLayer];
             }
         }
     }
@@ -5546,7 +6908,8 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
     if (hostIdx != beforeSel && [self usesFeedMotion]) {
         self->_feedLastSelectedIndex = finalSel;
         [[FQXFeedDockPanController shared] resetFeedGesture];
-        if (self->_feedSpring.compact || self->_feedSpring.progress > 0.005 || self->_feedSpring.overtravel != 0.0) {
+        [self resetDirectDockPan];
+        if (self->_feedCompact || self->_feedProgress > 0.005 || self->_feedOvertravel != 0.0) {
             [self setFeedCompact:NO animated:(self->_nativeDockBar.window != nil)];
         }
     }
@@ -6074,22 +7437,26 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
 
     BOOL isDark = (self->_dockAppliedStyle == UIUserInterfaceStyleDark);
     if (!geometryChanged) {
-        BOOL feedAnimating = usesFeed && (self->_feedSpring.following ||
-                                          (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused));
+        BOOL feedAnimating = usesFeed && [self feedMotionDefersLayout];
         if (feedAnimating && self->_feedDockSlots.count == itemCount) {
             return;
         }
         UIView *platter = FQXFindDockPlatter(tabBar);
         FQXApplyNativeDockMaterial(tabBar, platter, isDark);
+        if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
+            self->_dockPlatterInBar = [platter convertRect:platter.bounds toView:tabBar];
+        }
         if (usesFeed) {
             if (self->_feedDockSlots.count != itemCount) {
                 [self prepareFeedDockItemsWithPlatter:platter];
             }
+            [self syncDirectDockPanInBar:bar];
+            if (bar.window && self->_nativeDockActive) [self prepareFeedDisplayLink];
             [self syncSiriaiHideLinePreference];
             if (hasDetached) [self syncDetachedDockMaterial:isDark];
             [self syncSelectionExclusivityAnimated:NO];
             [self ensureDockZOrderInBar:bar];
-            [self applyFeedMotion:self->_feedSpring.progress];
+            [self applyFeedMotionExact:self->_feedProgress exact:![self feedPhysicsActive]];
             return;
         }
         if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
@@ -6297,6 +7664,8 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
     }
 
     [self syncSelectionExclusivityAnimated:NO];
+    self->_dockPlatterInBar = (platter && CGRectGetHeight(platter.bounds) > 10.0)
+        ? [platter convertRect:platter.bounds toView:tabBar] : CGRectZero;
     self->_feedBaseScaleX = scaleX;
     self->_feedBaseScaleY = finalScale;
     self->_feedHostCenterAtRest = tabBar.center;
@@ -6308,6 +7677,11 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
         self->_feedDetachedAtRest = CGRectZero;
         self->_feedGap = 0.0;
     }
+    self->_feedCompactCapsuleWidth = (CGFloat)DKFeedCompactCapsuleWidth(
+        CGRectGetWidth(self->_feedCapsuleAtRest),
+        hasDetached ? CGRectGetWidth(self->_feedDetachedAtRest) : 0.0,
+        hasDetached ? self->_feedGap : 0.0,
+        (unsigned)MAX((NSUInteger)1, itemCount));
     if (!compact && targetW > 0 && targetH > 0) {
         CGRect group = self->_dockRenderedPlatterRectInBar;
         if (hasDetached) group = CGRectUnion(group, self->_detachedButton.frame);
@@ -6317,13 +7691,21 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
     self->_lastDockLiftY = liftY;
     self->_dockLastItemCount = itemCount;
     self->_dockLastDetachedActive = hasDetached;
-    self->_feedAppliedValid = NO;
+    [self syncDirectDockPanInBar:bar];
     if (usesFeed) {
+        if (bar.window && self->_nativeDockActive) [self prepareFeedDisplayLink];
         [self prepareFeedDockItemsWithPlatter:platter];
         [self ensureDockZOrderInBar:bar];
         [self syncSiriaiHideLinePreference];
-        [self applyFeedMotion:self->_feedSpring.progress];
+        if (![self feedPhysicsActive]) {
+            self->_feedProgress = self->_feedCompact ? 1.0 : 0.0;
+            if (self->_appliedCollapseMode == FQXDockCollapseModeSiriai) {
+                self->_siriaiMaterialProgress = [self feedRestMaterialTarget:self->_feedCompact];
+            }
+        }
+        [self applyFeedMotionExact:self->_feedProgress exact:![self feedPhysicsActive]];
     }
+    FQXNotifyDramaControlsOfDockTopChange(bar);
 }
 
 - (void)setLegacyDockOverlay:(UIView *)overlay {
@@ -6357,8 +7739,15 @@ static void FQXSetViewTransformAndCenter(UIView *view, CGAffineTransform transfo
             self->_nativeDockBar.hidden = !visible;
         if (self->_feedContentOverlay && self->_feedContentOverlay.hidden == visible)
             self->_feedContentOverlay.hidden = !visible;
-        if (!visible && self->_siriaiMinimumFillView && self->_siriaiMinimumFillView.alpha != 0.0)
-            self->_siriaiMinimumFillView.alpha = 0.0;
+        if (!visible) {
+            [self stopSiriaiBreath];
+            if (self->_siriaiMinimumFillLayer && self->_siriaiMinimumFillLayer.opacity != 0.0f) {
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];
+                self->_siriaiMinimumFillLayer.opacity = 0.0f;
+                [CATransaction commit];
+            }
+        }
         if (self->_dockTitleOverlay && self->_dockTitleOverlay.hidden == visible)
             self->_dockTitleOverlay.hidden = !visible;
         if (self->_dockIconOverlay && self->_dockIconOverlay.hidden == visible)
@@ -6394,6 +7783,7 @@ static const char FQXDockTouchBeganKey = 0;
 - (void)handleDockTapRescue:(UITapGestureRecognizer *)gr {
     if (gr.state != UIGestureRecognizerStateEnded) return;
     if (!self->_nativeDockActive || gr != self->_dockTapRescueGesture) return;
+    if (self->_directDragActive || self->_feedFollowing) return;
     UIView *bar = self->_bar;
     UITabBar *tabBar = self->_nativeDockBar;
     UIWindow *window = bar.window;
@@ -6426,6 +7816,7 @@ static const char FQXDockTouchBeganKey = 0;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.035 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         FQXTabBarInteraction *s = weakSelf;
         if (!s || !s->_nativeDockActive || s->_bar != bar || s->_nativeDockBar != tabBar ||
+            s->_directDragActive || s->_feedFollowing ||
             bar.window != window || tabBar.superview != bar ||
             objc_getAssociatedObject(gr, &FQXDockTouchBeganKey) != touchBegan ||
             s->_lastNativeTabSelectTime >= touchBegan.doubleValue) return;
@@ -6501,8 +7892,8 @@ static const char FQXDockTouchBeganKey = 0;
     if (self->_bar != bar) {
         [[FQXFeedDockPanController shared] resetFeedGesture];
         [self cleanupFeedMotionVisuals];
-        DKFeedSpringInit(&self->_feedSpring);
         self->_appliedCollapseMode = FQXDockCollapseModeOff;
+        [self resetFeedPhysicsStateForMode:FQXDockCollapseModeOff];
         self->_feedLastSelectedIndex = NSNotFound;
         self->_feedCapsuleAtRest = CGRectZero;
         self->_feedDetachedAtRest = CGRectZero;
@@ -6573,11 +7964,8 @@ static const char FQXDockTouchBeganKey = 0;
     if (desiredCollapseMode != self->_appliedCollapseMode) {
         [[FQXFeedDockPanController shared] resetFeedGesture];
         [self cleanupFeedMotionVisuals];
-        DKFeedSpringInit(&self->_feedSpring);
-        self->_feedSpring.siriai = (desiredCollapseMode == FQXDockCollapseModeSiriai) ? 1 : 0;
-        self->_feedSpring.siriaiHidesLine = (desiredCollapseMode == FQXDockCollapseModeSiriai &&
-                                             FQXHotPrefsSnapshot().dockSiriaiHideLine) ? 1 : 0;
         self->_appliedCollapseMode = desiredCollapseMode;
+        [self resetFeedPhysicsStateForMode:desiredCollapseMode];
         self->_dockSignature = nil;
         if (FQXDockCollapseModeUsesFeedMotion(desiredCollapseMode)) {
             [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
@@ -6590,7 +7978,14 @@ static const char FQXDockTouchBeganKey = 0;
         if ([self usesFeedMotion]) {
             if (!wasColdStart) {
                 [[FQXFeedDockPanController shared] resetFeedGesture];
-                if (self->_feedSpring.compact || self->_feedSpring.progress > 0.005 || self->_feedSpring.overtravel != 0.0) {
+                [self resetDirectDockPan];
+                [self stopSiriaiBreath];
+                self->_siriaiFadeGeneration++;
+                self->_feedSessionGeneration++;
+                self->_siriaiFadingLine = NO;
+                self->_feedFollowing = NO;
+                self->_feedDragTarget = 0.0;
+                if (self->_feedCompact || self->_feedProgress > 0.005 || self->_feedOvertravel != 0.0) {
                     [self setFeedCompact:NO animated:YES];
                 }
             } else {
@@ -6608,8 +8003,7 @@ static const char FQXDockTouchBeganKey = 0;
 
     if (self->_nativeDockActive && self->_dockPlatterMeasured && self->_nativeDockBar &&
         self->_nativeDockBar.superview == bar && [self usesFeedMotion]) {
-        BOOL feedAnimating = self->_feedSpring.following ||
-                             (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
+        BOOL feedAnimating = [self feedMotionDefersLayout];
         if (feedAnimating && self->_feedDockSlots.count == self->_nativeDockBar.items.count) {
             CGRect pf = proxy.frame;
             BOOL proxyStable = fabs(CGRectGetMinX(pf) - CGRectGetMinX(self->_dockLastProxyFrame)) <= 0.5 &&
@@ -6713,8 +8107,8 @@ static const char FQXDockTouchBeganKey = 0;
 - (void)teardown {
     [[FQXFeedDockPanController shared] resetFeedGesture];
     [self cleanupFeedMotionVisuals];
-    DKFeedSpringInit(&self->_feedSpring);
     self->_appliedCollapseMode = FQXDockCollapseModeOff;
+    [self resetFeedPhysicsStateForMode:FQXDockCollapseModeOff];
     self->_feedLastSelectedIndex = NSNotFound;
     self->_feedCapsuleAtRest = CGRectZero;
     self->_feedDetachedAtRest = CGRectZero;
@@ -6746,7 +8140,6 @@ static const char FQXDockTouchBeganKey = 0;
     self->_lastNativeTabSelectTime = 0.0;
     self->_dockAppliedStyle = UIUserInterfaceStyleUnspecified;
     self->_dockAppliedInkState = -1;
-    self->_feedAppliedValid = NO;
     self->_feedSlotVisualsSig = nil;
     self->_dockSelectionLensHidden = NO;
     self->_feedNeedsPostMotionSync = NO;
@@ -11595,8 +12988,8 @@ static void FQXRefreshAllAudioPlaySheets(void);
             [inter applyDockItemImagesToItems:tabBar.items];
             [inter syncSelectionExclusivityAnimated:NO];
             [inter ensureDockZOrderInBar:inter->_bar];
-            if ([inter usesFeedMotion] && !(inter->_feedDisplayLink && !inter->_feedDisplayLink.paused)) {
-                [inter applyFeedMotion:inter->_feedSpring.progress];
+            if ([inter usesFeedMotion] && ![inter feedPhysicsActive]) {
+                [inter applyFeedMotionExact:inter->_feedProgress exact:YES];
             }
             FQXAuditVisibleDockGlassLayers(inter->_bar, inter->_proxy, tabBar, showDetached ? inter->_detachedButton : nil);
         } else if (inter->_proxy) {
@@ -13291,27 +14684,21 @@ static BOOL FQXHasMountedAudioPlayVCInWindow(UIWindow *win) {
 static void (*OrigWindowSendEventForFeedMotion)(id, SEL, id);
 static void HookWindowSendEventForFeedMotion(UIWindow *win, SEL cmd, UIEvent *event) {
     if (event.type == UIEventTypeTouches) {
+        uint32_t flags = FQXFastDockFlags();
+        FQXDockCollapseMode m = (FQXDockCollapseMode)((flags >> 1) & 0x7u);
+        BOOL wantFeed = ((flags & 1u) != 0u) && FQXDockCollapseModeUsesFeedMotion(m) && FQXFeedMotionSupported();
+        if (wantFeed) {
+            [[FQXFeedDockPanController shared] observeTouchEvent:event inWindow:win];
+        }
         BOOL sawEnded = NO;
-        BOOL checkedFeed = NO;
-        BOOL wantFeed = NO;
         NSSet<UITouch *> *touches = [event touchesForWindow:win];
         for (UITouch *touch in touches) {
-            UITouchPhase phase = touch.phase;
-            if (phase == UITouchPhaseBegan) {
-                if (!checkedFeed) {
-                    checkedFeed = YES;
-                    uint32_t flags = FQXFastDockFlags();
-                    FQXDockCollapseMode m = (FQXDockCollapseMode)((flags >> 1) & 0x7u);
-                    wantFeed = ((flags & 1u) != 0u) && FQXDockCollapseModeUsesFeedMotion(m) && FQXFeedMotionSupported();
-                }
-                if (wantFeed) {
-                    [[FQXFeedDockPanController shared] prepareForTouchOnView:touch.view];
-                }
-            } else if (phase == UITouchPhaseEnded) {
+            if (touch.phase == UITouchPhaseEnded) {
                 sawEnded = YES;
+                break;
             }
         }
-        if (sawEnded && ((FQXFastDockFlags() & (1u << 4)) != 0u) &&
+        if (sawEnded && ((flags & (1u << 4)) != 0u) &&
             FQXHasMountedAudioPlayVCInWindow(win) &&
             FQXFindVisibleAudioPlayVCInWindow(win) != nil) {
             static CFTimeInterval lastAudioTapScan = 0.0;
@@ -13849,14 +15236,16 @@ static const char FQXK_FQXDramaSavedTitleOrigAttrKey = 0;
 #define FQXDramaSavedTitleOrigAttrKey ((const void *)&FQXK_FQXDramaSavedTitleOrigAttrKey)
 static const char FQXK_FQXDramaSavedTitleStrippedKey = 0;
 #define FQXDramaSavedTitleStrippedKey ((const void *)&FQXK_FQXDramaSavedTitleStrippedKey)
-static const char FQXK_FQXDramaSavedBadgeShiftFrameKey = 0;
-#define FQXDramaSavedBadgeShiftFrameKey ((const void *)&FQXK_FQXDramaSavedBadgeShiftFrameKey)
-static const char FQXK_FQXDramaBadgeShiftedKey = 0;
-#define FQXDramaBadgeShiftedKey ((const void *)&FQXK_FQXDramaBadgeShiftedKey)
-static const char FQXK_FQXDramaTitleDropBaseTyKey = 0;
-#define FQXDramaTitleDropBaseTyKey ((const void *)&FQXK_FQXDramaTitleDropBaseTyKey)
-static const char FQXK_FQXDramaTitleDropAppliedTyKey = 0;
-#define FQXDramaTitleDropAppliedTyKey ((const void *)&FQXK_FQXDramaTitleDropAppliedTyKey)
+static const char FQXK_FQXDramaBaseTransformKey = 0;
+#define FQXDramaBaseTransformKey ((const void *)&FQXK_FQXDramaBaseTransformKey)
+static const char FQXK_FQXDramaBadgeShiftTxKey = 0;
+#define FQXDramaBadgeShiftTxKey ((const void *)&FQXK_FQXDramaBadgeShiftTxKey)
+static const char FQXK_FQXDramaTitleDropTyKey = 0;
+#define FQXDramaTitleDropTyKey ((const void *)&FQXK_FQXDramaTitleDropTyKey)
+static const char FQXK_FQXDramaProgressDockTyKey = 0;
+#define FQXDramaProgressDockTyKey ((const void *)&FQXK_FQXDramaProgressDockTyKey)
+static const char FQXK_FQXDramaProgressBalanceCacheKey = 0;
+#define FQXDramaProgressBalanceCacheKey ((const void *)&FQXK_FQXDramaProgressBalanceCacheKey)
 static const char FQXK_FQXDramaInfoOverlaysDiagKey = 0;
 #define FQXDramaInfoOverlaysDiagKey ((const void *)&FQXK_FQXDramaInfoOverlaysDiagKey)
 static BOOL FQXDramaHideSeriesTagEnabled(void) {
@@ -14211,6 +15600,66 @@ static NSHashTable<UIView *> *FQXTrackedDramaAuthorViews(void) {
     return table;
 }
 
+static NSHashTable<UIView *> *FQXTrackedDramaProgressBalancedViews(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static void FQXSetDramaComposedOffset(UIView *view, const void *componentKey, CGFloat value) {
+    if (![view isKindOfClass:UIView.class] || !componentKey) return;
+    if (!isfinite(value)) value = 0.0;
+    NSValue *baseVal = objc_getAssociatedObject(view, FQXDramaBaseTransformKey);
+    if (!baseVal && fabs(value) < 1e-4) {
+        objc_setAssociatedObject(view, componentKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    CGAffineTransform base = baseVal ? baseVal.CGAffineTransformValue : view.transform;
+    if (!baseVal) {
+        objc_setAssociatedObject(view, FQXDramaBaseTransformKey, [NSValue valueWithCGAffineTransform:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    objc_setAssociatedObject(view, componentKey, (fabs(value) >= 1e-4) ? @(value) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSNumber *bTx = objc_getAssociatedObject(view, FQXDramaBadgeShiftTxKey);
+    NSNumber *dTy = objc_getAssociatedObject(view, FQXDramaTitleDropTyKey);
+    NSNumber *pTy = objc_getAssociatedObject(view, FQXDramaProgressDockTyKey);
+    CGFloat sumTx = bTx ? (CGFloat)bTx.doubleValue : 0.0;
+    CGFloat sumTy = (dTy ? (CGFloat)dTy.doubleValue : 0.0) + (pTy ? (CGFloat)pTy.doubleValue : 0.0);
+    if (fabs(sumTx) < 1e-4 && fabs(sumTy) < 1e-4) {
+        if (!CGAffineTransformEqualToTransform(view.transform, base)) {
+            view.transform = base;
+        }
+        objc_setAssociatedObject(view, FQXDramaBaseTransformKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        CGAffineTransform target = base;
+        target.tx += sumTx;
+        target.ty += sumTy;
+        CGAffineTransform cur = view.transform;
+        if (fabs(cur.a - target.a) > 1e-4 || fabs(cur.b - target.b) > 1e-4 ||
+            fabs(cur.c - target.c) > 1e-4 || fabs(cur.d - target.d) > 1e-4 ||
+            fabs(cur.tx - target.tx) > 0.15 || fabs(cur.ty - target.ty) > 0.15) {
+            view.transform = target;
+        }
+    }
+}
+
+static CGRect FQXDramaUntransformedRectInControl(UIView *view, UIView *control) {
+    if (![view isKindOfClass:UIView.class] || ![control isKindOfClass:UIView.class]) return CGRectZero;
+    CGRect r = [view convertRect:view.bounds toView:control];
+    CGFloat sumTx = 0.0, sumTy = 0.0;
+    for (UIView *cur = view; cur && cur != control; cur = cur.superview) {
+        NSNumber *bTx = objc_getAssociatedObject(cur, FQXDramaBadgeShiftTxKey);
+        NSNumber *dTy = objc_getAssociatedObject(cur, FQXDramaTitleDropTyKey);
+        NSNumber *pTy = objc_getAssociatedObject(cur, FQXDramaProgressDockTyKey);
+        if (bTx) sumTx += (CGFloat)bTx.doubleValue;
+        if (dTy) sumTy += (CGFloat)dTy.doubleValue;
+        if (pTy) sumTy += (CGFloat)pTy.doubleValue;
+    }
+    r.origin.x -= sumTx;
+    r.origin.y -= sumTy;
+    return r;
+}
+
 static BOOL FQXDramaClassShouldSkipInfoScan(UIView *view) {
     NSString *clsName = NSStringFromClass(view.class) ?: @"";
     return [clsName containsString:@"RightInteraction"] ||
@@ -14398,27 +15847,20 @@ static void FQXDramaRestoreTitleAttr(UIView *titleView) {
 
 static void FQXDramaRestoreTitleShift(UIView *view) {
     if (!view) return;
-    if ([objc_getAssociatedObject(view, FQXDramaBadgeShiftedKey) boolValue]) {
-        NSValue *savedF = objc_getAssociatedObject(view, FQXDramaSavedBadgeShiftFrameKey);
-        if (savedF) view.frame = savedF.CGRectValue;
-        objc_setAssociatedObject(view, FQXDramaBadgeShiftedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(view, FQXDramaSavedBadgeShiftFrameKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    FQXSetDramaComposedOffset(view, FQXDramaBadgeShiftTxKey, 0.0);
 }
 
 static void FQXDramaRestoreTitleDrop(UIView *view) {
     if (!view) return;
-    NSNumber *applied = objc_getAssociatedObject(view, FQXDramaTitleDropAppliedTyKey);
-    if (applied) {
-        NSNumber *base = objc_getAssociatedObject(view, FQXDramaTitleDropBaseTyKey);
-        CGFloat baseTy = base ? base.doubleValue : 0.0;
-        CGAffineTransform tf = view.transform;
-        if (fabs(tf.ty - applied.doubleValue) <= 1.5) {
-            tf.ty = baseTy;
-            view.transform = tf;
+    FQXSetDramaComposedOffset(view, FQXDramaTitleDropTyKey, 0.0);
+}
+
+static void FQXSuspendDramaProgressDockShiftForControl(UIView *control) {
+    if (![control isKindOfClass:UIView.class]) return;
+    for (UIView *v in FQXTrackedDramaProgressBalancedViews().allObjects) {
+        if (v.superview && [v isDescendantOfView:control]) {
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, 0.0);
         }
-        objc_setAssociatedObject(view, FQXDramaTitleDropBaseTyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(view, FQXDramaTitleDropAppliedTyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
@@ -14449,6 +15891,8 @@ static void FQXResetDramaInfoOverlayStateForControl(UIView *control) {
             FQXDramaApplyTrackedHidden(v, FQXDramaAuthorHiddenByUsKey, NO, inPinch);
         }
     }
+    FQXSuspendDramaProgressDockShiftForControl(control);
+    objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 typedef struct {
@@ -14473,7 +15917,7 @@ static void FQXScanDramaInfoLabelsDepth(UIView *node,
         return;
     }
 
-    CGRect inCtrl = [node convertRect:node.bounds toView:control];
+    CGRect inCtrl = FQXDramaUntransformedRectInControl(node, control);
     if (depth > 0 && CGRectGetHeight(inCtrl) >= 10.0 && CGRectGetMaxY(inCtrl) >= ctrlH * 0.42 &&
         CGRectGetMinX(inCtrl) <= ctrlW * 0.72) {
         BOOL isTextLeaf = [node isKindOfClass:UILabel.class] ||
@@ -14491,7 +15935,7 @@ static void FQXScanDramaInfoLabelsDepth(UIView *node,
                 if (([t containsString:@"展开"] || [t containsString:@"热评"] ||
                      FQXDramaStringStartsWithEpisodePrefix(t)) &&
                     ![t containsString:@"观看完整"] && ![t containsString:@"选集"]) {
-                    if (!outRes->descLabel || CGRectGetMinY(inCtrl) < CGRectGetMinY([outRes->descLabel convertRect:outRes->descLabel.bounds toView:control])) {
+                    if (!outRes->descLabel || CGRectGetMinY(inCtrl) < CGRectGetMinY(FQXDramaUntransformedRectInControl(outRes->descLabel, control))) {
                         outRes->descLabel = node;
                     }
                     return;
@@ -14602,7 +16046,7 @@ static void FQXCollectDramaGenreTagLabelsDepth(UIView *node,
     if (node == titleLabel || node == descLabel) return;
     if (depth > 0 && FQXDramaClassShouldSkipInfoScan(node)) return;
 
-    CGRect inCtrl = [node convertRect:node.bounds toView:control];
+    CGRect inCtrl = FQXDramaUntransformedRectInControl(node, control);
     if ([node isKindOfClass:UILabel.class]) {
         UILabel *lbl = (UILabel *)node;
         NSString *t = lbl.text.length ? lbl.text : lbl.attributedText.string;
@@ -14714,6 +16158,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
 
     // 2. Drama Title Prefix Badge (上新 / 爆款 / 热播 / etc.)
     NSString *badgeMode = @"none";
+    NSMutableSet<UIView *> *activeShiftTargets = [NSMutableSet setWithCapacity:4];
     if (hideTitleBadge && res.titleLabel) {
         UIView *titleLbl = res.titleLabel;
         NSAttributedString *curAttr = FQXDramaAttributedTextOfView(titleLbl);
@@ -14738,17 +16183,15 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
         // Also check separate sibling badge view immediately to the left of titleLbl on the same row
         UIView *titleParent = titleLbl.superview;
         if (titleParent && titleParent != control) {
-            CGRect titleInParent = titleLbl.frame;
-            if ([objc_getAssociatedObject(titleLbl, FQXDramaBadgeShiftedKey) boolValue]) {
-                NSValue *sf = objc_getAssociatedObject(titleLbl, FQXDramaSavedBadgeShiftFrameKey);
-                if (sf) titleInParent = sf.CGRectValue;
-            }
-            CGFloat titleMidY = CGRectGetMidY(titleInParent);
-            CGFloat titleMinX = CGRectGetMinX(titleInParent);
+            CGRect titleRectInCtrl = FQXDramaUntransformedRectInControl(titleLbl, control);
+            CGFloat titleMidY = CGRectGetMidY(titleRectInCtrl);
+            CGFloat titleMinX = CGRectGetMinX(titleRectInCtrl);
+            CGFloat titleMaxX = CGRectGetMaxX(titleRectInCtrl);
             UIView *leftBadge = nil;
+            CGRect leftBadgeRect = CGRectZero;
             for (UIView *sib in titleParent.subviews) {
                 if (sib == titleLbl || [sib isDescendantOfView:titleLbl] || [titleLbl isDescendantOfView:sib]) continue;
-                CGRect sf = sib.frame;
+                CGRect sf = FQXDramaUntransformedRectInControl(sib, control);
                 CGFloat sw = CGRectGetWidth(sf);
                 CGFloat sh = CGRectGetHeight(sf);
                 if (sw < 14.0 || sw > 78.0 || sh < 12.0 || sh > 32.0) continue;
@@ -14758,6 +16201,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 BOOL isLeftOfTitle = (CGRectGetMaxX(sf) <= titleMinX + 8.0) && (CGRectGetMinX(sf) < titleMinX - 4.0);
                 if (isLeftOfTitle || FQXDramaIsKnownTitleBadgeToken(st)) {
                     leftBadge = sib;
+                    leftBadgeRect = sf;
                     break;
                 }
             }
@@ -14766,35 +16210,21 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 FQXDramaApplyTrackedHidden(leftBadge, FQXDramaTitleBadgeHiddenByUsKey, YES, inPinchClean);
                 badgeMode = @"sibling_view";
                 if (![titleParent isKindOfClass:UIStackView.class]) {
-                    CGFloat shiftX = titleMinX - CGRectGetMinX(leftBadge.frame);
+                    CGFloat shiftX = titleMinX - CGRectGetMinX(leftBadgeRect);
                     if (shiftX >= 12.0 && shiftX <= 92.0) {
-                        if (![objc_getAssociatedObject(titleLbl, FQXDramaBadgeShiftedKey) boolValue]) {
-                            objc_setAssociatedObject(titleLbl, FQXDramaSavedBadgeShiftFrameKey, [NSValue valueWithCGRect:titleLbl.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                        }
-                        CGRect tf = titleInParent;
-                        tf.origin.x -= shiftX;
-                        titleLbl.frame = tf;
-                        objc_setAssociatedObject(titleLbl, FQXDramaBadgeShiftedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        FQXSetDramaComposedOffset(titleLbl, FQXDramaBadgeShiftTxKey, -shiftX);
+                        [activeShiftTargets addObject:titleLbl];
                         [FQXTrackedDramaShiftedTitles() addObject:titleLbl];
                         // Shift any small trailing '>' chevron sibling on the same row left by the same delta
                         for (UIView *sib in titleParent.subviews) {
                             if (sib == titleLbl || sib == leftBadge) continue;
-                            CGRect sf = sib.frame;
-                            if ([objc_getAssociatedObject(sib, FQXDramaBadgeShiftedKey) boolValue]) {
-                                NSValue *sv = objc_getAssociatedObject(sib, FQXDramaSavedBadgeShiftFrameKey);
-                                if (sv) sf = sv.CGRectValue;
-                            }
+                            CGRect sf = FQXDramaUntransformedRectInControl(sib, control);
                             if (CGRectGetWidth(sf) <= 24.0 && CGRectGetHeight(sf) <= 28.0 &&
                                 fabs(CGRectGetMidY(sf) - titleMidY) <= 10.0 &&
-                                CGRectGetMinX(sf) >= CGRectGetMaxX(titleInParent) - 6.0 &&
-                                CGRectGetMinX(sf) <= CGRectGetMaxX(titleInParent) + 16.0) {
-                                if (![objc_getAssociatedObject(sib, FQXDramaBadgeShiftedKey) boolValue]) {
-                                    objc_setAssociatedObject(sib, FQXDramaSavedBadgeShiftFrameKey, [NSValue valueWithCGRect:sib.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                                }
-                                CGRect moved = sf;
-                                moved.origin.x -= shiftX;
-                                sib.frame = moved;
-                                objc_setAssociatedObject(sib, FQXDramaBadgeShiftedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                CGRectGetMinX(sf) >= titleMaxX - 6.0 &&
+                                CGRectGetMinX(sf) <= titleMaxX + 16.0) {
+                                FQXSetDramaComposedOffset(sib, FQXDramaBadgeShiftTxKey, -shiftX);
+                                [activeShiftTargets addObject:sib];
                                 [FQXTrackedDramaShiftedTitles() addObject:sib];
                             }
                         }
@@ -14802,10 +16232,16 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 }
             }
         }
+        for (UIView *v in FQXTrackedDramaShiftedTitles().allObjects) {
+            if (v.superview && [v isDescendantOfView:control] && ![activeShiftTargets containsObject:v]) {
+                FQXDramaRestoreTitleShift(v);
+            }
+        }
     }
 
     // 3. Genre / Season / Actor Tag Row (逆袭 / 都市日常 / 第2季 / 奇幻脑洞 / 演员...)
     NSUInteger hiddenGenreCount = 0;
+    NSMutableSet<UIView *> *activeDropTargets = [NSMutableSet setWithCapacity:8];
     if (hideGenreTags && res.titleLabel) {
         UIView *titleRow = res.titleLabel;
         if (titleRow.superview && titleRow.superview != control && titleRow.superview != baseInfo &&
@@ -14813,17 +16249,11 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
             (!res.descLabel || ![res.descLabel isDescendantOfView:titleRow.superview])) {
             titleRow = titleRow.superview;
         }
-        // Read titleRow geometry in control space WITHOUT our own temporary titleDrop offset
-        CGRect titleRectInCtrl = [titleRow convertRect:titleRow.bounds toView:control];
-        NSNumber *appliedDrop = objc_getAssociatedObject(titleRow, FQXDramaTitleDropAppliedTyKey);
-        NSNumber *baseDrop = objc_getAssociatedObject(titleRow, FQXDramaTitleDropBaseTyKey);
-        if (appliedDrop) {
-            CGFloat extraTy = appliedDrop.doubleValue - (baseDrop ? baseDrop.doubleValue : 0.0);
-            titleRectInCtrl.origin.y -= extraTy;
-        }
+        CGRect titleRectInCtrl = FQXDramaUntransformedRectInControl(titleRow, control);
+        CGFloat titleMinY = CGRectGetMinY(titleRectInCtrl);
         CGFloat titleMaxY = CGRectGetMaxY(titleRectInCtrl);
         BOOL hasDesc = (res.descLabel != nil);
-        CGFloat descMinY = hasDesc ? CGRectGetMinY([res.descLabel convertRect:res.descLabel.bounds toView:control]) : CGFLOAT_MAX;
+        CGFloat descMinY = hasDesc ? CGRectGetMinY(FQXDramaUntransformedRectInControl(res.descLabel, control)) : CGFLOAT_MAX;
 
         NSMutableArray<UIView *> *tagTargets = [NSMutableArray array];
         // First check known host tag-container properties on baseInfoView
@@ -14838,7 +16268,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 if (![cand isKindOfClass:UIView.class] || cand == titleRow || cand == res.titleLabel ||
                     cand == res.descLabel || [res.titleLabel isDescendantOfView:cand] ||
                     (res.descLabel && [res.descLabel isDescendantOfView:cand])) continue;
-                CGRect cf = [cand convertRect:cand.bounds toView:control];
+                CGRect cf = FQXDramaUntransformedRectInControl(cand, control);
                 if (CGRectGetHeight(cf) >= 14.0 && CGRectGetHeight(cf) <= 40.0 &&
                     CGRectGetMinY(cf) >= titleMaxY - 4.0 &&
                     (!hasDesc || CGRectGetMaxY(cf) <= descMinY + 6.0) &&
@@ -14856,7 +16286,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
             for (UIView *lbl in tagLabels) {
                 UIView *best = lbl;
                 for (UIView *cur = lbl.superview; cur && cur != control && cur != baseInfo; cur = cur.superview) {
-                    CGRect cf = [cur convertRect:cur.bounds toView:control];
+                    CGRect cf = FQXDramaUntransformedRectInControl(cur, control);
                     if (CGRectGetHeight(cf) < 14.0 || CGRectGetHeight(cf) > 40.0) break;
                     if (CGRectGetMinY(cf) < titleMaxY - 4.0) break;
                     if (hasDesc && CGRectGetMaxY(cf) > descMinY + 6.0) break;
@@ -14881,34 +16311,183 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
             CGFloat tagMinY = CGFLOAT_MAX, tagMaxY = -CGFLOAT_MAX;
             for (UIView *tView in tagTargets) {
                 if ([tView.superview isKindOfClass:UIStackView.class]) insideStack = YES;
-                CGRect tf = [tView convertRect:tView.bounds toView:control];
+                CGRect tf = FQXDramaUntransformedRectInControl(tView, control);
                 if (CGRectGetMinY(tf) < tagMinY) tagMinY = CGRectGetMinY(tf);
                 if (CGRectGetMaxY(tf) > tagMaxY) tagMaxY = CGRectGetMaxY(tf);
                 [FQXTrackedDramaGenreTags() addObject:tView];
                 FQXDramaApplyTrackedHidden(tView, FQXDramaGenreTagHiddenByUsKey, YES, inPinchClean);
                 hiddenGenreCount++;
             }
-            // Smoothly collapse vertical gap between title and synopsis when not inside a UIStackView
+            // Smoothly collapse vertical gap as ONE rigid unit: titleRow + same-row companions
+            // ("上新" badge, ">" chevron) + above-title left stack ("原著《...》 >", "弹").
+            CGFloat desiredDrop = (CGFloat)FQXDramaTitleDropCompute(hasDesc ? 1 : 0, titleMaxY, descMinY, tagMinY, tagMaxY);
             if (!insideStack && titleRow && ![titleRow.superview isKindOfClass:UIStackView.class] &&
-                tagMaxY > tagMinY) {
-                CGFloat desiredDrop = hasDesc
-                    ? (descMinY - titleMaxY - 7.0)
-                    : ((tagMaxY - tagMinY) + 6.0);
-                if (desiredDrop >= 14.0 && desiredDrop <= 38.0) {
-                    NSNumber *savedBase = objc_getAssociatedObject(titleRow, FQXDramaTitleDropBaseTyKey);
-                    CGFloat baseTy = savedBase ? savedBase.doubleValue : titleRow.transform.ty;
-                    if (!savedBase) {
-                        objc_setAssociatedObject(titleRow, FQXDramaTitleDropBaseTyKey, @(baseTy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                desiredDrop >= 6.0) {
+                NSMutableArray<UIView *> *dropCandidates = [NSMutableArray arrayWithCapacity:8];
+                UIView *leftContainer = [baseInfo isKindOfClass:UIView.class] ? FQXRawIvarObj(baseInfo, "_leftContainerView") : nil;
+                UIView *railView = FQXRawIvarObj(control, "_progressContainer") ?: FQXRawIvarObj(control, "_progressView");
+                UIView *aboveProg = FQXRawIvarObj(control, "_insertAboveProgressView") ?: FQXRawIvarObj(control, "_aboveProgressView");
+                UIView *bookCard = FQXRawIvarObj(control, "_bookCardView");
+
+                BOOL (^isForbiddenDropView)(UIView *) = ^BOOL(UIView *v) {
+                    if (![v isKindOfClass:UIView.class]) return YES;
+                    if (v == control || v == baseInfo || v == res.descLabel ||
+                        v == railView || v == aboveProg || v == bookCard) return YES;
+                    if (res.descLabel && ([res.descLabel isDescendantOfView:v] || [v isDescendantOfView:res.descLabel])) return YES;
+                    if (railView && [railView isDescendantOfView:v]) return YES;
+                    if (aboveProg && ([aboveProg isDescendantOfView:v] || [v isDescendantOfView:aboveProg])) return YES;
+                    for (UIView *tv in tagTargets) {
+                        if (v == tv || [tv isDescendantOfView:v] || [v isDescendantOfView:tv]) return YES;
                     }
-                    CGFloat targetTy = baseTy + desiredDrop;
-                    CGAffineTransform tf = titleRow.transform;
-                    if (fabs(tf.ty - targetTy) > 0.5) {
-                        tf.ty = targetTy;
-                        titleRow.transform = tf;
+                    NSString *cn = NSStringFromClass(v.class) ?: @"";
+                    if ([cn containsString:@"RightInteraction"] ||
+                        [cn containsString:@"ProgressView"] ||
+                        [cn containsString:@"PlayerBottomView"] ||
+                        [cn containsString:@"BottomDistribution"] ||
+                        [cn containsString:@"BottomInsertView"] ||
+                        [cn containsString:@"Gradient"] ||
+                        [cn containsString:@"FullScreen"] ||
+                        [cn containsString:@"Fullscreen"] ||
+                        [cn containsString:@"Loading"] ||
+                        [cn containsString:@"Error"] ||
+                        [cn containsString:@"Completion"] ||
+                        [cn containsString:@"FastPlay"] ||
+                        [cn containsString:@"Tips"] ||
+                        [cn containsString:@"BookCard"]) {
+                        return YES;
                     }
-                    objc_setAssociatedObject(titleRow, FQXDramaTitleDropAppliedTyKey, @(targetTy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                    [FQXTrackedDramaDroppedTitles() addObject:titleRow];
+                    if (FQXViewTreeContainsMediaSurface(v, 0)) return YES;
+                    return NO;
+                };
+
+                [dropCandidates addObject:titleRow];
+
+                // (a) Explicit title-row ivar companions on titleRow.superview / _leftContainerView
+                UIView *companionHosts[2] = { titleRow.superview, (leftContainer && leftContainer != titleRow.superview) ? leftContainer : nil };
+                const char *companionIvars[] = {
+                    "_arrowImageView", "_tagImageView", "_badgeView", "_prefixBadgeView",
+                    "_titleTagView", "_tagLabel", "_newTagView", "_hotTagView"
+                };
+                for (int hi = 0; hi < 2; ++hi) {
+                    UIView *host = companionHosts[hi];
+                    if (!host || host == control) continue;
+                    for (size_t ii = 0; ii < sizeof(companionIvars) / sizeof(*companionIvars); ++ii) {
+                        UIView *iv = FQXRawIvarObj(host, companionIvars[ii]);
+                        if (![iv isKindOfClass:UIView.class] || iv == titleRow || [iv isDescendantOfView:titleRow]) continue;
+                        if (isForbiddenDropView(iv) || [res.titleLabel isDescendantOfView:iv]) continue;
+                        if (ii == 0) {
+                            [dropCandidates addObject:iv];
+                        } else if (!iv.hidden && iv.alpha > 0.01) {
+                            CGRect ir = FQXDramaUntransformedRectInControl(iv, control);
+                            if (FQXDramaViewIsTitleRowCompanion(CGRectGetMinX(ir), CGRectGetMinY(ir),
+                                                                CGRectGetWidth(ir), CGRectGetHeight(ir),
+                                                                titleMinY, titleMaxY, ctrlW)) {
+                                [dropCandidates addObject:iv];
+                            }
+                        }
+                    }
                 }
+
+                // (b) Structural same-row companions ("上新" pill, trailing ">" chevron, icons)
+                __block void (^collectRowCompanions)(UIView *, NSInteger);
+                collectRowCompanions = ^(UIView *node, NSInteger depth) {
+                    if (!node || depth > 3) return;
+                    for (UIView *sub in node.subviews) {
+                        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
+                        if (sub.hidden || sub.alpha <= 0.01) continue;
+                        if (isForbiddenDropView(sub)) continue;
+                        if ([res.titleLabel isDescendantOfView:sub]) {
+                            collectRowCompanions(sub, depth + 1);
+                            continue;
+                        }
+                        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+                        if (FQXDramaViewIsTitleRowCompanion(CGRectGetMinX(sr), CGRectGetMinY(sr),
+                                                            CGRectGetWidth(sr), CGRectGetHeight(sr),
+                                                            titleMinY, titleMaxY, ctrlW)) {
+                            [dropCandidates addObject:sub];
+                        } else if (CGRectGetMaxY(sr) >= titleMinY - 16.0 && CGRectGetMinY(sr) <= titleMaxY + 16.0) {
+                            collectRowCompanions(sub, depth + 1);
+                        }
+                    }
+                };
+                if (titleRow.superview && titleRow.superview != control) {
+                    collectRowCompanions(titleRow.superview, 0);
+                }
+                if (scanRoot && scanRoot != titleRow.superview) {
+                    collectRowCompanions(scanRoot, 0);
+                }
+                collectRowCompanions = nil;
+
+                // (c) Above-title left stack ("原著《...》 >" RcmdReason, "弹" Danmaku, AboveLeftContainer)
+                __block void (^collectAboveLeftStack)(UIView *, NSInteger);
+                collectAboveLeftStack = ^(UIView *node, NSInteger depth) {
+                    if (!node || depth > 6) return;
+                    for (UIView *sub in node.subviews) {
+                        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
+                        if (sub.hidden || sub.alpha <= 0.01) continue;
+                        if (sub == railView || sub == aboveProg || sub == bookCard || sub == res.descLabel) continue;
+                        NSString *cn = NSStringFromClass(sub.class) ?: @"";
+                        if ([cn containsString:@"RightInteraction"] ||
+                            [cn containsString:@"ProgressView"] ||
+                            [cn containsString:@"PlayerBottomView"] ||
+                            [cn containsString:@"BottomDistribution"] ||
+                            [cn containsString:@"BottomInsertView"] ||
+                            [cn containsString:@"Gradient"] ||
+                            [cn containsString:@"FullScreen"] ||
+                            [cn containsString:@"Fullscreen"] ||
+                            [cn containsString:@"Loading"] ||
+                            [cn containsString:@"Error"] ||
+                            [cn containsString:@"Completion"] ||
+                            [cn containsString:@"FastPlay"] ||
+                            [cn containsString:@"Tips"] ||
+                            [cn containsString:@"BookCard"]) {
+                            continue;
+                        }
+                        if (FQXViewTreeContainsMediaSurface(sub, 0)) continue;
+                        BOOL containsCore = [res.titleLabel isDescendantOfView:sub] ||
+                                            (res.descLabel && [res.descLabel isDescendantOfView:sub]) ||
+                                            (railView && [railView isDescendantOfView:sub]) ||
+                                            (aboveProg && [aboveProg isDescendantOfView:sub]);
+                        if (containsCore) {
+                            collectAboveLeftStack(sub, depth + 1);
+                            continue;
+                        }
+                        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+                        if (FQXDramaViewIsAboveTitleLeftStack(CGRectGetMinX(sr), CGRectGetMinY(sr),
+                                                              CGRectGetWidth(sr), CGRectGetHeight(sr),
+                                                              titleMinY, ctrlW)) {
+                            if (!isForbiddenDropView(sub)) {
+                                [dropCandidates addObject:sub];
+                            }
+                        } else if (CGRectGetMaxY(sr) >= titleMinY - 180.0 && CGRectGetMinY(sr) <= titleMinY + 24.0) {
+                            collectAboveLeftStack(sub, depth + 1);
+                        }
+                    }
+                };
+                collectAboveLeftStack(control, 0);
+                collectAboveLeftStack = nil;
+
+                // (d) Deduplicate ancestor/descendant so no view ever receives double dropTy
+                for (UIView *cand in dropCandidates) {
+                    BOOL coveredByAncestor = NO;
+                    for (UIView *other in dropCandidates) {
+                        if (other != cand && [cand isDescendantOfView:other]) {
+                            coveredByAncestor = YES;
+                            break;
+                        }
+                    }
+                    if (!coveredByAncestor) {
+                        FQXSetDramaComposedOffset(cand, FQXDramaTitleDropTyKey, desiredDrop);
+                        [activeDropTargets addObject:cand];
+                        [FQXTrackedDramaDroppedTitles() addObject:cand];
+                    }
+                }
+            }
+        }
+        // Restore dropTy on any previously dropped views inside control no longer in activeDropTargets (e.g. cell reuse)
+        for (UIView *v in FQXTrackedDramaDroppedTitles().allObjects) {
+            if (v.superview && [v isDescendantOfView:control] && ![activeDropTargets containsObject:v]) {
+                FQXDramaRestoreTitleDrop(v);
             }
         }
     }
@@ -15106,10 +16685,396 @@ static void FQXRefreshAllDramaSeriesPills(void) {
     }
 }
 
+@interface FQXDramaProgressBalanceCache : NSObject
+@property(nonatomic, assign) BOOL valid;
+@property(nonatomic, assign) BOOL hasUpper;
+@property(nonatomic, assign) double trackTop;
+@property(nonatomic, assign) double trackBottom;
+@property(nonatomic, assign) double upperBottom;
+@property(nonatomic, assign) double ctrlMaxY;
+@property(nonatomic, weak) UIView *dockBar;
+@property(nonatomic, strong) NSHashTable<UIView *> *progressViews;
+@property(nonatomic, strong) NSHashTable<UIView *> *upperViews;
+@end
+
+@implementation FQXDramaProgressBalanceCache
+@end
+
+static BOOL FQXIsDramaProgressScrubbing(UIView *control, UIView *rail) {
+    UIGestureRecognizer *candidates[2] = {
+        rail ? (FQXRawIvarObj(rail, "_panGesture") ?: FQXObjGet(rail, "panGesture")) : nil,
+        control ? (FQXRawIvarObj(control, "_progressPanGesture") ?: FQXObjGet(control, "progressPanGesture")) : nil
+    };
+    for (int i = 0; i < 2; ++i) {
+        UIGestureRecognizer *gr = candidates[i];
+        if ([gr isKindOfClass:UIGestureRecognizer.class] &&
+            (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged)) {
+            return YES;
+        }
+    }
+    if ([rail isKindOfClass:UIView.class]) {
+        for (UIGestureRecognizer *gr in rail.gestureRecognizers) {
+            if ([gr isKindOfClass:UIPanGestureRecognizer.class] &&
+                (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged)) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static CGFloat FQXComputeNormalizedDockTopInControl(UIView *control, UIWindow *win, CGFloat dockWinY) {
+    UIScrollView *scroll = nil;
+    UIView *cell = nil;
+    Class playerCellCls = objc_lookUpClass("FQVShortVideoPlayerCellView");
+    for (UIView *cur = control.superview; cur; cur = cur.superview) {
+        if (!cell && ([cur isKindOfClass:UICollectionViewCell.class] ||
+                      [cur isKindOfClass:UITableViewCell.class] ||
+                      (playerCellCls && [cur isKindOfClass:playerCellCls]))) {
+            cell = cur;
+        }
+        if ([cur isKindOfClass:UICollectionView.class] || [cur isKindOfClass:UITableView.class]) {
+            scroll = (UIScrollView *)cur;
+            break;
+        }
+    }
+    if (scroll && cell) {
+        CGFloat viewportWinY = CGRectGetMinY([scroll convertRect:scroll.bounds toView:win]);
+        CGFloat ctrlInCellY = CGRectGetMinY([control convertRect:control.bounds toView:cell]);
+        return (CGFloat)FQXProgressDockPageTop(dockWinY,
+                                               viewportWinY,
+                                               ctrlInCellY,
+                                               CGRectGetMinY(cell.bounds),
+                                               CGRectGetMinY(control.bounds));
+    }
+    return [control convertPoint:CGPointMake(0.0, dockWinY) fromView:win].y;
+}
+
+static BOOL FQXFindVisibleDramaTrackInControl(UIView *control, BOOL isOuter, UIView **outRail, CGRect *outTrackRect) {
+    if (outRail) *outRail = nil;
+    if (outTrackRect) *outTrackRect = CGRectZero;
+    UIView *rail = isOuter
+        ? (FQXRawIvarObj(control, "_progressView") ?: FQXObjGet(control, "progressView"))
+        : (FQXRawIvarObj(control, "_progressContainer") ?: FQXObjGet(control, "progressContainer"));
+    if (![rail isKindOfClass:UIView.class] || rail.hidden || rail.alpha <= 0.01) return NO;
+    CGFloat railW = CGRectGetWidth(rail.bounds);
+    if (railW < 80.0 || CGRectGetHeight(rail.bounds) <= 0.5) return NO;
+    if (outRail) *outRail = rail;
+
+    // 1. Verified outer progress bar metric selectors (matches AlignedGlass.m FQHDramaSpacing178R2)
+    Class outerProgCls = objc_lookUpClass("SSShortVideoOutterMultiGenreProgressView");
+    if (outerProgCls && [rail isKindOfClass:outerProgCls]) {
+        SEL wSel = sel_registerName("progressBgWidth");
+        SEL hSel = sel_registerName("progressBarHeight");
+        SEL ySel = sel_registerName("progressBarYWithHeight:");
+        Method mw = class_getInstanceMethod(object_getClass(rail), wSel);
+        Method mh = class_getInstanceMethod(object_getClass(rail), hSel);
+        Method my = class_getInstanceMethod(object_getClass(rail), ySel);
+        if (mw && mh && my &&
+            strcmp(method_getTypeEncoding(mw), "d16@0:8") == 0 &&
+            strcmp(method_getTypeEncoding(mh), "d16@0:8") == 0 &&
+            strcmp(method_getTypeEncoding(my), "d24@0:8d16") == 0) {
+            double bw = ((double (*)(id, SEL))objc_msgSend)(rail, wSel);
+            double bh = ((double (*)(id, SEL))objc_msgSend)(rail, hSel);
+            double by = ((double (*)(id, SEL, double))objc_msgSend)(rail, ySel, bh);
+            if (isfinite(bw) && isfinite(bh) && isfinite(by) && bw >= railW * 0.45 && bh > 0.5 && bh <= 8.0) {
+                CGRect railRectInCtrl = FQXDramaUntransformedRectInControl(rail, control);
+                CGRect localConverted = [rail convertRect:CGRectMake(16.0, by, bw, bh) toView:control];
+                CGRect rawRailConverted = [rail convertRect:rail.bounds toView:control];
+                localConverted.origin.x += (railRectInCtrl.origin.x - rawRailConverted.origin.x);
+                localConverted.origin.y += (railRectInCtrl.origin.y - rawRailConverted.origin.y);
+                if (outTrackRect) *outTrackRect = localConverted;
+                return YES;
+            }
+        }
+    }
+
+    // 2. Named background track subviews (FQVShortVideoProgressView)
+    UIView *namedTracks[2] = {
+        FQXObjGet(rail, "customizedProgressBarBackgroundView"),
+        FQXObjGet(rail, "progressBarBackgroundView")
+    };
+    for (int i = 0; i < 2; ++i) {
+        UIView *tv = namedTracks[i];
+        if (![tv isKindOfClass:UIView.class] || tv.hidden || tv.alpha <= 0.01) continue;
+        CGRect tr = FQXDramaUntransformedRectInControl(tv, control);
+        if (CGRectGetWidth(tr) >= railW * 0.45 && CGRectGetHeight(tr) >= 1.0 && CGRectGetHeight(tr) <= 8.0) {
+            if (outTrackRect) *outTrackRect = tr;
+            return YES;
+        }
+    }
+
+    // 3. Structural scan inside rail (depth <= 3) for wide thin horizontal track bar
+    __block CGRect foundRect = CGRectZero;
+    __block BOOL found = NO;
+    __block void (^scanTrack)(UIView *, NSInteger);
+    scanTrack = ^(UIView *node, NSInteger depth) {
+        if (!node || depth > 3 || found) return;
+        for (UIView *sub in node.subviews) {
+            if (sub.hidden || sub.alpha <= 0.01) continue;
+            CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+            if (CGRectGetWidth(sr) >= railW * 0.45 && CGRectGetHeight(sr) >= 1.0 && CGRectGetHeight(sr) <= 8.0) {
+                foundRect = sr;
+                found = YES;
+                return;
+            }
+            scanTrack(sub, depth + 1);
+            if (found) return;
+        }
+    };
+    scanTrack(rail, 0);
+    scanTrack = nil;
+    if (found) {
+        if (outTrackRect) *outTrackRect = foundRect;
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL FQXFindVisibleUpperBottomInControl(UIView *control, BOOL isOuter, CGFloat trackTop,
+                                               UIView **outUpperEntry, CGFloat *outUpperBottom) {
+    if (outUpperEntry) *outUpperEntry = nil;
+    if (outUpperBottom) *outUpperBottom = 0.0;
+    UIView *entry = isOuter
+        ? (FQXRawIvarObj(control, "_aboveProgressView") ?: FQXObjGet(control, "aboveProgressView"))
+        : (FQXRawIvarObj(control, "_insertAboveProgressView") ?: FQXObjGet(control, "insertAboveProgressView"));
+    if (![entry isKindOfClass:UIView.class] || entry.hidden || entry.alpha <= 0.01) return NO;
+    CGRect entryRect = FQXDramaUntransformedRectInControl(entry, control);
+    if (CGRectGetWidth(entryRect) < 60.0 || CGRectGetHeight(entryRect) < 16.0) return NO;
+
+    __block BOOL foundGlass = NO;
+    __block CGFloat bestGlassBottom = -CGFLOAT_MAX;
+    __block BOOL foundContent = NO;
+    __block CGFloat bestContentBottom = -CGFLOAT_MAX;
+    __block void (^scanUpper)(UIView *, NSInteger);
+    scanUpper = ^(UIView *node, NSInteger depth) {
+        if (!node || depth > 6) return;
+        if (node.hidden || node.alpha <= 0.01) return;
+        CGRect r = FQXDramaUntransformedRectInControl(node, control);
+        CGFloat w = CGRectGetWidth(r);
+        CGFloat h = CGRectGetHeight(r);
+        CGFloat maxY = CGRectGetMaxY(r);
+        if (w >= 96.0 && h >= 22.0 && h <= 64.0 &&
+            maxY <= trackTop + 6.0 && maxY >= trackTop - 64.0) {
+            if ([node isKindOfClass:UIVisualEffectView.class]) {
+                if (maxY > bestGlassBottom) {
+                    bestGlassBottom = maxY;
+                    foundGlass = YES;
+                }
+            } else if (depth > 0 && ([node isKindOfClass:UIButton.class] ||
+                                     node.layer.cornerRadius >= 8.0 ||
+                                     (node.backgroundColor && CGColorGetAlpha(node.backgroundColor.CGColor) > 0.02))) {
+                if (maxY > bestContentBottom) {
+                    bestContentBottom = maxY;
+                    foundContent = YES;
+                }
+            }
+        }
+        for (UIView *sub in node.subviews) {
+            scanUpper(sub, depth + 1);
+        }
+    };
+    scanUpper(entry, 0);
+    scanUpper = nil;
+
+    if (foundGlass) {
+        if (outUpperEntry) *outUpperEntry = entry;
+        if (outUpperBottom) *outUpperBottom = bestGlassBottom;
+        return YES;
+    }
+    if (foundContent) {
+        if (outUpperEntry) *outUpperEntry = entry;
+        if (outUpperBottom) *outUpperBottom = bestContentBottom;
+        return YES;
+    }
+    if (CGRectGetHeight(entryRect) >= 22.0 && CGRectGetHeight(entryRect) <= 68.0 &&
+        CGRectGetMaxY(entryRect) <= trackTop + 6.0 && CGRectGetMaxY(entryRect) >= trackTop - 54.0) {
+        BOOL hasVisibleChild = NO;
+        for (UIView *sub in entry.subviews) {
+            if (!sub.hidden && sub.alpha > 0.01 &&
+                CGRectGetWidth(sub.bounds) > 20.0 && CGRectGetHeight(sub.bounds) > 10.0) {
+                hasVisibleChild = YES;
+                break;
+            }
+        }
+        if (hasVisibleChild) {
+            if (outUpperEntry) *outUpperEntry = entry;
+            if (outUpperBottom) *outUpperBottom = CGRectGetMaxY(entryRect);
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void FQXApplyDramaProgressBalanceSolution(UIView *control, FQXDramaProgressBalanceCache *cache, CGFloat dockTopInCtrl) {
+    if (!control || !cache || !cache.valid) return;
+    UIWindow *win = control.window;
+    CGFloat safeBottom = win ? win.safeAreaInsets.bottom : 0.0;
+    CGFloat safeBottomLimit = (CGFloat)cache.ctrlMaxY - MAX(safeBottom * 0.55, 16.0);
+    FQXDramaProgressDockLayout sol = FQXSolveDramaProgressDockLayout(cache.trackTop,
+                                                                     cache.trackBottom,
+                                                                     (double)dockTopInCtrl,
+                                                                     (double)safeBottomLimit,
+                                                                     cache.hasUpper ? 1 : 0,
+                                                                     cache.upperBottom);
+    if (!sol.valid) return;
+    for (UIView *v in cache.progressViews) {
+        if (v.superview) {
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, (CGFloat)sol.progressShiftY);
+            [FQXTrackedDramaProgressBalancedViews() addObject:v];
+        }
+    }
+    for (UIView *v in cache.upperViews) {
+        if (v.superview) {
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, (CGFloat)sol.upperShiftY);
+            [FQXTrackedDramaProgressBalancedViews() addObject:v];
+        }
+    }
+}
+
+static void FQXSyncDramaProgressDockBalanceForControl(UIView *control) {
+    if (![control isKindOfClass:UIView.class] || !control.window) return;
+    UIWindow *win = control.window;
+    CGFloat ctrlW = CGRectGetWidth(control.bounds);
+    CGFloat ctrlH = CGRectGetHeight(control.bounds);
+    if (ctrlW < 180.0 || ctrlH < 320.0 || CGRectGetWidth(win.bounds) >= CGRectGetHeight(win.bounds)) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    id player = FQXObjGet(control, "vPlayer");
+    if (player && FQXBoolGet(player, "isFullScreen", NO)) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+
+    UIView *dockBar = FQXFindDramaDockForControl(control);
+    CGFloat dockWinY = 0.0;
+    if (!dockBar || !FQXLiveDockTopInWindowForBar(dockBar, &dockWinY)) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+
+    Class outerCls = objc_lookUpClass("SSShortVideoOutterMultiGenreFeedControlView");
+    BOOL isOuter = (outerCls && [control isKindOfClass:outerCls]);
+    UIView *rail = nil;
+    CGRect trackRect = CGRectZero;
+    if (!FQXFindVisibleDramaTrackInControl(control, isOuter, &rail, &trackRect) || !rail) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (FQXIsDramaProgressScrubbing(control, rail)) return;
+
+    UIView *upperEntry = nil;
+    CGFloat upperBottom = 0.0;
+    BOOL hasUpper = FQXFindVisibleUpperBottomInControl(control, isOuter, CGRectGetMinY(trackRect), &upperEntry, &upperBottom);
+
+    NSHashTable<UIView *> *progSet = [NSHashTable weakObjectsHashTable];
+    [progSet addObject:rail];
+    UIView *floatView = FQXRawIvarObj(control, "_progressFloatView") ?: FQXObjGet(control, "progressFloatView");
+    if ([floatView isKindOfClass:UIView.class] && floatView != rail && ![floatView isDescendantOfView:rail]) {
+        [progSet addObject:floatView];
+    }
+
+    NSMutableArray<UIView *> *upperRaw = [NSMutableArray arrayWithCapacity:8];
+    if (upperEntry && upperEntry != rail && ![rail isDescendantOfView:upperEntry]) {
+        [upperRaw addObject:upperEntry];
+    }
+    UIView *baseInfo = FQXRawIvarObj(control, "_baseInfoView") ?: FQXObjGet(control, "baseInfoView");
+    if ([baseInfo isKindOfClass:UIView.class] && baseInfo != rail && ![rail isDescendantOfView:baseInfo]) {
+        CGRect br = FQXDramaUntransformedRectInControl(baseInfo, control);
+        if (CGRectGetHeight(br) <= ctrlH * 0.72) {
+            [upperRaw addObject:baseInfo];
+        } else {
+            for (UIView *sub in baseInfo.subviews) {
+                if (sub == rail || [rail isDescendantOfView:sub] || sub == floatView) continue;
+                NSString *scn = NSStringFromClass(sub.class) ?: @"";
+                if ([scn containsString:@"Gradient"] || [scn containsString:@"ProgressView"]) continue;
+                CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+                if (CGRectGetMaxY(sr) >= ctrlH * 0.40 && CGRectGetMinY(sr) >= ctrlH * 0.20) {
+                    [upperRaw addObject:sub];
+                }
+            }
+        }
+    }
+    const char *extraUpperIvars[] = { "_bookCardView", "_insertBelowVideoInfoContainerView" };
+    for (size_t i = 0; i < sizeof(extraUpperIvars) / sizeof(*extraUpperIvars); ++i) {
+        UIView *ev = FQXRawIvarObj(control, extraUpperIvars[i]);
+        if ([ev isKindOfClass:UIView.class] && ev != rail && ![rail isDescendantOfView:ev]) {
+            [upperRaw addObject:ev];
+        }
+    }
+    for (UIView *sub in control.subviews) {
+        if (sub == rail || sub == floatView || [rail isDescendantOfView:sub]) continue;
+        NSString *cn = NSStringFromClass(sub.class) ?: @"";
+        if ([cn containsString:@"RightInteraction"]) {
+            [upperRaw addObject:sub];
+        }
+    }
+
+    // Deduplicate ancestor/descendant across upperRaw and ensure disjoint from progSet
+    NSHashTable<UIView *> *upperSet = [NSHashTable weakObjectsHashTable];
+    for (UIView *cand in upperRaw) {
+        if ([progSet containsObject:cand]) continue;
+        BOOL dup = NO;
+        for (UIView *other in upperRaw) {
+            if (other != cand && [cand isDescendantOfView:other]) {
+                dup = YES;
+                break;
+            }
+        }
+        if (!dup) [upperSet addObject:cand];
+    }
+
+    // Restore dockTy on any stale views inside control no longer in progSet or upperSet
+    for (UIView *v in FQXTrackedDramaProgressBalancedViews().allObjects) {
+        if (v.superview && [v isDescendantOfView:control] &&
+            ![progSet containsObject:v] && ![upperSet containsObject:v]) {
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, 0.0);
+        }
+    }
+
+    FQXDramaProgressBalanceCache *cache = [FQXDramaProgressBalanceCache new];
+    cache.valid = YES;
+    cache.hasUpper = hasUpper;
+    cache.trackTop = CGRectGetMinY(trackRect);
+    cache.trackBottom = CGRectGetMaxY(trackRect);
+    cache.upperBottom = upperBottom;
+    cache.ctrlMaxY = CGRectGetMaxY(control.bounds);
+    cache.dockBar = dockBar;
+    cache.progressViews = progSet;
+    cache.upperViews = upperSet;
+    objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, cache, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    CGFloat dockTopInCtrl = FQXComputeNormalizedDockTopInControl(control, win, dockWinY);
+    FQXApplyDramaProgressBalanceSolution(control, cache, dockTopInCtrl);
+}
+
+static void FQXNotifyDramaControlsOfDockTopChange(UIView *bar) {
+    if (![bar isKindOfClass:UIView.class] || !bar.window) return;
+    CGFloat dockWinY = 0.0;
+    if (!FQXLiveDockTopInWindowForBar(bar, &dockWinY)) return;
+    UIWindow *win = bar.window;
+    for (UIView *ctrl in FQXTrackedDramaSeriesControls().allObjects) {
+        if (!ctrl.window || ctrl.window != win || ctrl.hidden) continue;
+        FQXDramaProgressBalanceCache *cache = objc_getAssociatedObject(ctrl, FQXDramaProgressBalanceCacheKey);
+        if (!cache || !cache.valid || cache.dockBar != bar) continue;
+        UIView *rail = cache.progressViews.anyObject;
+        if (FQXIsDramaProgressScrubbing(ctrl, rail)) continue;
+        CGFloat dockTopInCtrl = FQXComputeNormalizedDockTopInControl(ctrl, win, dockWinY);
+        FQXApplyDramaProgressBalanceSolution(ctrl, cache, dockTopInCtrl);
+    }
+}
+
 static void (*OrigVPlayerLayoutForSeriesPill)(id, SEL);
 static void HookVPlayerLayoutForSeriesPill(UIView *self, SEL _cmd) {
+    FQXSuspendDramaProgressDockShiftForControl(self);
     if (OrigVPlayerLayoutForSeriesPill) OrigVPlayerLayoutForSeriesPill(self, _cmd);
     FQXSyncDramaSeriesPillForControl(self);
+    FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
     FQXSyncDramaGlassSubtree(self, 0);
 }
@@ -15120,6 +17085,7 @@ static void HookVPlayerWillDisplay(UIView *self, SEL _cmd) {
     FQXAttachDramaPinchIfNeeded(self);
     FQXFeatherDramaBottomGradientView(self);
     FQXSyncDramaSeriesPillForControl(self);
+    FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
 }
 
@@ -15133,6 +17099,7 @@ static void HookVPlayerWillEndDisplay(UIView *self, SEL _cmd) {
 static void (*OrigVPlayerResetToRecycle)(id, SEL);
 static void HookVPlayerResetToRecycle(UIView *self, SEL _cmd) {
     FQXHandleCellControlDepart(self, NO);
+    FQXResetDramaInfoOverlayStateForControl(self);
     if (OrigVPlayerResetToRecycle) OrigVPlayerResetToRecycle(self, _cmd);
 }
 
@@ -15246,10 +17213,12 @@ static void HookVPlayerDoubleTap(UIView *self, SEL cmd, id gesture) {
 
 static void (*OrigOuterControlLayout)(id, SEL);
 static void HookOuterControlLayout(UIView *self, SEL _cmd) {
+    FQXSuspendDramaProgressDockShiftForControl(self);
     if (OrigOuterControlLayout) OrigOuterControlLayout(self, _cmd);
     FQXAttachDramaPinchIfNeeded(self);
     FQXSyncOuterDoubleTapComment(self);
     FQXSyncDramaSeriesPillForControl(self);
+    FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
 }
 
@@ -15273,12 +17242,14 @@ static void HookOuterBindContent(UIView *self, SEL cmd, id model) {
     if (OrigOuterBindContent) OrigOuterBindContent(self, cmd, model);
     FQXAttachDramaPinchIfNeeded(self);
     FQXSyncDramaSeriesPillForControl(self);
+    FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
 }
 
 static void (*OrigOuterResetToRecycle)(id, SEL);
 static void HookOuterResetToRecycle(UIView *self, SEL cmd) {
     FQXHandleCellControlDepart(self, NO);
+    FQXResetDramaInfoOverlayStateForControl(self);
     if (OrigOuterResetToRecycle) OrigOuterResetToRecycle(self, cmd);
 }
 
@@ -31542,6 +33513,16 @@ void FQXInstallMotionAndAudioHooks(void) {
                                                         usingBlock:^(__unused NSNotification *note) {
                 FQXScheduleCommentForegroundRefresh();
             }];
+            [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification
+                                                            object:nil
+                                                             queue:NSOperationQueue.mainQueue
+                                                        usingBlock:^(__unused NSNotification *note) {
+                [[FQXFeedDockPanController shared] clearStaleFeedPanIfNeeded];
+                BOOL hasActive = [[FQXFeedDockPanController shared] hasActiveFeedPan];
+                for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
+                    [inter reconcileFeedIdle:hasActive];
+                }
+            }];
             [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
                                                             object:nil
                                                              queue:NSOperationQueue.mainQueue
@@ -31551,10 +33532,11 @@ void FQXInstallMotionAndAudioHooks(void) {
                 if (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(FQXCurrentDockCollapseMode())) {
                     [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
                 }
+                BOOL hasActive = [[FQXFeedDockPanController shared] hasActiveFeedPan];
                 for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
-                    BOOL linkRunning = (inter->_feedDisplayLink != nil && !inter->_feedDisplayLink.paused);
-                    if ([inter usesFeedMotion] && inter->_nativeDockActive && !linkRunning) {
-                        [inter applyFeedMotion:inter->_feedSpring.progress];
+                    [inter reconcileFeedIdle:hasActive];
+                    if ([inter usesFeedMotion] && inter->_nativeDockActive && ![inter feedPhysicsActive]) {
+                        [inter applyFeedMotionExact:inter->_feedProgress exact:YES];
                     }
                 }
             }];

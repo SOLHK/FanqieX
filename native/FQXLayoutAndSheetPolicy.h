@@ -876,4 +876,147 @@ static inline int FQXShouldUseDarkInkForSurface(int isVideoBaseSurface,
     return darkBackdrop ? 0 : 1;
 }
 
+/* Short drama bottom-left info overlay alignment (when Genre/Season tags are hidden):
+   1. Drop distance closes the hidden tag-row gap while preserving ~8pt clearance above descLabel.
+   2. Same-row companions (e.g. "上新" prefix badge on the left, ">" arrowImageView on the right)
+      and the directly-above left stack (e.g. "原著《...》 >" pill and "弹" danmaku button) drop
+      together as one rigid unit with titleLabel so no badge or chevron is left orphaned above. */
+static inline double FQXDramaTitleDropCompute(int hasDesc,
+                                              double titleMaxY,
+                                              double descMinY,
+                                              double tagMinY,
+                                              double tagMaxY) {
+    if (!isfinite(titleMaxY) || !isfinite(tagMinY) || !isfinite(tagMaxY) || tagMaxY <= tagMinY) {
+        return 0.0;
+    }
+    double desired = 0.0;
+    if (hasDesc) {
+        if (!isfinite(descMinY) || descMinY <= titleMaxY) return 0.0;
+        desired = descMinY - titleMaxY - 8.0;
+        double maxAllowed = descMinY - titleMaxY - 6.0;
+        if (desired > maxAllowed) desired = maxAllowed;
+    } else {
+        desired = (tagMaxY - tagMinY) + 6.0;
+    }
+    if (!isfinite(desired) || desired < 6.0 || desired > 44.0) return 0.0;
+    return desired;
+}
+
+static inline int FQXDramaViewIsTitleRowCompanion(double candMinX,
+                                                  double candMinY,
+                                                  double candW,
+                                                  double candH,
+                                                  double titleMinY,
+                                                  double titleMaxY,
+                                                  double ctrlW) {
+    if (!isfinite(candMinX) || !isfinite(candMinY) || !isfinite(candW) || !isfinite(candH) ||
+        !isfinite(titleMinY) || !isfinite(titleMaxY) || !isfinite(ctrlW)) {
+        return 0;
+    }
+    if (candW < 4.0 || candH < 4.0 || candH > 40.0 || ctrlW <= 0.0) return 0;
+    if (candW > ctrlW * 0.85 || candMinX > ctrlW * 0.82) return 0;
+    double titleH = titleMaxY - titleMinY;
+    if (titleH < 8.0) return 0;
+    double candMaxY = candMinY + candH;
+    double candMidY = candMinY + candH * 0.5;
+    double titleMidY = (titleMinY + titleMaxY) * 0.5;
+    if (candMinY < titleMinY - 12.0 || candMaxY > titleMaxY + 12.0) return 0;
+    if (fabs(candMidY - titleMidY) <= 14.0) return 1;
+    double overlap = fmin(candMaxY, titleMaxY) - fmax(candMinY, titleMinY);
+    double minH = fmin(candH, titleH);
+    return (minH > 0.0 && overlap >= minH * 0.5) ? 1 : 0;
+}
+
+static inline int FQXDramaViewIsAboveTitleLeftStack(double candMinX,
+                                                    double candMinY,
+                                                    double candW,
+                                                    double candH,
+                                                    double titleMinY,
+                                                    double ctrlW) {
+    if (!isfinite(candMinX) || !isfinite(candMinY) || !isfinite(candW) || !isfinite(candH) ||
+        !isfinite(titleMinY) || !isfinite(ctrlW) || ctrlW <= 0.0) {
+        return 0;
+    }
+    if (candW < 12.0 || candH < 12.0 || candH > 140.0 || candW > ctrlW * 0.88) return 0;
+    if (candMinX > ctrlW * 0.55 || (candMinX + candW) > ctrlW * 0.88) return 0;
+    double candMaxY = candMinY + candH;
+    if (candMaxY > titleMinY + 8.0) return 0;
+    if (candMinY < titleMinY - 165.0) return 0;
+    return 1;
+}
+
+/* Short drama progress bar symmetric vertical spacing between the upper bar ("观看完整漫剧" /
+   "原著" capsule) and the live Dock top edge. Keeps exact equal gap (12pt) above and below
+   the visible progress track across expanded Dock (with captions), icon-only Dock, custom Dock
+   heights, TikTok compact Dock, and Siri AI collapsed Dock without AutoLayout thrashing. */
+static const double FQXProgressDockGap = 12.0;
+
+static inline double FQXProgressDockPageTop(double dockWindowY,
+                                            double viewportWindowY,
+                                            double ctrlInCellY,
+                                            double cellBoundsY,
+                                            double ctrlBoundsY) {
+    return dockWindowY - viewportWindowY - ctrlInCellY + cellBoundsY + ctrlBoundsY;
+}
+
+typedef struct {
+    int valid;
+    int hasUpper;
+    double progressShiftY;
+    double upperShiftY;
+    double finalTrackTop;
+    double finalTrackBottom;
+    double finalTopGap;
+    double finalBottomGap;
+} FQXDramaProgressDockLayout;
+
+static inline FQXDramaProgressDockLayout FQXSolveDramaProgressDockLayout(double trackTop,
+                                                                         double trackBottom,
+                                                                         double dockTop,
+                                                                         double safeBottomLimit,
+                                                                         int hasUpper,
+                                                                         double upperBottom) {
+    FQXDramaProgressDockLayout out = {0};
+    if (!isfinite(trackTop) || !isfinite(trackBottom) || !isfinite(dockTop)) return out;
+    double trackH = trackBottom - trackTop;
+    if (!isfinite(trackH) || trackH <= 0.0 || trackH > 10.0) return out;
+    if (hasUpper && !isfinite(upperBottom)) return out;
+
+    double effectiveDockTop = dockTop;
+    if (isfinite(safeBottomLimit) && safeBottomLimit > 0.0 && effectiveDockTop > safeBottomLimit) {
+        effectiveDockTop = safeBottomLimit;
+    }
+
+    double targetTrackBottom = effectiveDockTop - FQXProgressDockGap;
+    double progressShiftY = targetTrackBottom - trackBottom;
+    if (progressShiftY < -48.0) progressShiftY = -48.0;
+    if (progressShiftY > 72.0) progressShiftY = 72.0;
+
+    double finalTrackTop = trackTop + progressShiftY;
+    double finalTrackBottom = trackBottom + progressShiftY;
+    double upperShiftY = 0.0;
+    double finalTopGap = 0.0;
+
+    if (hasUpper) {
+        double targetUpperBottom = finalTrackTop - FQXProgressDockGap;
+        upperShiftY = targetUpperBottom - upperBottom;
+        if (upperShiftY < -48.0) upperShiftY = -48.0;
+        if (upperShiftY > 72.0) upperShiftY = 72.0;
+        finalTopGap = finalTrackTop - (upperBottom + upperShiftY);
+    } else {
+        upperShiftY = progressShiftY;
+        finalTopGap = FQXProgressDockGap;
+    }
+
+    out.valid = 1;
+    out.hasUpper = hasUpper ? 1 : 0;
+    out.progressShiftY = progressShiftY;
+    out.upperShiftY = upperShiftY;
+    out.finalTrackTop = finalTrackTop;
+    out.finalTrackBottom = finalTrackBottom;
+    out.finalTopGap = finalTopGap;
+    out.finalBottomGap = effectiveDockTop - finalTrackBottom;
+    return out;
+}
+
 #endif
