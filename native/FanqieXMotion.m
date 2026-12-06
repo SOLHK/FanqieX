@@ -207,6 +207,8 @@ typedef struct {
     CGFloat dockIconPointSize;
     NSInteger dockBlurPercent;
     CGFloat dramaActionDiameter;
+    CGFloat dramaOutlinePointSize;
+    BOOL dramaActionProportionalScale;
     uint8_t dramaNaloiaMask;
     BOOL dramaOutlineActions;
     BOOL dockSiriaiHideLine;
@@ -405,9 +407,15 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     fresh.dockBlurPercent = FQXBlurPercent([ud doubleForKey:DockBlurPrefKey]);
 
     id diaObj = [ud objectForKey:@"FanqieX.DramaActionDiameter.1"];
-    CGFloat diaVal = [diaObj respondsToSelector:@selector(doubleValue)] ? (CGFloat)[diaObj doubleValue] : 50.0;
-    if (!isfinite(diaVal)) diaVal = 50.0;
-    fresh.dramaActionDiameter = MAX(36.0, MIN(54.0, diaVal));
+    CGFloat diaVal = [diaObj respondsToSelector:@selector(doubleValue)] ? (CGFloat)[diaObj doubleValue] : (CGFloat)FQXDramaActionDiameterDefault;
+    if (!isfinite(diaVal)) diaVal = (CGFloat)FQXDramaActionDiameterDefault;
+    fresh.dramaActionDiameter = MAX((CGFloat)FQXDramaActionDiameterMin, MIN((CGFloat)FQXDramaActionDiameterMax, diaVal));
+    id outPtObj = [ud objectForKey:@"FanqieX.DramaOutlinePointSize.1"];
+    CGFloat outPtVal = [outPtObj respondsToSelector:@selector(doubleValue)] ? (CGFloat)[outPtObj doubleValue] : (CGFloat)FQXDramaOutlinePointDefault;
+    if (!isfinite(outPtVal)) outPtVal = (CGFloat)FQXDramaOutlinePointDefault;
+    fresh.dramaOutlinePointSize = MAX((CGFloat)FQXDramaOutlinePointMin, MIN((CGFloat)FQXDramaOutlinePointMax, outPtVal));
+    id propScaleObj = [ud objectForKey:@"FanqieX.DramaActionProportionalScale.1"];
+    fresh.dramaActionProportionalScale = [propScaleObj respondsToSelector:@selector(boolValue)] ? [propScaleObj boolValue] : YES;
     uint8_t naloiaMask = 0;
     if ([ud integerForKey:@"FanqieX.DramaNaloiaFavorite.1"] == 1) naloiaMask |= (1u << 0);
     if ([ud integerForKey:@"FanqieX.DramaNaloiaComment.1"] == 1)  naloiaMask |= (1u << 1);
@@ -11069,6 +11077,7 @@ static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling);
 + (UIImage *)videoSelectedPillImageForSize:(CGSize)size translucentGlass:(BOOL)translucentGlass;
 + (void)refreshDramaPlaybackOptions;
 + (void)refreshDramaDetailTopButtons;
++ (void)refreshDramaActionScale;
 + (void)refreshDramaEpisodeSheets;
 + (void)refreshMineRedDots;
 + (void)refreshDockAppearance;
@@ -12342,6 +12351,37 @@ static BOOL FQXGlyphHasNaloiaVectorLayer(UIImageView *glyph) {
     return NO;
 }
 
+static const char FQXK_DramaActionScaledViewKey = 0;
+#define DramaActionScaledViewKey ((const void *)&FQXK_DramaActionScaledViewKey)
+static const char FQXK_DramaActionOutlineSymStateKey = 0;
+#define DramaActionOutlineSymStateKey ((const void *)&FQXK_DramaActionOutlineSymStateKey)
+
+static void FQXResetDramaActionTransformsBeforeLayout(UIView *owner, const char *glyphProp) {
+    if (![owner isKindOfClass:UIView.class]) return;
+    id rawGlyph = glyphProp ? FQXObjGet(owner, glyphProp) : nil;
+    if ([rawGlyph isKindOfClass:UIImageView.class] && objc_getAssociatedObject(rawGlyph, DramaActionScaledViewKey)) {
+        UIImageView *glyph = (UIImageView *)rawGlyph;
+        if (!glyph.isAnimating && !CGAffineTransformIsIdentity(glyph.transform)) {
+            glyph.transform = CGAffineTransformIdentity;
+        }
+    }
+    for (UIView *sub in owner.subviews) {
+        if ([sub isKindOfClass:UILabel.class]) {
+            if (objc_getAssociatedObject(sub, DramaActionScaledViewKey) && !CGAffineTransformIsIdentity(sub.transform)) {
+                sub.transform = CGAffineTransformIdentity;
+            }
+        } else if (![sub isKindOfClass:UIImageView.class] && ![sub isKindOfClass:UIVisualEffectView.class]) {
+            for (UIView *sub2 in sub.subviews) {
+                if ([sub2 isKindOfClass:UILabel.class] &&
+                    objc_getAssociatedObject(sub2, DramaActionScaledViewKey) &&
+                    !CGAffineTransformIsIdentity(sub2.transform)) {
+                    sub2.transform = CGAffineTransformIdentity;
+                }
+            }
+        }
+    }
+}
+
 static void FQXApplyDramaActionSurface(UIView *owner, UIImageView *glyph, UIImageView *outline, NSInteger role) {
     if (![owner isKindOfClass:UIView.class]) return;
     FQXHotPrefsCache prefs = FQXHotPrefsSnapshot();
@@ -12358,7 +12398,13 @@ static void FQXApplyDramaActionSurface(UIView *owner, UIImageView *glyph, UIImag
     UIView *disk = objc_getAssociatedObject(owner, DramaActionMatteDiskViewKey);
     UIVisualEffectView *roseGlass = objc_getAssociatedObject(owner, DramaActionRoseGlassViewKey);
     UIView *parent = [glyph isKindOfClass:UIView.class] ? glyph.superview : nil;
-    CGRect gf = glyph ? glyph.frame : CGRectZero;
+    // Use untransformed bounds + center so glyph.transform never perturbs backing geometry.
+    CGRect gf = glyph
+        ? CGRectMake(glyph.center.x - glyph.bounds.size.width * 0.5,
+                     glyph.center.y - glyph.bounds.size.height * 0.5,
+                     glyph.bounds.size.width,
+                     glyph.bounds.size.height)
+        : CGRectZero;
     BOOL validGeom = (parent != nil && CGRectGetWidth(gf) > 4.0 && CGRectGetHeight(gf) > 4.0 && !owner.hidden);
     BOOL showDefaultGlass = allowSurface && (surfMode == FQXDramaButtonSurfaceDefaultGlass) && validGeom;
     BOOL showMatte = allowSurface && (surfMode == FQXDramaButtonSurfaceVideoBase) && validGeom;
@@ -12382,7 +12428,9 @@ static void FQXApplyDramaActionSurface(UIView *owner, UIImageView *glyph, UIImag
 
     if (showDefaultGlass || showMatte || showRoseGlass) {
         CGFloat d = prefs.dramaActionDiameter;
-        if (d < 36.0 || d > 54.0) d = 50.0;
+        if (d < (CGFloat)FQXDramaActionDiameterMin || d > (CGFloat)FQXDramaActionDiameterMax) {
+            d = (CGFloat)FQXDramaActionDiameterDefault;
+        }
         CGRect target = CGRectMake(round(CGRectGetMidX(gf) - d * 0.5),
                                    round(CGRectGetMidY(gf) - d * 0.5),
                                    d, d);
@@ -12498,6 +12546,90 @@ static void FQXApplyDramaActionSurface(UIView *owner, UIImageView *glyph, UIImag
             objc_setAssociatedObject(glyph, DramaActionSavedGlyphModeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
+
+    // Apply proportional / extended-range scaling across Native icons (<36pt), Outline icons (<26pt or proportional),
+    // and count labels ("2891", "93", "767", "65") so the entire right-side action cluster scales smoothly down to 20pt.
+    FQXDramaActionScalePlan scalePlan = FQXComputeDramaActionScalePlan(
+        prefs.dramaActionDiameter,
+        prefs.dramaOutlinePointSize,
+        prefs.dramaActionProportionalScale ? 1 : 0);
+
+    if ([glyph isKindOfClass:UIImageView.class] && !glyph.isAnimating) {
+        CGFloat desiredGlyphScale = (!naloiaActive && !outlineActive) ? (CGFloat)scalePlan.nativeGlyphExtraScale : 1.0;
+        if (fabs(desiredGlyphScale - 1.0) > 0.004) {
+            CGAffineTransform t = CGAffineTransformMakeScale(desiredGlyphScale, desiredGlyphScale);
+            if (!CGAffineTransformEqualToTransform(glyph.transform, t)) glyph.transform = t;
+            objc_setAssociatedObject(glyph, DramaActionScaledViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else if (objc_getAssociatedObject(glyph, DramaActionScaledViewKey)) {
+            if (!CGAffineTransformIsIdentity(glyph.transform)) glyph.transform = CGAffineTransformIdentity;
+            objc_setAssociatedObject(glyph, DramaActionScaledViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    if ([outline isKindOfClass:UIImageView.class] && outlineActive && role >= 0 && role < 4) {
+        // Render crisp vector SF Symbol directly instead of transforming outline.transform,
+        // because AlignedGlass updates outline.frame on layout and frame+transform would corrupt bounds.
+        if (!CGAffineTransformIsIdentity(outline.transform)) outline.transform = CGAffineTransformIdentity;
+        double desiredOutlinePt = scalePlan.proportionalScale
+            ? fmax(12.0, fmin(46.0, (double)FQXDramaOutlinePointDefault * scalePlan.diameterRatio))
+            : scalePlan.outlinePointSize;
+        if (role == 3 && owner.window && CGRectGetWidth(owner.window.bounds) < 420.0 && validGeom) {
+            double compactMax = fmin(CGRectGetWidth(gf), CGRectGetHeight(gf)) * 0.70;
+            if (compactMax > 10.0) desiredOutlinePt = fmin(desiredOutlinePt, compactMax);
+        }
+        BOOL needsCustomSym = (fabs(scalePlan.outlineExtraScale - 1.0) > 0.004) || (desiredOutlinePt < 26.0);
+        if (needsCustomSym) {
+            static NSString *const kSymNames[4] = {@"star", @"ellipsis.bubble", @"heart", @"paperplane"};
+            NSString *symName = kSymNames[role];
+            NSArray *applied = objc_getAssociatedObject(outline, DramaActionOutlineSymStateKey);
+            BOOL alreadyApplied = ([applied isKindOfClass:NSArray.class] && applied.count == 2 &&
+                                   fabs([applied[0] doubleValue] - desiredOutlinePt) < 0.15 &&
+                                   outline.image == applied[1]);
+            if (!alreadyApplied) {
+                UIImageSymbolConfiguration *symCfg =
+                    [UIImageSymbolConfiguration configurationWithPointSize:(CGFloat)desiredOutlinePt
+                                                                    weight:UIImageSymbolWeightMedium
+                                                                     scale:UIImageSymbolScaleMedium];
+                UIImage *symImg = [[UIImage systemImageNamed:symName withConfiguration:symCfg]
+                    imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+                if (symImg) {
+                    outline.image = symImg;
+                    objc_setAssociatedObject(outline, DramaActionOutlineSymStateKey,
+                                             @[@(desiredOutlinePt), symImg], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        } else if (objc_getAssociatedObject(outline, DramaActionOutlineSymStateKey)) {
+            objc_setAssociatedObject(outline, DramaActionOutlineSymStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    BOOL scaleLabels = (fabs(scalePlan.countLabelScale - 1.0) > 0.004 || fabs(scalePlan.countLabelOffsetY) > 0.25);
+    CGAffineTransform labelTransform = scaleLabels
+        ? CGAffineTransformConcat(CGAffineTransformMakeScale((CGFloat)scalePlan.countLabelScale, (CGFloat)scalePlan.countLabelScale),
+                                  CGAffineTransformMakeTranslation(0.0, (CGFloat)scalePlan.countLabelOffsetY))
+        : CGAffineTransformIdentity;
+    for (UIView *sub in owner.subviews) {
+        if ([sub isKindOfClass:UILabel.class]) {
+            if (scaleLabels) {
+                if (!CGAffineTransformEqualToTransform(sub.transform, labelTransform)) sub.transform = labelTransform;
+                objc_setAssociatedObject(sub, DramaActionScaledViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            } else if (objc_getAssociatedObject(sub, DramaActionScaledViewKey)) {
+                if (!CGAffineTransformIsIdentity(sub.transform)) sub.transform = CGAffineTransformIdentity;
+                objc_setAssociatedObject(sub, DramaActionScaledViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        } else if (![sub isKindOfClass:UIImageView.class] && ![sub isKindOfClass:UIVisualEffectView.class]) {
+            for (UIView *sub2 in sub.subviews) {
+                if (![sub2 isKindOfClass:UILabel.class]) continue;
+                if (scaleLabels) {
+                    if (!CGAffineTransformEqualToTransform(sub2.transform, labelTransform)) sub2.transform = labelTransform;
+                    objc_setAssociatedObject(sub2, DramaActionScaledViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                } else if (objc_getAssociatedObject(sub2, DramaActionScaledViewKey)) {
+                    if (!CGAffineTransformIsIdentity(sub2.transform)) sub2.transform = CGAffineTransformIdentity;
+                    objc_setAssociatedObject(sub2, DramaActionScaledViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        }
+    }
 }
 
 static void FQXSetWeakAssocView(id owner, const void *key, UIView *target);
@@ -12552,10 +12684,15 @@ static void FQXSyncDramaActionControl(UIView *owner, const char *glyphProp, NSIn
     UIImageView *outline = nil;
     UIView *gParent = glyph ? glyph.superview : nil;
     if (gParent) {
+        CGRect glyphUnscaled = CGRectMake(glyph.center.x - glyph.bounds.size.width * 0.5,
+                                          glyph.center.y - glyph.bounds.size.height * 0.5,
+                                          glyph.bounds.size.width,
+                                          glyph.bounds.size.height);
         for (UIView *sub in gParent.subviews) {
             if (sub != glyph && [sub isKindOfClass:UIImageView.class] &&
-                !sub.userInteractionEnabled && !sub.isAccessibilityElement && sub.accessibilityElementsHidden &&
-                CGRectIntersectsRect(sub.frame, glyph.frame)) {
+                !sub.userInteractionEnabled && !sub.isAccessibilityElement &&
+                sub.contentMode == UIViewContentModeCenter &&
+                CGRectIntersectsRect(sub.frame, glyphUnscaled)) {
                 outline = (UIImageView *)sub;
                 break;
             }
@@ -12729,6 +12866,7 @@ static void FQXInstallDramaButtonSurfaceHooks(void) {
         SEL s1 = @selector(layoutSubviews);
         __block IMP o1 = NULL;
         IMP h1 = imp_implementationWithBlock(^(id self) {
+            FQXResetDramaActionTransformsBeforeLayout(self, "starIcon");
             if (o1) ((void (*)(id, SEL))o1)(self, s1);
             FQXSyncDramaActionControl(self, "starIcon", 0);
         });
@@ -12747,6 +12885,7 @@ static void FQXInstallDramaButtonSurfaceHooks(void) {
         SEL s1 = @selector(layoutSubviews);
         __block IMP o1 = NULL;
         IMP h1 = imp_implementationWithBlock(^(id self) {
+            FQXResetDramaActionTransformsBeforeLayout(self, "likeIcon");
             if (o1) ((void (*)(id, SEL))o1)(self, s1);
             FQXSyncDramaActionControl(self, "likeIcon", 2);
         });
@@ -12773,6 +12912,7 @@ static void FQXInstallDramaButtonSurfaceHooks(void) {
         SEL s1 = @selector(layoutSubviews);
         __block IMP o1 = NULL;
         IMP h1 = imp_implementationWithBlock(^(id self) {
+            FQXResetDramaActionTransformsBeforeLayout(self, "shareIcon");
             if (o1) ((void (*)(id, SEL))o1)(self, s1);
             FQXSyncDramaActionControl(self, "shareIcon", 3);
         });
@@ -12884,6 +13024,16 @@ static void FQXRefreshAllAudioPlaySheets(void);
 + (void)refreshDramaDetailTopButtons {
     FQXInvalidateHotPrefsCache();
     FQXRefreshAllDramaDetailTopButtons();
+}
+
++ (void)refreshDramaActionScale {
+    FQXInvalidateHotPrefsCache();
+    Class naloiaCls = objc_lookUpClass("FQXNaloiaPresentation");
+    SEL naloiaRefresh = sel_registerName("refreshArtworkScale");
+    if ([naloiaCls respondsToSelector:naloiaRefresh]) {
+        ((void (*)(id, SEL))objc_msgSend)(naloiaCls, naloiaRefresh);
+    }
+    FQXRefreshAllDramaButtonSurfaces();
 }
 
 + (void)refreshDramaEpisodeSheets {
@@ -24754,12 +24904,14 @@ static void FQXRefreshDramaCommentCaption(UIView *view) {
 }
 static void (*OrigDramaCommentLayout)(id, SEL);
 static void HookDramaCommentLayout(UIView *view, SEL cmd) {
+    FQXResetDramaActionTransformsBeforeLayout(view, "commentIcon");
     OrigDramaCommentLayout(view, cmd);
     FQXRefreshDramaCommentCaption(view);
     FQXSyncDramaActionControl(view, "commentIcon", 1);
 }
 static void (*OrigHostDramaCommentLayout)(id, SEL);
 static void HookHostDramaCommentLayout(UIView *view, SEL cmd) {
+    FQXResetDramaActionTransformsBeforeLayout(view, "commentIcon");
     OrigHostDramaCommentLayout(view, cmd);
     FQXRefreshDramaCommentCaption(view);
     FQXSyncDramaActionControl(view, "commentIcon", 1);

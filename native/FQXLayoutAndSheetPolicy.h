@@ -1307,4 +1307,80 @@ static inline int FQXIsDramaDetailGlassBackingCandidateSpec(int isSameAsOwner,
     return (isVisualEffectView || isAlignedGlassButton || isHiddenNonInteractiveEmptyButton) ? 1 : 0;
 }
 
+/* Short Drama Right-Rail Interaction Action Scaling Policy:
+   - Expands DramaActionDiameter range from 36..54 pt down to 20..54 pt (default 50 pt).
+   - Expands DramaOutlinePointSize range from 26..42 pt down to 14..42 pt (default 36 pt).
+   - Supports optional proportional scaling of icons (Native, Outline, Naloia), count labels,
+     and vertical rail spacing via DramaActionProportionalScale. */
+enum {
+    FQXDramaActionDiameterMin = 20,
+    FQXDramaActionDiameterMax = 54,
+    FQXDramaActionDiameterDefault = 50,
+    FQXDramaOutlinePointMin = 14,
+    FQXDramaOutlinePointMax = 42,
+    FQXDramaOutlinePointDefault = 36,
+};
+
+typedef struct {
+    double diameter;
+    double diameterRatio;
+    double outlinePointSize;
+    double naloiaCanvasScale;
+    double nativeGlyphExtraScale;
+    double outlineExtraScale;
+    double countLabelScale;
+    double countLabelOffsetY;
+    double railPitchCompactFactor;
+    int proportionalScale;
+} FQXDramaActionScalePlan;
+
+static inline FQXDramaActionScalePlan FQXComputeDramaActionScalePlan(double rawDiameter,
+                                                                     double rawOutlinePt,
+                                                                     int proportionalScale) {
+    FQXDramaActionScalePlan plan = {0};
+    double d = isfinite(rawDiameter) ? rawDiameter : (double)FQXDramaActionDiameterDefault;
+    if (d < (double)FQXDramaActionDiameterMin) d = (double)FQXDramaActionDiameterMin;
+    if (d > (double)FQXDramaActionDiameterMax) d = (double)FQXDramaActionDiameterMax;
+
+    double opt = isfinite(rawOutlinePt) ? rawOutlinePt : (double)FQXDramaOutlinePointDefault;
+    if (opt < (double)FQXDramaOutlinePointMin) opt = (double)FQXDramaOutlinePointMin;
+    if (opt > (double)FQXDramaOutlinePointMax) opt = (double)FQXDramaOutlinePointMax;
+
+    double ratio = d / (double)FQXDramaActionDiameterDefault;
+    double alignedNativeDia = fmax(36.0, fmin(54.0, d));
+    double alignedOutlinePt = fmax(26.0, fmin(42.0, opt));
+
+    plan.diameter = d;
+    plan.diameterRatio = ratio;
+    plan.outlinePointSize = opt;
+    plan.proportionalScale = proportionalScale ? 1 : 0;
+
+    /* Native icons: AlignedGlass clamps diameter to [36, 54], so apply extra scale below 36pt
+       so the native icon always fits seamlessly down to 20pt with zero jump at 36pt. */
+    plan.nativeGlyphExtraScale = (d < 36.0) ? (d / alignedNativeDia) : 1.0;
+
+    if (plan.proportionalScale) {
+        plan.naloiaCanvasScale = ratio;
+        double desiredOutline = (double)FQXDramaOutlinePointDefault * ratio;
+        plan.outlineExtraScale = desiredOutline / alignedOutlinePt;
+        if (fabs(ratio - 1.0) > 0.005) {
+            plan.countLabelScale = fmax(0.58, fmin(1.08, ratio));
+            plan.countLabelOffsetY = (ratio < 1.0)
+                ? -((1.0 - ratio) * 7.5)
+                : ((ratio - 1.0) * 2.5);
+        } else {
+            plan.countLabelScale = 1.0;
+            plan.countLabelOffsetY = 0.0;
+        }
+        plan.railPitchCompactFactor = (ratio < 1.0) ? fmax(0.62, ratio) : 1.0;
+    } else {
+        plan.naloiaCanvasScale = opt / (double)FQXDramaOutlinePointDefault;
+        plan.outlineExtraScale = (opt < 26.0) ? (opt / alignedOutlinePt) : 1.0;
+        plan.countLabelScale = 1.0;
+        plan.countLabelOffsetY = 0.0;
+        plan.railPitchCompactFactor = 1.0;
+    }
+    return plan;
+}
+
 #endif

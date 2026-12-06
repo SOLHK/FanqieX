@@ -109,6 +109,7 @@ extern void FQXRefreshReaderAndAudioPendants(void);
     X(DramaShowComment, "DramaShowComment", "显示评论按钮", "dramaActions", YES) \
     X(DramaShowLike, "DramaShowLike", "显示点赞按钮", "dramaActions", YES) \
     X(DramaShowShare, "DramaShowShare", "显示分享按钮", "dramaActions", YES) \
+    X(DramaActionProportionalScale, "DramaActionProportionalScale", "图标与数字跟随按钮等比例缩小", "dramaActions", YES) \
     X(DramaAutoplay, "DramaAutoplay", "关闭短剧进入自动播放", "drama", NO) \
     X(DramaUnlockDanmaku, "DramaUnlockDanmaku", "解锁短剧与漫剧弹幕功能", "drama", YES) \
     X(DramaShowDanmakuButton, "DramaShowDanmakuButton", "显示左下角弹幕按钮", "drama", YES) \
@@ -154,6 +155,8 @@ static NSString *const DramaPlaybackOptionsMaterialKey = @"FanqieX.DramaPlayback
 static NSString *const DramaPlaybackOptionsBlurKey = @"FanqieX.DramaPlaybackOptionsBlur.1";
 static NSString *const DramaEpisodeSheetMaterialKey = @"FanqieX.DramaEpisodeSheetMaterial.1";
 static NSString *const DramaEpisodeSheetBlurKey = @"FanqieX.DramaEpisodeSheetBlur.1";
+static NSString *const DramaActionDiameterKey = @"FanqieX.DramaActionDiameter.1";
+static NSString *const DramaOutlinePointSizeKey = @"FanqieX.DramaOutlinePointSize.1";
 
 static pthread_mutex_t FQXOptionCacheLock = PTHREAD_MUTEX_INITIALIZER;
 static NSMutableDictionary<NSString *, id> *FQXOptionCache = nil;
@@ -1674,8 +1677,21 @@ static void MineDidAppear(id owner, SEL cmd, BOOL animated) {
 
 static char DramaActionRequestedHiddenKey;
 static char DramaRailAppliedShiftKey;
+static char DramaRailSavedSpacingKey;
 static NSMutableDictionary<NSString *, NSHashTable<UIView *> *> *DramaActionOwners;
 static NSMutableSet<NSString *> *DramaRailHookedContainers;
+
+static FQXDramaActionScalePlan CurrentDramaActionScalePlan(void) {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    id diaObj = [ud objectForKey:DramaActionDiameterKey];
+    double rawDia = [diaObj respondsToSelector:@selector(doubleValue)]
+        ? [diaObj doubleValue] : (double)FQXDramaActionDiameterDefault;
+    id outObj = [ud objectForKey:DramaOutlinePointSizeKey];
+    double rawOut = [outObj respondsToSelector:@selector(doubleValue)]
+        ? [outObj doubleValue] : (double)FQXDramaOutlinePointDefault;
+    int prop = Option(DramaActionProportionalScaleKey, YES) ? 1 : 0;
+    return FQXComputeDramaActionScalePlan(rawDia, rawOut, prop);
+}
 
 static BOOL IsDramaRightActionView(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return NO;
@@ -1740,8 +1756,10 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
         [slotActions addObject:act];
     }
     if (allSlots.count < 2) return;
+    FQXDramaActionScalePlan scalePlan = CurrentDramaActionScalePlan();
 
     if ([container isKindOfClass:UIStackView.class]) {
+        UIStackView *stack = (UIStackView *)container;
         BOOL stackChanged = NO;
         for (NSUInteger i = 0; i < allSlots.count; ++i) {
             UIView *slot = allSlots[i];
@@ -1753,6 +1771,25 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
                     stackChanged = YES;
                 }
             }
+        }
+        NSNumber *savedSp = objc_getAssociatedObject(stack, &DramaRailSavedSpacingKey);
+        if (scalePlan.railPitchCompactFactor < 0.999) {
+            CGFloat origSp = savedSp ? (CGFloat)savedSp.doubleValue : stack.spacing;
+            if (!savedSp) {
+                objc_setAssociatedObject(stack, &DramaRailSavedSpacingKey, @(origSp), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            CGFloat desiredSp = round(origSp * (CGFloat)scalePlan.railPitchCompactFactor * 2.0) * 0.5;
+            if (fabs(stack.spacing - desiredSp) > 0.25) {
+                stack.spacing = desiredSp;
+                stackChanged = YES;
+            }
+        } else if (savedSp) {
+            CGFloat origSp = (CGFloat)savedSp.doubleValue;
+            if (fabs(stack.spacing - origSp) > 0.25) {
+                stack.spacing = origSp;
+                stackChanged = YES;
+            }
+            objc_setAssociatedObject(stack, &DramaRailSavedSpacingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         if (stackChanged) [container setNeedsLayout];
         return;
@@ -1782,7 +1819,8 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
         }
     }
 
-    if (visibleSlots.count == 0 || visibleSlots.count == sortedSlots.count) {
+    BOOL needCompact = (scalePlan.railPitchCompactFactor < 0.999 && visibleSlots.count >= 2);
+    if (visibleSlots.count == 0 || (visibleSlots.count == sortedSlots.count && !needCompact)) {
         for (UIView *slot in sortedSlots) {
             if (objc_getAssociatedObject(slot, &DramaRailAppliedShiftKey)) {
                 if (!CGAffineTransformIsIdentity(slot.transform)) {
@@ -1805,12 +1843,21 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
             objc_setAssociatedObject(slot, &DramaRailAppliedShiftKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
+    CGFloat pullStep = 0.0;
+    if (needCompact && n > 1) {
+        CGFloat firstBottom = sortedSlots.firstObject.center.y + CGRectGetHeight(sortedSlots.firstObject.bounds) * 0.5;
+        CGFloat lastBottom = sortedSlots.lastObject.center.y + CGRectGetHeight(sortedSlots.lastObject.bounds) * 0.5;
+        CGFloat naturalPitch = (lastBottom - firstBottom) / (CGFloat)(n - 1);
+        CGFloat minSafePitch = fmax(34.0, (CGFloat)scalePlan.diameter + 16.0);
+        CGFloat desiredPitch = fmax(minSafePitch, naturalPitch * (CGFloat)scalePlan.railPitchCompactFactor);
+        pullStep = fmax(0.0, naturalPitch - desiredPitch);
+    }
     for (NSUInteger i = 0; i < k; ++i) {
         UIView *vis = visibleSlots[i];
         UIView *targetSlot = sortedSlots[(n - k) + i];
         CGFloat targetBottom = targetSlot.center.y + CGRectGetHeight(targetSlot.bounds) * 0.5;
         CGFloat ownBottom = vis.center.y + CGRectGetHeight(vis.bounds) * 0.5;
-        CGFloat dy = targetBottom - ownBottom;
+        CGFloat dy = (targetBottom - ownBottom) + (CGFloat)((k - 1) - i) * pullStep;
         CGAffineTransform desired = fabs(dy) > 0.5
             ? CGAffineTransformMakeTranslation(0.0, dy)
             : CGAffineTransformIdentity;
@@ -1832,11 +1879,31 @@ static void EnsureDramaRailContainerHooked(UIView *container) {
     SEL layoutSel = @selector(layoutSubviews);
     __block void (*origLayout)(id, SEL) = NULL;
     IMP hookLayout = imp_implementationWithBlock(^(UIView *selfView) {
+        for (UIView *sub in selfView.subviews) {
+            if (objc_getAssociatedObject(sub, &DramaRailAppliedShiftKey) && !CGAffineTransformIsIdentity(sub.transform)) {
+                sub.transform = CGAffineTransformIdentity;
+            }
+        }
         if (origLayout) origLayout(selfView, layoutSel);
         ReflowDramaRightInteractionRail(selfView);
     });
     if (!FQXInstallOwnedHook(cls, layoutSel, NO, "v16@0:8", hookLayout, (IMP *)&origLayout)) {
         imp_removeBlock(hookLayout);
+    }
+}
+
+static void ReflowAllDramaRightInteractionRails(void) {
+    if (!DramaActionOwners.count) return;
+    NSMutableSet<UIView *> *roots = [NSMutableSet set];
+    for (NSHashTable<UIView *> *table in DramaActionOwners.allValues) {
+        for (UIView *view in table.allObjects) {
+            UIView *railRoot = FindDramaRailRootForAction(view);
+            if (railRoot) [roots addObject:railRoot];
+        }
+    }
+    for (UIView *railRoot in roots) {
+        EnsureDramaRailContainerHooked(railRoot);
+        ReflowDramaRightInteractionRail(railRoot);
     }
 }
 
@@ -2503,10 +2570,18 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
             EnsureDramaRailContainerHooked(railRoot);
             ReflowDramaRightInteractionRail(railRoot);
         }
-    } else if ([key isEqualToString:DramaOutlineActionsKey] || [key hasPrefix:@"FanqieX.DramaNaloia"]) {
+    } else if ([key isEqualToString:DramaOutlineActionsKey] ||
+               [key hasPrefix:@"FanqieX.DramaNaloia"] ||
+               [key isEqualToString:DramaActionDiameterKey] ||
+               [key isEqualToString:DramaOutlinePointSizeKey] ||
+               [key isEqualToString:DramaActionProportionalScaleKey]) {
         Class style = objc_lookUpClass("FQXDramaActionStyle");
         SEL refresh = sel_registerName("refresh");
         if ([style respondsToSelector:refresh]) ((void (*)(id, SEL))objc_msgSend)(style, refresh);
+        Class motion = objc_lookUpClass("FQXDockMotion");
+        SEL scaleSel = sel_registerName("refreshDramaActionScale");
+        if ([motion respondsToSelector:scaleSel]) ((void (*)(id, SEL))objc_msgSend)(motion, scaleSel);
+        ReflowAllDramaRightInteractionRails();
     } else if ([key isEqualToString:DramaPinchPureCleanKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refreshPinchSel = sel_registerName("refreshDramaPinchClean");

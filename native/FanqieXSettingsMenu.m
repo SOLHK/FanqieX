@@ -2,6 +2,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import "FQXBlurControl.h"
+#import "FQXHookInstaller.h"
 #import "FQXLayoutAndSheetPolicy.h"
 #import "FQXSiriaiDockMotion.h"
 #import "FanqieXDetachedDock.h"
@@ -88,8 +89,67 @@ static NSString *const DramaPlaybackOptionsBlurKey = @"FanqieX.DramaPlaybackOpti
 static NSString *const DramaEpisodeSheetMaterialKey = @"FanqieX.DramaEpisodeSheetMaterial.1";
 static NSString *const DramaEpisodeSheetBlurKey = @"FanqieX.DramaEpisodeSheetBlur.1";
 static NSString *const DramaHeaderButtonScaleKey = @"FanqieX.DramaHeaderButtonScale.1";
+static NSString *const DramaActionDiameterKey = @"FanqieX.DramaActionDiameter.1";
+static NSString *const DramaOutlinePointSizeKey = @"FanqieX.DramaOutlinePointSize.1";
 static const char BlurSliderKey;
 static NSString *const BottomIconsOnlyLegacyKey = @"FanqieX.BottomIconsOnly.1";
+
+static NSString *FormatSliderValue(NSInteger value, NSString *unit) {
+    if ([unit isEqualToString:@"pt"]) {
+        return [NSString stringWithFormat:@"%ld pt", (long)value];
+    }
+    return [NSString stringWithFormat:@"%ld%%", (long)value];
+}
+
+static void FQXTrimMovedDramaRightRailFromAppearanceVC(UIViewController *vc) {
+    if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded) return;
+    UIView *root = vc.viewIfLoaded;
+    if (!root) return;
+    static const CGFloat kMovedSectionCutY = 868.0;
+    static const CGFloat kTrimmedContentHeight = 872.0;
+    for (UIView *sub in root.subviews) {
+        if (![sub isKindOfClass:UIScrollView.class]) continue;
+        UIScrollView *scroll = (UIScrollView *)sub;
+        for (UIView *content in scroll.subviews) {
+            if (![content isMemberOfClass:UIView.class]) continue;
+            BOOL foundMoved = NO;
+            for (UIView *child in content.subviews) {
+                if (CGRectGetMinY(child.frame) >= kMovedSectionCutY) {
+                    if (!child.hidden) child.hidden = YES;
+                    child.userInteractionEnabled = NO;
+                    child.isAccessibilityElement = NO;
+                    child.accessibilityElementsHidden = YES;
+                    foundMoved = YES;
+                }
+            }
+            if (foundMoved || CGRectGetHeight(content.frame) > kTrimmedContentHeight + 4.0) {
+                CGRect cf = content.frame;
+                cf.size.height = kTrimmedContentHeight;
+                content.frame = cf;
+                CGFloat w = CGRectGetWidth(scroll.bounds) > 0 ? CGRectGetWidth(scroll.bounds) : CGRectGetWidth(cf);
+                scroll.contentSize = CGSizeMake(w, kTrimmedContentHeight);
+            }
+        }
+    }
+}
+
+static BOOL gFQXAppearanceVCTrimHooked = NO;
+static void FQXEnsureAppearanceVCTrimmedHook(void) {
+    if (gFQXAppearanceVCTrimHooked) return;
+    Class cls = objc_lookUpClass("FanqieXBottomAppearance178Controller");
+    if (!cls) return;
+    gFQXAppearanceVCTrimHooked = YES;
+    SEL layoutSel = @selector(viewDidLayoutSubviews);
+    __block IMP origLayout = NULL;
+    IMP hookLayout = imp_implementationWithBlock(^(UIViewController *selfVC) {
+        if (origLayout) ((void (*)(id, SEL))origLayout)(selfVC, layoutSel);
+        FQXTrimMovedDramaRightRailFromAppearanceVC(selfVC);
+    });
+    if (!FQXInstallOwnedHook(cls, layoutSel, NO, "v16@0:8", hookLayout, &origLayout)) {
+        imp_removeBlock(hookLayout);
+        gFQXAppearanceVCTrimHooked = NO;
+    }
+}
 
 static NSInteger ClampSliderPercent(double value, double minVal, double maxVal) {
     if (!isfinite(value)) return (NSInteger)llround(minVal);
@@ -104,6 +164,7 @@ static NSInteger ClampSliderPercent(double value, double minVal, double maxVal) 
 @interface FQXBlurSlider : UISlider
 @property(nonatomic, weak) UILabel *valueLabel;
 @property(nonatomic, weak) UIStepper *stepper;
+@property(nonatomic, copy) NSString *unitSuffix;
 @end
 
 @implementation FQXBlurSlider
@@ -187,6 +248,7 @@ static NSInteger MatchScore(NSString *folded, NSString *normalized) {
 @property(nonatomic) BOOL authorInformation;
 @property(nonatomic) BOOL hiddenFromSearch;
 @property(nonatomic, copy) NSString *blurKey;
+@property(nonatomic, copy) NSString *sliderUnit;
 @property(nonatomic) NSInteger sliderMin;
 @property(nonatomic) NSInteger sliderMax;
 @property(nonatomic) NSInteger sliderDefault;
@@ -647,6 +709,29 @@ static void AddScaleSliderRow(FQXSettingsMenu *menu,
     [menu.catalog addObject:row];
 }
 
+static void AddPointSizeSliderRow(FQXSettingsMenu *menu,
+                                  NSString *route,
+                                  NSString *title,
+                                  NSString *key,
+                                  NSInteger minVal,
+                                  NSInteger maxVal,
+                                  NSInteger defVal,
+                                  BOOL hiddenFromSearch,
+                                  NSString *keywords) {
+    FQXSettingRow *row = [FQXSettingRow new];
+    row.title = title;
+    row.path = route;
+    row.hiddenFromSearch = hiddenFromSearch;
+    row.keywords = keywords ?: @"大小 尺寸 缩放 按钮 图标 自定义";
+    row.blurKey = key;
+    row.sliderUnit = @"pt";
+    row.sliderMin = minVal;
+    row.sliderMax = maxVal;
+    row.sliderDefault = defVal;
+    row.height = 82;
+    [menu.catalog addObject:row];
+}
+
 static void AddShareStyleRows(FQXSettingsMenu *menu, NSString *route, BOOL hiddenFromSearch, BOOL includeBlur) {
     FQXSettingRow *shareRow = [FQXSettingRow new];
     shareRow.title = @"分享页面材质";
@@ -966,6 +1051,26 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     albumTitle.height = 52;
     [menu.catalog addObject:albumTitle];
 
+    AddPointSizeSliderRow(menu,
+                          @"短剧/右侧互动按钮",
+                          @"短剧右侧互动按钮大小",
+                          DramaActionDiameterKey,
+                          FQXDramaActionDiameterMin,
+                          FQXDramaActionDiameterMax,
+                          FQXDramaActionDiameterDefault,
+                          NO,
+                          @"短剧 漫剧 右侧 互动 互动按钮 右侧互动区 按钮大小 尺寸 缩小 放大 点赞 收藏 评论 分享 Naloia pt");
+    AddPointSizeSliderRow(menu,
+                          @"短剧/右侧互动按钮",
+                          @"短剧空心图标大小",
+                          DramaOutlinePointSizeKey,
+                          FQXDramaOutlinePointMin,
+                          FQXDramaOutlinePointMax,
+                          FQXDramaOutlinePointDefault,
+                          NO,
+                          @"短剧 漫剧 右侧 互动 空心 空心图标 图标大小 尺寸 缩小 放大 Naloia pt");
+    NSUInteger dramaProportionalInsertIndex = menu.catalog.count;
+
     NSArray<NSString *> *actionIcons = @[@"收藏图标", @"评论图标", @"点赞图标", @"分享图标"];
     NSArray<NSString *> *naloiaNames = @[@"Naloia · 大繁星", @"Naloia · 双语引号",
                                         @"Naloia · 心弦爱心", @"Naloia · 折翼飞梭"];
@@ -1053,6 +1158,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             @"FanqieX.DramaShowComment.1":@"短剧 右侧 评论 气泡 互动按钮 隐藏",
             @"FanqieX.DramaShowLike.1":@"短剧 右侧 点赞 爱心 红心 互动按钮 隐藏",
             @"FanqieX.DramaShowShare.1":@"短剧 右侧 分享 转发 互动按钮 隐藏",
+            @"FanqieX.DramaActionProportionalScale.1":@"短剧 漫剧 右侧 互动 互动按钮 等比例 等比 缩放 缩小 放大 跟随 按钮大小 图标 数字 计数 间距 Naloia 空心",
             @"FanqieX.DramaAutoplay.1":@"短剧 自动播放 进入播放 暂停 视频",
             @"FanqieX.DramaUnlockDanmaku.1":@"短剧 漫剧 动态漫 弹幕 弹幕开关 弹幕设置 弹幕按钮 解锁 开启 显示 长按倍速面板",
             @"FanqieX.DramaShowDanmakuButton.1":@"短剧 漫剧 动态漫 左下角 弹幕 弹幕按钮 弹 按钮 显示 隐藏 关闭 开关",
@@ -1119,8 +1225,21 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
         if (aliases[option[@"key"]]) row.keywords = [row.keywords stringByAppendingFormat:@" %@", aliases[option[@"key"]]];
         row.option = option;
         row.height = 52;
+        if ([option[@"key"] isEqualToString:@"FanqieX.DramaActionProportionalScale.1"]) {
+            NSMutableDictionary *enriched = [option mutableCopy];
+            enriched[@"detail"] = @"开启后图标、数字与间距随按钮大小等比例缩小";
+            row.option = enriched;
+            row.height = 68;
+        }
         // Reuse the original switch for shared keys so its refresh action runs.
-        if (!existing) [menu.catalog addObject:row];
+        if (!existing) {
+            if ([option[@"key"] isEqualToString:@"FanqieX.DramaActionProportionalScale.1"] &&
+                dramaProportionalInsertIndex <= menu.catalog.count) {
+                [menu.catalog insertObject:row atIndex:dramaProportionalInsertIndex];
+            } else {
+                [menu.catalog addObject:row];
+            }
+        }
         if ([option[@"key"] isEqualToString:@"FanqieX.GlassDarkTint.1"]) {
             for (NSString *mirrorPath in @[@"短剧"]) {
                 FQXSettingRow *mirror = [FQXSettingRow new];
@@ -1503,7 +1622,8 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
         slider.value = (float)ClampSliderPercent((double)storedVal, (double)minV, (double)maxV);
         slider.accessibilityIdentifier = row.blurKey;
         slider.accessibilityLabel = row.title;
-        value.text = [NSString stringWithFormat:@"%.0f%%", slider.value];
+        slider.unitSuffix = row.sliderUnit;
+        value.text = FormatSliderValue((NSInteger)llround(slider.value), row.sliderUnit);
         slider.accessibilityValue = value.text;
         slider.valueLabel = value;
         UIStepper *stepper = [UIStepper new];
@@ -1512,7 +1632,8 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
         stepper.stepValue = 1;
         stepper.value = slider.value;
         stepper.wraps = NO;
-        stepper.accessibilityLabel = [row.title stringByAppendingString:@"，每次调整1%"];
+        NSString *stepUnit = [row.sliderUnit isEqualToString:@"pt"] ? @" pt" : @"%";
+        stepper.accessibilityLabel = [NSString stringWithFormat:@"%@，每次调整1%@", row.title, stepUnit];
         stepper.accessibilityValue = value.text;
         slider.stepper = stepper;
         objc_setAssociatedObject(stepper, &BlurSliderKey, slider, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1532,7 +1653,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             [title.leadingAnchor constraintEqualToAnchor:margins.leadingAnchor],
             [title.centerYAnchor constraintEqualToAnchor:stepper.centerYAnchor],
             [title.trailingAnchor constraintLessThanOrEqualToAnchor:value.leadingAnchor constant:-8],
-            [value.widthAnchor constraintEqualToConstant:48],
+            [value.widthAnchor constraintEqualToConstant:54],
             [value.trailingAnchor constraintEqualToAnchor:stepper.leadingAnchor constant:-8],
             [value.centerYAnchor constraintEqualToAnchor:stepper.centerYAnchor],
             [stepper.trailingAnchor constraintEqualToAnchor:margins.trailingAnchor],
@@ -1701,7 +1822,11 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             if ([row.option[@"key"] isEqualToString:ScrollZoomKey] && [NSUserDefaults.standardUserDefaults boolForKey:CompactKey])
                 enabled = NO;
             toggle.on = row.inverted ? !enabled : enabled;
-            cell.detailTextLabel.text = row.option[@"detail"];
+            if (row.option[@"detail"]) {
+                cell.detailTextLabel.text = row.option[@"detail"];
+                cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+                cell.detailTextLabel.numberOfLines = 2;
+            }
             toggle.accessibilityIdentifier = row.option[@"key"];
             toggle.accessibilityLabel = row.title;
             objc_setAssociatedObject(toggle, RowKey, row, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1742,7 +1867,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     // Keep thumb drag smooth while tracking; snap cleanly on release or stepper change.
     if (!slider.isTracking) [slider setValue:(float)strength animated:NO];
     slider.stepper.value = strength;
-    NSString *text = [NSString stringWithFormat:@"%ld%%", (long)strength];
+    NSString *text = FormatSliderValue(strength, slider.unitSuffix);
     slider.valueLabel.text = text;
     slider.accessibilityValue = text;
     slider.stepper.accessibilityValue = text;
@@ -1792,6 +1917,14 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
                 SEL selector = NSSelectorFromString(selName);
                 if ([target respondsToSelector:selector])
                     ((void (*)(id, SEL, id))objc_msgSend)(target, selector, button);
+            }
+            FQXEnsureAppearanceVCTrimmedHook();
+            Class appearanceCls = objc_lookUpClass("FanqieXBottomAppearance178Controller");
+            if (appearanceCls) {
+                UIViewController *top1 = weakSelf.navigationController.topViewController;
+                UIViewController *top2 = weakSelf.settingsOwner.navigationController.topViewController;
+                if ([top1 isKindOfClass:appearanceCls]) FQXTrimMovedDramaRightRailFromAppearanceVC(top1);
+                if (top2 && top2 != top1 && [top2 isKindOfClass:appearanceCls]) FQXTrimMovedDramaRightRailFromAppearanceVC(top2);
             }
             if (resetsBottom) {
                 NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;

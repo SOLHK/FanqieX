@@ -668,6 +668,65 @@ static void test_mine_reddots_drama_top_buttons_and_episode_sheet_policy(void) {
     assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 1, 0, 1, 0) == 0); /* never match interactive controls */
 }
 
+static void test_drama_right_rail_action_scale_policy(void) {
+    /* 1. Default values (50pt, 36pt, proportional ON) produce exact 1.0 parity across all icon modes */
+    FQXDramaActionScalePlan defPlan = FQXComputeDramaActionScalePlan(50.0, 36.0, 1);
+    assert(fabs(defPlan.diameter - 50.0) < 1e-6);
+    assert(fabs(defPlan.diameterRatio - 1.0) < 1e-6);
+    assert(fabs(defPlan.outlinePointSize - 36.0) < 1e-6);
+    assert(fabs(defPlan.naloiaCanvasScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.nativeGlyphExtraScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.outlineExtraScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.countLabelScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.countLabelOffsetY) < 1e-6);
+    assert(fabs(defPlan.railPitchCompactFactor - 1.0) < 1e-6);
+
+    /* 2. Minimum extended size (20pt) with proportional ON scales Naloia, Native, Outline, count labels & rail pitch */
+    FQXDramaActionScalePlan minProp = FQXComputeDramaActionScalePlan(20.0, 36.0, 1);
+    assert(fabs(minProp.diameter - 20.0) < 1e-6);
+    assert(fabs(minProp.diameterRatio - 0.40) < 1e-6);
+    assert(fabs(minProp.naloiaCanvasScale - 0.40) < 1e-6);
+    assert(fabs(minProp.nativeGlyphExtraScale - (20.0 / 36.0)) < 1e-6);
+    assert(fabs(minProp.outlineExtraScale - (14.4 / 36.0)) < 1e-6);
+    assert(fabs(minProp.countLabelScale - 0.58) < 1e-6); /* readable lower floor */
+    assert(minProp.countLabelOffsetY < -4.0);
+    assert(fabs(minProp.railPitchCompactFactor - 0.62) < 1e-6);
+
+    /* 3. Continuity at old AlignedGlass 36pt floor: nativeGlyphExtraScale == 1.0 at 36pt, smooth below 36pt */
+    FQXDramaActionScalePlan at36 = FQXComputeDramaActionScalePlan(36.0, 26.0, 1);
+    assert(fabs(at36.diameter - 36.0) < 1e-6);
+    assert(fabs(at36.nativeGlyphExtraScale - 1.0) < 1e-6);
+    assert(fabs(at36.naloiaCanvasScale - 0.72) < 1e-6);
+    assert(fabs(at36.countLabelScale - 0.72) < 1e-6);
+    assert(fabs(at36.railPitchCompactFactor - 0.72) < 1e-6);
+
+    FQXDramaActionScalePlan at35 = FQXComputeDramaActionScalePlan(35.0, 26.0, 1);
+    assert(fabs(at35.nativeGlyphExtraScale - (35.0 / 36.0)) < 1e-6);
+
+    /* 4. Proportional OFF: independent outline/Naloia size down to 14pt; count labels & rail pitch stay 1.0 */
+    FQXDramaActionScalePlan indepMin = FQXComputeDramaActionScalePlan(20.0, 14.0, 0);
+    assert(fabs(indepMin.diameter - 20.0) < 1e-6);
+    assert(fabs(indepMin.outlinePointSize - 14.0) < 1e-6);
+    assert(fabs(indepMin.nativeGlyphExtraScale - (20.0 / 36.0)) < 1e-6);
+    assert(fabs(indepMin.naloiaCanvasScale - (14.0 / 36.0)) < 1e-6);
+    assert(fabs(indepMin.outlineExtraScale - (14.0 / 26.0)) < 1e-6);
+    assert(fabs(indepMin.countLabelScale - 1.0) < 1e-6);
+    assert(fabs(indepMin.countLabelOffsetY) < 1e-6);
+    assert(fabs(indepMin.railPitchCompactFactor - 1.0) < 1e-6);
+
+    /* 5. Out-of-bounds clamping & NaN fallback */
+    FQXDramaActionScalePlan clampedLow = FQXComputeDramaActionScalePlan(5.0, 4.0, 0);
+    assert(fabs(clampedLow.diameter - 20.0) < 1e-6);
+    assert(fabs(clampedLow.outlinePointSize - 14.0) < 1e-6);
+
+    FQXDramaActionScalePlan clampedHigh = FQXComputeDramaActionScalePlan(99.0, 99.0, 1);
+    assert(fabs(clampedHigh.diameter - 54.0) < 1e-6);
+    assert(fabs(clampedHigh.outlinePointSize - 42.0) < 1e-6);
+    assert(fabs(clampedHigh.naloiaCanvasScale - 1.08) < 1e-6);
+    assert(fabs(clampedHigh.countLabelScale - 1.08) < 1e-6);
+    assert(fabs(clampedHigh.railPitchCompactFactor - 1.0) < 1e-6);
+}
+
 int main(void) {
     test_drama_top_capsule_alignment();
     test_sheet_blur_policy();
@@ -679,6 +738,7 @@ int main(void) {
     test_drama_info_alignment_and_progress_dock_spacing();
     test_bookstore_promo_popup_classification_policy();
     test_mine_reddots_drama_top_buttons_and_episode_sheet_policy();
+    test_drama_right_rail_action_scale_policy();
     puts("Layout and sheet policy: concentric capsule, hardware sheet blur, strip compaction & visible pager passed.");
     return 0;
 }

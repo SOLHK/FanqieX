@@ -4,6 +4,7 @@
 #import <math.h>
 #import "FanqieXNaloiaPaths.inc"
 #import "FanqieXNaloiaScan.h"
+#import "FQXLayoutAndSheetPolicy.h"
 
 static NSString *const MovementKey = @"naloia.vector.movement";
 static NSString *const ColorKey = @"naloia.vector.color";
@@ -197,6 +198,7 @@ static void AnimateShape(CALayer *layer, NSArray<NSValue *> *poses, NSArray<NSNu
 + (void)detachOwner:(UIView *)owner;
 + (void)pressOwner:(UIView *)owner;
 + (void)imageDidChange:(UIImageView *)glyph;
++ (void)refreshArtworkScale;
 - (void)finishMotion;
 @end
 
@@ -302,9 +304,22 @@ static UIImage *ClearImageMatching(UIImage *source) {
     self.replacingContents = NO;
 }
 
+static CGFloat CurrentNaloiaScaleFactor(void) {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    id diaObj = [ud objectForKey:@"FanqieX.DramaActionDiameter.1"];
+    double rawDia = [diaObj respondsToSelector:@selector(doubleValue)] ? [diaObj doubleValue] : (double)FQXDramaActionDiameterDefault;
+    id outObj = [ud objectForKey:@"FanqieX.DramaOutlinePointSize.1"];
+    double rawOut = [outObj respondsToSelector:@selector(doubleValue)] ? [outObj doubleValue] : (double)FQXDramaOutlinePointDefault;
+    id propObj = [ud objectForKey:@"FanqieX.DramaActionProportionalScale.1"];
+    int prop = [propObj respondsToSelector:@selector(boolValue)] ? ([propObj boolValue] ? 1 : 0) : 1;
+    FQXDramaActionScalePlan plan = FQXComputeDramaActionScalePlan(rawDia, rawOut, prop);
+    return (CGFloat)plan.naloiaCanvasScale;
+}
+
 - (void)layoutArtwork {
     CGRect bounds = self.glyph.bounds;
-    CGFloat scale = fmin(CGRectGetWidth(bounds), CGRectGetHeight(bounds)) / 108;
+    CGFloat factor = CurrentNaloiaScaleFactor();
+    CGFloat scale = (fmin(CGRectGetWidth(bounds), CGRectGetHeight(bounds)) / 108.0) * factor;
     // Offsets are the archived icon's alpha centroid relative to its canvas.
     static const CGPoint opticalOffsets[] = {{0, .25}, {-.7, 2.6}, {-.5, -.8}, {-5.7, 1.7}};
     CGPoint offset = opticalOffsets[self.role];
@@ -497,6 +512,18 @@ static UIImage *ClearImageMatching(UIImage *source) {
 + (void)imageDidChange:(UIImageView *)glyph {
     FQXNaloiaPresentation *state = objc_getAssociatedObject(glyph, &GlyphPresentationKey);
     [state replaceImageContents];
+}
+
++ (void)refreshArtworkScale {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (UIView *owner in Owners().allObjects) {
+        FQXNaloiaPresentation *state = objc_getAssociatedObject(owner, &PresentationKey);
+        if (state && state.glyph && !CGRectIsEmpty(state.glyph.bounds)) {
+            [state layoutArtwork];
+        }
+    }
+    [CATransaction commit];
 }
 @end
 

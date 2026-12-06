@@ -94,10 +94,57 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, self.motion)
 
+    def test_drama_right_rail_smaller_scale_proportional_and_menu_relocation(self) -> None:
+        naloia = (ROOT / "native" / "FanqieXNaloia.m").read_text(encoding="utf-8")
+        self.assertIn("FQXDramaActionDiameterMin = 20", self.policy)
+        self.assertIn("FQXDramaOutlinePointMin = 14", self.policy)
+        self.assertIn("FQXComputeDramaActionScalePlan", self.policy)
+
+        self.assertIn("CurrentNaloiaScaleFactor", naloia)
+        self.assertIn("+ (void)refreshArtworkScale", naloia)
+        self.assertNotIn("@available", naloia)
+
+        for token in (
+            "FQXComputeDramaActionScalePlan",
+            "FQXResetDramaActionTransformsBeforeLayout",
+            "DramaActionOutlineSymStateKey",
+            "+ (void)refreshDramaActionScale",
+            "dramaOutlinePointSize",
+            "dramaActionProportionalScale",
+        ):
+            with self.subTest(motion_token=token):
+                self.assertIn(token, self.motion)
+
+        self.assertIn(
+            'X(DramaActionProportionalScale, "DramaActionProportionalScale", "图标与数字跟随按钮等比例缩小", "dramaActions", YES)',
+            self.cleanup,
+        )
+        self.assertIn("CurrentDramaActionScalePlan", self.cleanup)
+        self.assertIn("ReflowAllDramaRightInteractionRails", self.cleanup)
+        self.assertIn("refreshDramaActionScale", self.cleanup)
+
+        for token in (
+            "AddPointSizeSliderRow",
+            '@"短剧/右侧互动按钮"',
+            '@"短剧右侧互动按钮大小"',
+            '@"短剧空心图标大小"',
+            "FormatSliderValue",
+            "FQXTrimMovedDramaRightRailFromAppearanceVC",
+            "FQXEnsureAppearanceVCTrimmedHook",
+            '"FanqieX.DramaActionProportionalScale.1"',
+        ):
+            with self.subTest(menu_token=token):
+                self.assertIn(token, self.menu)
+
+        self.assertIn('"FanqieX.DramaActionProportionalScale.1": @YES', self.backup)
+        self.assertIn('"FanqieX.DramaActionDiameter.1": @[@20, @54]', self.backup)
+        self.assertIn('"FanqieX.DramaOutlinePointSize.1": @[@14, @42]', self.backup)
+
     def test_no_at_available_introduced_and_aligned_glass_untouched(self) -> None:
         for rel in (
             "native/FanqieXMotion.m",
             "native/FanqieXCleanup.m",
+            "native/FanqieXNaloia.m",
             "native/FanqieXSettingsMenu.m",
             "native/FanqieXSettingsBackup.m",
             "native/FQXContentCleanup.m",

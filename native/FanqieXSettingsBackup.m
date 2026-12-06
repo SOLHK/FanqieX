@@ -74,6 +74,7 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.BottomIconPointSize.1": @28,
         @"FanqieX.DramaActionDiameter.1": @50,
         @"FanqieX.DramaOutlinePointSize.1": @36,
+        @"FanqieX.DramaActionProportionalScale.1": @YES,
         @"FanqieX.DramaCategories.1": @YES,
         @"FanqieX.DramaWatchTab.1": @YES,
         @"FanqieX.DramaRecentTab.1": @YES,
@@ -251,8 +252,8 @@ static id ValidSetting(NSString *key, id value, NSDictionary<NSString *, id> *de
         @"FanqieX.BottomButtonWidthScale.1": @[@70, @100],
         @"FanqieX.BottomIconPointSize.1": @[@16, @32],
         @"FanqieX.DramaHeaderButtonScale.1": @[@70, @130],
-        @"FanqieX.DramaActionDiameter.1": @[@36, @54],
-        @"FanqieX.DramaOutlinePointSize.1": @[@26, @42],
+        @"FanqieX.DramaActionDiameter.1": @[@20, @54],
+        @"FanqieX.DramaOutlinePointSize.1": @[@14, @42],
     };
     NSArray<NSNumber *> *range = ranges[key];
     if (range) return number >= range[0].doubleValue && number <= range[1].doubleValue ? @(number) : nil;
