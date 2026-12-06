@@ -19976,6 +19976,9 @@ static void FQXSyncMineContainerUniversal(UIView *container) {
     FQXSyncMineDirectTileHost(card);
 }
 
+static void FQXSyncMineRedDotsInShortcutCell(UICollectionViewCell *cell);
+static void FQXSyncMineRedDotsInSubtree(UIView *view, UIView *shortcutCard, BOOL hide, NSInteger depth);
+
 static void (*OrigScrollFoldLayout)(id, SEL);
 static void HookScrollFoldLayout(UIView *self, SEL _cmd) {
     if (OrigScrollFoldLayout) OrigScrollFoldLayout(self, _cmd);
@@ -20005,9 +20008,6 @@ static void HookScrollFoldAttachView(UIView *self, SEL _cmd, id attachView, NSIn
         }
     }
 }
-
-static void FQXSyncMineRedDotsInShortcutCell(UICollectionViewCell *cell);
-static void FQXSyncMineRedDotsInSubtree(UIView *view, UIView *shortcutCard, BOOL hide, NSInteger depth);
 
 static void (*OrigMineShortcutCardLayout)(id, SEL);
 static void HookMineShortcutCardLayout(UIView *self, SEL _cmd) {
@@ -31141,6 +31141,12 @@ static void FQXApplyAudioSheetSubtreeCleanup(UIView *view, UIView *rootSheet, BO
 
 static const char FQXK_FQXDramaEpisodeSheetCardKey = 0;
 #define FQXDramaEpisodeSheetCardKey ((const void *)&FQXK_FQXDramaEpisodeSheetCardKey)
+static const char FQXK_FQXDramaEpisodeSheetMarkedKey = 0;
+#define FQXDramaEpisodeSheetMarkedKey ((const void *)&FQXK_FQXDramaEpisodeSheetMarkedKey)
+static const char FQXK_FQXDramaEpisodeSheetSurfaceKey = 0;
+#define FQXDramaEpisodeSheetSurfaceKey ((const void *)&FQXK_FQXDramaEpisodeSheetSurfaceKey)
+static const char FQXK_FQXDramaEpisodeSheetDarkModeKey = 0;
+#define FQXDramaEpisodeSheetDarkModeKey ((const void *)&FQXK_FQXDramaEpisodeSheetDarkModeKey)
 static void FQXStyleDramaEpisodeSheetCard(UIView *sheet);
 
 static void HookDynamicAudioSheetLayout(UIView *view, SEL cmd) {
@@ -31236,12 +31242,6 @@ static void FQXHookAudioSheetContainerSubtree(UIView *card, UIView *root, UIView
     }
 }
 
-static const char FQXK_FQXDramaEpisodeSheetMarkedKey = 0;
-#define FQXDramaEpisodeSheetMarkedKey ((const void *)&FQXK_FQXDramaEpisodeSheetMarkedKey)
-static const char FQXK_FQXDramaEpisodeSheetSurfaceKey = 0;
-#define FQXDramaEpisodeSheetSurfaceKey ((const void *)&FQXK_FQXDramaEpisodeSheetSurfaceKey)
-static const char FQXK_FQXDramaEpisodeSheetDarkModeKey = 0;
-#define FQXDramaEpisodeSheetDarkModeKey ((const void *)&FQXK_FQXDramaEpisodeSheetDarkModeKey)
 static void FQXApplyDramaEpisodeWarmActiveTilePass(UIView *view, BOOL active, BOOL isDark, NSInteger depth);
 static void FQXCleanDramaEpisodeEdgeMasksAndSublayers(UIView *view, UIView *rootSheet, BOOL active, BOOL isDark, NSInteger depth);
 
