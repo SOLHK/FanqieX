@@ -14,26 +14,94 @@ extern void FQXSyncAudioNavigationCoinUI(UIView *nav);
 extern void FQXSyncAudioPlayVCCoinUI(UIViewController *vc);
 extern void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview);
 extern void FQXInspectWindowAddedSubviewForBookstorePromoPopup(UIView *subview);
+extern void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t block);
 
 #define KEY(name) @"FanqieX." name ".1"
 typedef BOOL (*FQXGateFn)(void);
 
-static BOOL On(NSString *key){id v=[NSUserDefaults.standardUserDefaults objectForKey:key];return [v respondsToSelector:@selector(boolValue)]&&[v boolValue];}
+static _Atomic uint32_t sFQXContentPrefsGen = 1;
+static os_unfair_lock sFQXContentPrefsLock = OS_UNFAIR_LOCK_INIT;
+static uint32_t sFQXContentPrefsLoadedGen = 0;
+static NSMutableDictionary<NSString *, NSNumber *> *sFQXContentBoolCache = nil;
+static uint32_t sFQXLegacyAdMaskLoadedGen = 0;
+static unsigned int sFQXLegacyAdMaskValue = 0;
+static int sFQXLegacyAdHasStoredValue = 0;
+static BOOL sFQXLegacyAdActiveValue = YES;
+
+static void FQXInvalidateContentPrefsCache(void) {
+    atomic_fetch_add_explicit(&sFQXContentPrefsGen, 1, memory_order_release);
+}
+
+static BOOL On(NSString *key) {
+    if (!key) return NO;
+    uint32_t gen = atomic_load_explicit(&sFQXContentPrefsGen, memory_order_acquire);
+    os_unfair_lock_lock(&sFQXContentPrefsLock);
+    if (sFQXContentPrefsLoadedGen == gen && sFQXContentBoolCache) {
+        NSNumber *cached = sFQXContentBoolCache[key];
+        if (cached) {
+            BOOL val = cached.boolValue;
+            os_unfair_lock_unlock(&sFQXContentPrefsLock);
+            return val;
+        }
+    }
+    os_unfair_lock_unlock(&sFQXContentPrefsLock);
+
+    id v = [NSUserDefaults.standardUserDefaults objectForKey:key];
+    BOOL result = [v respondsToSelector:@selector(boolValue)] && [v boolValue];
+
+    os_unfair_lock_lock(&sFQXContentPrefsLock);
+    if (atomic_load_explicit(&sFQXContentPrefsGen, memory_order_acquire) == gen) {
+        if (!sFQXContentBoolCache) {
+            sFQXContentBoolCache = [NSMutableDictionary dictionaryWithCapacity:32];
+        } else if (sFQXContentPrefsLoadedGen != gen) {
+            [sFQXContentBoolCache removeAllObjects];
+        }
+        sFQXContentBoolCache[key] = @(result);
+        sFQXContentPrefsLoadedGen = gen;
+    }
+    os_unfair_lock_unlock(&sFQXContentPrefsLock);
+    return result;
+}
 static SEL Sel(const char *s){return sel_registerName(s);}
 static id Get(id o,const char *s){SEL x=Sel(s);return o&&[o respondsToSelector:x]?((id(*)(id,SEL))objc_msgSend)(o,x):nil;}
 
 static unsigned int FQXReadLegacyAdOptionsMask(int *outHasStored) {
+    uint32_t gen = atomic_load_explicit(&sFQXContentPrefsGen, memory_order_acquire);
+    os_unfair_lock_lock(&sFQXContentPrefsLock);
+    if (sFQXLegacyAdMaskLoadedGen == gen) {
+        unsigned int cachedMask = sFQXLegacyAdMaskValue;
+        int cachedHas = sFQXLegacyAdHasStoredValue;
+        os_unfair_lock_unlock(&sFQXContentPrefsLock);
+        if (outHasStored) *outHasStored = cachedHas;
+        return cachedMask;
+    }
+    os_unfair_lock_unlock(&sFQXContentPrefsLock);
+
     id v = [NSUserDefaults.standardUserDefaults objectForKey:@"FanqieAdBlock.Options.1"];
+    int hasStored = 0;
+    unsigned int mask = 0u;
+    BOOL active = YES;
     if ([v respondsToSelector:@selector(unsignedIntValue)]) {
-        if (outHasStored) *outHasStored = 1;
-        return [v unsignedIntValue];
+        hasStored = 1;
+        mask = [v unsignedIntValue];
+        active = ([v respondsToSelector:@selector(integerValue)] ? ([v integerValue] != 0) : (mask != 0u));
+    } else if ([v respondsToSelector:@selector(integerValue)]) {
+        hasStored = 1;
+        NSInteger iv = [v integerValue];
+        mask = (unsigned int)iv;
+        active = (iv != 0);
     }
-    if ([v respondsToSelector:@selector(integerValue)]) {
-        if (outHasStored) *outHasStored = 1;
-        return (unsigned int)[v integerValue];
+
+    os_unfair_lock_lock(&sFQXContentPrefsLock);
+    if (atomic_load_explicit(&sFQXContentPrefsGen, memory_order_acquire) == gen) {
+        sFQXLegacyAdMaskValue = mask;
+        sFQXLegacyAdHasStoredValue = hasStored;
+        sFQXLegacyAdActiveValue = active;
+        sFQXLegacyAdMaskLoadedGen = gen;
     }
-    if (outHasStored) *outHasStored = 0;
-    return 0u;
+    os_unfair_lock_unlock(&sFQXContentPrefsLock);
+    if (outHasStored) *outHasStored = hasStored;
+    return mask;
 }
 
 static BOOL FQXAudioAdGateBlocked(void) {
@@ -80,16 +148,37 @@ static BOOL FQXBookstoreAndPopupAdBlocked(void) {
     return FQXShouldBlockBookstoreAndPopupAd(hasMask, mask) != 0;
 }
 
-static Class FQXLookupMatchingClass(const char *c, SEL x, BOOL cm, const char *enc) {
-    Class cls = c ? objc_lookUpClass(c) : Nil;
-    if (!cls) return Nil;
+static BOOL FQXClassMatchesMethod(Class cls, SEL x, BOOL cm, const char *enc) {
+    if (!cls || !x || !enc) return NO;
     Class owner = cm ? object_getClass(cls) : cls;
     Method m = owner ? class_getInstanceMethod(owner, x) : NULL;
-    if (!m) return Nil;
+    if (!m) return NO;
     const char *actual = method_getTypeEncoding(m);
-    if (!actual || strcmp(actual, enc) != 0) return Nil;
-    return cls;
+    return actual && strcmp(actual, enc) == 0;
 }
+
+static Class FQXLookupMatchingClass(const char *c, SEL x, BOOL cm, const char *enc) {
+    Class cls = c ? objc_lookUpClass(c) : Nil;
+    return FQXClassMatchesMethod(cls, x, cm, enc) ? cls : Nil;
+}
+
+#define FQX_INSTALL_BLOCK_HOOK(cls_, sel_, cm_, enc_, origVar_, ...) do { \
+    if (FQXClassMatchesMethod((cls_), (sel_), (cm_), (enc_))) { \
+        IMP _fqxHookImp = imp_implementationWithBlock(__VA_ARGS__); \
+        if (!FQXInstallOwnedHook((cls_), (sel_), (cm_), (enc_), _fqxHookImp, &(origVar_))) { \
+            imp_removeBlock(_fqxHookImp); \
+        } \
+    } \
+} while (0)
+
+#define FQX_DIAG_INSTALL_BLOCK_HOOK(cls_, clsName_, sel_, cm_, enc_, rule_, origVar_, ...) do { \
+    if (FQXClassMatchesMethod((cls_), (sel_), (cm_), (enc_))) { \
+        IMP _fqxHookImp = imp_implementationWithBlock(__VA_ARGS__); \
+        if (!FQXDiagInstallOwnedHook((cls_), (clsName_), (sel_), (cm_), (enc_), (rule_), _fqxHookImp, &(origVar_))) { \
+            imp_removeBlock(_fqxHookImp); \
+        } \
+    } \
+} while (0)
 
 static BOOL Bool0(const char*c,const char*s,BOOL cm,NSString*k){
  SEL x=Sel(s); Class cls=FQXLookupMatchingClass(c,x,cm,"B16@0:8"); if(!cls)return NO;
@@ -749,11 +838,17 @@ static void InstallChapterTitle(void){
 }
 
 static BOOL AdBlockActive(void){
- id v=[NSUserDefaults.standardUserDefaults objectForKey:@"FanqieAdBlock.Options.1"];
- return ![v respondsToSelector:@selector(integerValue)]||[v integerValue]!=0;
+ int hasStored=0;
+ unsigned int mask=FQXReadLegacyAdOptionsMask(&hasStored);
+ if(!hasStored)return YES;
+ os_unfair_lock_lock(&sFQXContentPrefsLock);
+ BOOL active=sFQXLegacyAdActiveValue;
+ os_unfair_lock_unlock(&sFQXContentPrefsLock);
+ return active || mask!=0u;
 }
 static void AdConstBool0(const char *c,const char *s,BOOL cm,BOOL blockedValue){
- Class cls=NSClassFromString([NSString stringWithUTF8String:c]);SEL x=Sel(s);__block IMP old=NULL;
+ SEL x=Sel(s); Class cls=FQXLookupMatchingClass(c,x,cm,"B16@0:8"); if(!cls)return;
+ __block IMP old=NULL;
  IMP hook=imp_implementationWithBlock(^BOOL(id o){
   CFTimeInterval t0=CACurrentMediaTime();
   if(AdBlockActive()){
@@ -774,75 +869,64 @@ static void InstallReaderInlineDramaAdHooks(void){
  {
   Class cls=objc_lookUpClass("SSReaderGenreContentManager");
   SEL s1=Sel("requestContentForBookId:triggerStrategy:");__block IMP o1=NULL;
-  IMP h1=imp_implementationWithBlock(^BOOL(id o,id b,NSInteger st){
+  FQX_INSTALL_BLOCK_HOOK(cls,s1,NO,"B32@0:8@16q24",o1,^BOOL(id o,id b,NSInteger st){
    return AdBlockActive()?NO:((BOOL(*)(id,SEL,id,NSInteger))o1)(o,s1,b,st);
   });
-  if(!FQXInstallOwnedHook(cls,s1,NO,"B32@0:8@16q24",h1,&o1))imp_removeBlock(h1);
   SEL s2=Sel("requestContentForBookId:triggerStrategy:fromIPStrategy:");__block IMP o2=NULL;
-  IMP h2=imp_implementationWithBlock(^BOOL(id o,id b,NSInteger st,BOOL ip){
+  FQX_INSTALL_BLOCK_HOOK(cls,s2,NO,"B36@0:8@16q24B32",o2,^BOOL(id o,id b,NSInteger st,BOOL ip){
    return AdBlockActive()?NO:((BOOL(*)(id,SEL,id,NSInteger,BOOL))o2)(o,s2,b,st,ip);
   });
-  if(!FQXInstallOwnedHook(cls,s2,NO,"B36@0:8@16q24B32",h2,&o2))imp_removeBlock(h2);
  }
- for(NSString *cn in @[@"SSReaderParaShortVideoManager",@"SSReaderParaShortVideoDataManager"]){
-  Class cls=NSClassFromString(cn);
+ for(const char **cn=(const char *[]){"SSReaderParaShortVideoManager","SSReaderParaShortVideoDataManager",NULL};*cn;++cn){
+  Class cls=objc_lookUpClass(*cn);
   SEL sc=Sel("isParaShortVideoClosedForBookId:");__block IMP oc=NULL;
-  IMP hc=imp_implementationWithBlock(^BOOL(id o,id b){
+  FQX_INSTALL_BLOCK_HOOK(cls,sc,NO,"B24@0:8@16",oc,^BOOL(id o,id b){
    return AdBlockActive()?YES:((BOOL(*)(id,SEL,id))oc)(o,sc,b);
   });
-  if(!FQXInstallOwnedHook(cls,sc,NO,"B24@0:8@16",hc,&oc))imp_removeBlock(hc);
   SEL ss=Sel("saveModel:bookId:");__block IMP os=NULL;
-  IMP hs=imp_implementationWithBlock(^BOOL(id o,id m,id b){
+  FQX_INSTALL_BLOCK_HOOK(cls,ss,NO,"B32@0:8@16@24",os,^BOOL(id o,id m,id b){
    return AdBlockActive()?NO:((BOOL(*)(id,SEL,id,id))os)(o,ss,m,b);
   });
-  if(!FQXInstallOwnedHook(cls,ss,NO,"B32@0:8@16@24",hs,&os))imp_removeBlock(hs);
  }
  {
   Class cls=objc_lookUpClass("SSReaderParaShortVideoManager");
   SEL sa=Sel("getVideoAttachmentsWithReaderModel:chapterId:containerWidth:");__block IMP oa=NULL;
-  IMP ha=imp_implementationWithBlock(^id(id o,id rm,id cid,double w){
+  FQX_INSTALL_BLOCK_HOOK(cls,sa,NO,"@40@0:8@16@24d32",oa,^id(id o,id rm,id cid,double w){
    return AdBlockActive()?nil:((id(*)(id,SEL,id,id,double))oa)(o,sa,rm,cid,w);
   });
-  if(!FQXInstallOwnedHook(cls,sa,NO,"@40@0:8@16@24d32",ha,&oa))imp_removeBlock(ha);
   SEL si=Sel("insertViewWithAttachment:readerModel:");__block IMP oi=NULL;
-  IMP hi=imp_implementationWithBlock(^id(id o,id att,id rm){
+  FQX_INSTALL_BLOCK_HOOK(cls,si,NO,"@32@0:8@16@24",oi,^id(id o,id att,id rm){
    return AdBlockActive()?nil:((id(*)(id,SEL,id,id))oi)(o,si,att,rm);
   });
-  if(!FQXInstallOwnedHook(cls,si,NO,"@32@0:8@16@24",hi,&oi))imp_removeBlock(hi);
  }
  {
   Class cls=objc_lookUpClass("SSReaderParaShortVideoDataManager");
   SEL sd=Sel("attachmentsWithBookId:chapterId:containerWidth:textFontSize:");__block IMP od=NULL;
-  IMP hd=imp_implementationWithBlock(^id(id o,id bid,id cid,double w,double fs){
+  FQX_INSTALL_BLOCK_HOOK(cls,sd,NO,"@48@0:8@16@24d32d40",od,^id(id o,id bid,id cid,double w,double fs){
    return AdBlockActive()?nil:((id(*)(id,SEL,id,id,double,double))od)(o,sd,bid,cid,w,fs);
   });
-  if(!FQXInstallOwnedHook(cls,sd,NO,"@48@0:8@16@24d32d40",hd,&od))imp_removeBlock(hd);
  }
  {
   Class cls=objc_lookUpClass("SSReaderGenreContentRerankManager");
   SEL sr1=Sel("hasRecommendedContent:chapterIndex:pageIndex:pageCount:gap:");__block IMP or1=NULL;
-  IMP hr1=imp_implementationWithBlock(^BOOL(id o,id bid,NSInteger ci,NSInteger pi,NSInteger pc,NSInteger g){
+  FQX_INSTALL_BLOCK_HOOK(cls,sr1,NO,"B56@0:8@16q24q32q40q48",or1,^BOOL(id o,id bid,NSInteger ci,NSInteger pi,NSInteger pc,NSInteger g){
    return AdBlockActive()?NO:((BOOL(*)(id,SEL,id,NSInteger,NSInteger,NSInteger,NSInteger))or1)(o,sr1,bid,ci,pi,pc,g);
   });
-  if(!FQXInstallOwnedHook(cls,sr1,NO,"B56@0:8@16q24q32q40q48",hr1,&or1))imp_removeBlock(hr1);
   SEL sr2=Sel("getNaturalConentRerankInsertedVCWithReadModel:curPageContext:targetPageContext:pageChangeInfo:");__block IMP or2=NULL;
-  IMP hr2=imp_implementationWithBlock(^id(id o,id rm,id cur,id tgt,id info){
+  FQX_INSTALL_BLOCK_HOOK(cls,sr2,NO,"@48@0:8@16@24@32@40",or2,^id(id o,id rm,id cur,id tgt,id info){
    return AdBlockActive()?nil:((id(*)(id,SEL,id,id,id,id))or2)(o,sr2,rm,cur,tgt,info);
   });
-  if(!FQXInstallOwnedHook(cls,sr2,NO,"@48@0:8@16@24@32@40",hr2,&or2))imp_removeBlock(hr2);
   SEL sr3=Sel("shouldShowFeedRerankContentVCWithReaderModel:curPageContext:targetPageContext:pageChangeInfo:");__block IMP or3=NULL;
-  IMP hr3=imp_implementationWithBlock(^BOOL(id o,id rm,id cur,id tgt,id info){
+  FQX_INSTALL_BLOCK_HOOK(cls,sr3,NO,"B48@0:8@16@24@32@40",or3,^BOOL(id o,id rm,id cur,id tgt,id info){
    return AdBlockActive()?NO:((BOOL(*)(id,SEL,id,id,id,id))or3)(o,sr3,rm,cur,tgt,info);
   });
-  if(!FQXInstallOwnedHook(cls,sr3,NO,"B48@0:8@16@24@32@40",hr3,&or3))imp_removeBlock(hr3);
  }
  {
   Class cls=objc_lookUpClass("SSReaderLayoutProcessData");
   SEL sp=Sel("paraShortVideoAttachmentDict");__block IMP op=NULL;
-  IMP hp=imp_implementationWithBlock(^id(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sp,NO,"@16@0:8",op,^id(id o){
    return AdBlockActive()?nil:((id(*)(id,SEL))op)(o,sp);
   });
-  if(!FQXInstallOwnedHook(cls,sp,NO,"@16@0:8",hp,&op))imp_removeBlock(hp);
  }
 }
 
@@ -1026,14 +1110,13 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
  {
   Class cls=objc_lookUpClass("FQReaderSaaSTTSManager");
   SEL si=Sel("initWithReaderManager:");__block IMP oi=NULL;
-  IMP hi=imp_implementationWithBlock(^id(id o,id rm){
+  FQX_INSTALL_BLOCK_HOOK(cls,si,NO,"@24@0:8@16",oi,^id(id o,id rm){
    id res=((id(*)(id,SEL,id))oi)(o,si,rm);
    TrackTTSManager(res);
    return res;
   });
-  if(!FQXInstallOwnedHook(cls,si,NO,"@24@0:8@16",hi,&oi))imp_removeBlock(hi);
   SEL sa=Sel("onReaderDidAppear:");__block IMP oa=NULL;
-  IMP ha=imp_implementationWithBlock(^(id o,id rm){
+  FQX_INSTALL_BLOCK_HOOK(cls,sa,NO,"v24@0:8@16",oa,^(id o,id rm){
    TrackTTSManager(o);
    ((void(*)(id,SEL,id))oa)(o,sa,rm);
    if(!BoolMsg0(o,"isSyncing")&&!BoolMsg0(o,"isActiveForCurrentBook")&&BoolMsg0(o,"hasShowSyncBtn")){
@@ -1048,47 +1131,42 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
     FQXDiagRecordReaderTTSCheck(strongTTS,FQXFindParaManagerForReader(strongRM),strongRM,"onReaderDidAppear_350ms");
    });
   });
-  if(!FQXInstallOwnedHook(cls,sa,NO,"v24@0:8@16",ha,&oa))imp_removeBlock(ha);
  }
  {
   Class cls=objc_lookUpClass("SSReaderTTSParaEntranceManager");
   SEL si=Sel("initWithReaderManager:");__block IMP oi=NULL;
-  IMP hi=imp_implementationWithBlock(^id(id o,id rm){
+  FQX_INSTALL_BLOCK_HOOK(cls,si,NO,"@24@0:8@16",oi,^id(id o,id rm){
    id res=((id(*)(id,SEL,id))oi)(o,si,rm);
    TrackParaManager(res);
    FQXDiagRecordReaderTTSCheck(nil,res,rm,"paraEntranceManager_init");
    return res;
   });
-  if(!FQXInstallOwnedHook(cls,si,NO,"@24@0:8@16",hi,&oi))imp_removeBlock(hi);
  }
  {
   Class cls=objc_lookUpClass("BDFQAVSpecialLogicConfig");
   SEL sShow=Sel("showCommandCenter");__block IMP oShow=NULL;
-  IMP hShow=imp_implementationWithBlock(^BOOL(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sShow,NO,"B16@0:8",oShow,^BOOL(id o){
    if(FQXAudioBookAlive()&&!FQXVideoNowPlayingActive())return YES;
    return ((BOOL(*)(id,SEL))oShow)(o,sShow);
   });
-  if(!FQXInstallOwnedHook(cls,sShow,NO,"B16@0:8",hShow,&oShow))imp_removeBlock(hShow);
   SEL sMix=Sel("allowMixPlayWithOthers");__block IMP oMix=NULL;
-  IMP hMix=imp_implementationWithBlock(^BOOL(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sMix,NO,"B16@0:8",oMix,^BOOL(id o){
    if(FQXAudioBookAlive()&&!FQXVideoNowPlayingActive())return NO;
    return ((BOOL(*)(id,SEL))oMix)(o,sMix);
   });
-  if(!FQXInstallOwnedHook(cls,sMix,NO,"B16@0:8",hMix,&oMix))imp_removeBlock(hMix);
   SEL sOpt=Sel("optionsForAudioSessionActive");__block IMP oOpt=NULL;
-  IMP hOpt=imp_implementationWithBlock(^NSUInteger(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sOpt,NO,"Q16@0:8",oOpt,^NSUInteger(id o){
    NSUInteger opts=((NSUInteger(*)(id,SEL))oOpt)(o,sOpt);
    if(FQXAudioBookAlive()&&!FQXVideoNowPlayingActive()){
     opts&=~(NSUInteger)AVAudioSessionCategoryOptionMixWithOthers;
    }
    return opts;
   });
-  if(!FQXInstallOwnedHook(cls,sOpt,NO,"Q16@0:8",hOpt,&oOpt))imp_removeBlock(hOpt);
  }
  {
   Class cls=objc_lookUpClass("SSAudioMutualExclutionManager");
   SEL sr=Sel("removeAudioRemoteCommandIfNeeded");__block IMP orv=NULL;
-  IMP hr=imp_implementationWithBlock(^(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sr,NO,"v16@0:8",orv,^(id o){
    if(FQXAudioBookAlive()&&!FQXVideoNowPlayingActive()){
     id sdk=FQXAudioSDKManager();
     FQXEnsureRemoteCommandsReady(Get(sdk,"bdfqPlayManager"));
@@ -1096,24 +1174,21 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
    }
    ((void(*)(id,SEL))orv)(o,sr);
   });
-  if(!FQXInstallOwnedHook(cls,sr,NO,"v16@0:8",hr,&orv))imp_removeBlock(hr);
  }
  {
   Class cls=objc_lookUpClass("SSAudioPlaySDKManager");
   SEL sEar=Sel("enableEarphoneControl");__block IMP oEar=NULL;
-  IMP hEar=imp_implementationWithBlock(^BOOL(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sEar,NO,"B16@0:8",oEar,^BOOL(id o){
    TrackAudioSDK(o);(void)oEar;return YES;
   });
-  if(!FQXInstallOwnedHook(cls,sEar,NO,"B16@0:8",hEar,&oEar))imp_removeBlock(hEar);
   SEL sOther=Sel("enablePlayWithOtherAPP");__block IMP oOther=NULL;
-  IMP hOther=imp_implementationWithBlock(^BOOL(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sOther,NO,"B16@0:8",oOther,^BOOL(id o){
    TrackAudioSDK(o);
    if(FQXAudioBookAlive()&&!FQXVideoNowPlayingActive())return NO;
    return ((BOOL(*)(id,SEL))oOther)(o,sOther);
   });
-  if(!FQXInstallOwnedHook(cls,sOther,NO,"B16@0:8",hOther,&oOther))imp_removeBlock(hOther);
   SEL sTry=Sel("audioTryToPlayWithType:time:readerPoint:entry:");__block IMP oTry=NULL;
-  IMP hTry=imp_implementationWithBlock(^(id o,NSUInteger tp,double tm,id rp,id entry){
+  FQX_INSTALL_BLOCK_HOOK(cls,sTry,NO,"v48@0:8Q16d24@32@40",oTry,^(id o,NSUInteger tp,double tm,id rp,id entry){
    TrackAudioSDK(o);
    NSString *entryStr=[entry isKindOfClass:NSString.class]?(NSString *)entry:@"";
    FQXDiagRecordTTSPlaybackEvent(o,Get(o,"bdfqPlayManager"),rp,entryStr,"audioTryToPlay_begin",NO);
@@ -1122,9 +1197,8 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
    FQXEnsureRemoteCommandsReady(Get(o,"bdfqPlayManager"));
    FQXDiagRecordTTSPlaybackEvent(o,Get(o,"bdfqPlayManager"),rp,entryStr,"audioTryToPlay_invoked",YES);
   });
-  if(!FQXInstallOwnedHook(cls,sTry,NO,"v48@0:8Q16d24@32@40",hTry,&oTry))imp_removeBlock(hTry);
   SEL sPau=Sel("audioPauseWithType:entry:");__block IMP oPau=NULL;
-  IMP hPau=imp_implementationWithBlock(^(id o,NSUInteger tp,id entry){
+  FQX_INSTALL_BLOCK_HOOK(cls,sPau,NO,"v32@0:8Q16@24",oPau,^(id o,NSUInteger tp,id entry){
    TrackAudioSDK(o);
    ((void(*)(id,SEL,NSUInteger,id))oPau)(o,sPau,tp,entry);
    if(!BoolMsg0(o,"audioStopped")&&!FQXVideoNowPlayingActive()){
@@ -1135,9 +1209,8 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
                                  [entry isKindOfClass:NSString.class]?(NSString *)entry:@"",
                                  "audioPause",NO);
   });
-  if(!FQXInstallOwnedHook(cls,sPau,NO,"v32@0:8Q16@24",hPau,&oPau))imp_removeBlock(hPau);
   SEL sSt=Sel("player:playbackStateDidChange:");__block IMP oSt=NULL;
-  IMP hSt=imp_implementationWithBlock(^(id o,id pl,NSUInteger st){
+  FQX_INSTALL_BLOCK_HOOK(cls,sSt,NO,"v32@0:8@16Q24",oSt,^(id o,id pl,NSUInteger st){
    TrackAudioSDK(o);
    ((void(*)(id,SEL,id,NSUInteger))oSt)(o,sSt,pl,st);
    if(FQXAudioBookAlive()&&!FQXVideoNowPlayingActive()){
@@ -1148,9 +1221,8 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
                                  [NSString stringWithFormat:@"state=%lu",(unsigned long)st],
                                  "playbackStateDidChange",NO);
   });
-  if(!FQXInstallOwnedHook(cls,sSt,NO,"v32@0:8@16Q24",hSt,&oSt))imp_removeBlock(hSt);
   SEL sRem=Sel("remoteRemoveCommandWithSource:");__block IMP oRem=NULL;
-  IMP hRem=imp_implementationWithBlock(^(id o,id src){
+  FQX_INSTALL_BLOCK_HOOK(cls,sRem,NO,"v24@0:8@16",oRem,^(id o,id src){
    TrackAudioSDK(o);
    if(![src isEqual:@"fqx_stop"]&&FQXAudioBookAlive()&&!FQXVideoNowPlayingActive()){
     FQXEnsureRemoteCommandsReady(Get(o,"bdfqPlayManager"));
@@ -1158,10 +1230,9 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
    }
    ((void(*)(id,SEL,id))oRem)(o,sRem,src);
   });
-  if(!FQXInstallOwnedHook(cls,sRem,NO,"v24@0:8@16",hRem,&oRem))imp_removeBlock(hRem);
   for(NSString *sn in @[@"audioResetWithEntry:",@"audioStopWithEntry:"]){
    SEL s=NSSelectorFromString(sn);__block IMP old=NULL;
-   IMP h=imp_implementationWithBlock(^(id o,id entry){
+   FQX_INSTALL_BLOCK_HOOK(cls,s,NO,"v24@0:8@16",old,^(id o,id entry){
     TrackAudioSDK(o);
     ((void(*)(id,SEL,id))old)(o,s,entry);
     VoidMsgObj(o,"remoteRemoveCommandWithSource:",@"fqx_stop");
@@ -1172,10 +1243,9 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
                                   [entry isKindOfClass:NSString.class]?(NSString *)entry:sn,
                                   "audioStoppedOrReset",NO);
    });
-   if(!FQXInstallOwnedHook(cls,s,NO,"v24@0:8@16",h,&old))imp_removeBlock(h);
   }
   SEL sb=Sel("shouldBlockAVAudioSessionCategoryChange:");__block IMP ob=NULL;
-  IMP hb=imp_implementationWithBlock(^BOOL(id o,id cat){
+  FQX_INSTALL_BLOCK_HOOK(cls,sb,NO,"B24@0:8@16",ob,^BOOL(id o,id cat){
    TrackAudioSDK(o);
    if(((BOOL(*)(id,SEL,id))ob)(o,sb,cat))return YES;
    if(FQXAudioBookAlive()&&[cat isKindOfClass:NSString.class]&&
@@ -1184,20 +1254,18 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
    }
    return NO;
   });
-  if(!FQXInstallOwnedHook(cls,sb,NO,"B24@0:8@16",hb,&ob))imp_removeBlock(hb);
  }
  {
   Class cls=objc_lookUpClass("SSAudioServiceABTestHelper");
   SEL sr=Sel("audioPlaybackCategoryRecoverEnable");__block IMP orv=NULL;
-  IMP hr=imp_implementationWithBlock(^BOOL(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sr,YES,"B16@0:8",orv,^BOOL(id o){
    (void)o;(void)orv;return YES;
   });
-  if(!FQXInstallOwnedHook(cls,sr,YES,"B16@0:8",hr,&orv))imp_removeBlock(hr);
  }
  {
   Class cls=objc_lookUpClass("FQVNowPlayingInfoCenter");
   SEL s1=Sel("resignPlayingPlayer:");__block IMP o1=NULL;
-  IMP h1=imp_implementationWithBlock(^(id o,id player){
+  FQX_INSTALL_BLOCK_HOOK(cls,s1,NO,"v24@0:8@16",o1,^(id o,id player){
    BOOL hadTarget=BoolMsg0(o,"remoteCommandTargetSelf");
    id curPlayer=Get(o,"playingPlayer");
    if(!hadTarget&&!curPlayer&&FQXAudioBookAlive())return;
@@ -1210,9 +1278,8 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
     FQXEnsureRemoteCommandsReady(Get(sdk,"bdfqPlayManager"));
    }
   });
-  if(!FQXInstallOwnedHook(cls,s1,NO,"v24@0:8@16",h1,&o1))imp_removeBlock(h1);
   SEL s2=Sel("refreshRemoteCommandEnable");__block IMP o2=NULL;
-  IMP h2=imp_implementationWithBlock(^(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,s2,NO,"v16@0:8",o2,^(id o){
    if(!Get(o,"playingPlayer")&&FQXAudioBookAlive()){
     if(BoolMsg0(o,"remoteCommandTargetSelf"))VoidMsg0(o,"removeRemoteCommandTarget");
     id sdk=FQXAudioSDKManager();
@@ -1221,48 +1288,43 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
    }
    ((void(*)(id,SEL))o2)(o,s2);
   });
-  if(!FQXInstallOwnedHook(cls,s2,NO,"v16@0:8",h2,&o2))imp_removeBlock(h2);
  }
  {
   Class cls=objc_lookUpClass("BDFQPlayManager");
   SEL sp=Sel("pauseWithSource:");__block IMP op=NULL;
-  IMP hp=imp_implementationWithBlock(^(id o,id src){
+  FQX_INSTALL_BLOCK_HOOK(cls,sp,NO,"v24@0:8@16",op,^(id o,id src){
    ((void(*)(id,SEL,id))op)(o,sp,src);
    if(!FQXVideoNowPlayingActive()&&!BoolMsg0(o,"playIsStopped")&&Get(o,"playInfo")){
     FQXEnsurePlaybackSessionActive();
     FQXEnsureRemoteCommandsReady(o);
    }
   });
-  if(!FQXInstallOwnedHook(cls,sp,NO,"v24@0:8@16",hp,&op))imp_removeBlock(hp);
   SEL sw=Sel("appWillResignActive:");__block IMP ow=NULL;
-  IMP hw=imp_implementationWithBlock(^(id o,id note){
+  FQX_INSTALL_BLOCK_HOOK(cls,sw,NO,"v24@0:8@16",ow,^(id o,id note){
    ((void(*)(id,SEL,id))ow)(o,sw,note);
    if(!FQXVideoNowPlayingActive()&&!BoolMsg0(o,"playIsStopped")&&Get(o,"playInfo")){
     FQXEnsurePlaybackSessionActive();
     FQXEnsureRemoteCommandsReady(o);
    }
   });
-  if(!FQXInstallOwnedHook(cls,sw,NO,"v24@0:8@16",hw,&ow))imp_removeBlock(hw);
   SEL sd=Sel("disableAllRemoteCommands");__block IMP od=NULL;
-  IMP hd=imp_implementationWithBlock(^(id o){
+  FQX_INSTALL_BLOCK_HOOK(cls,sd,NO,"v16@0:8",od,^(id o){
    if(!FQXVideoNowPlayingActive()&&FQXAudioBookAlive()&&!BoolMsg0(o,"playIsStopped")&&Get(o,"playInfo")){
     FQXEnsureRemoteCommandsReadyEx(o,NO);
     return;
    }
    ((void(*)(id,SEL))od)(o,sd);
   });
-  if(!FQXInstallOwnedHook(cls,sd,NO,"v16@0:8",hd,&od))imp_removeBlock(hd);
   SEL srd=Sel("remoteRemoveCommandAndInfoWithDelayEnable:reason:");__block IMP ord=NULL;
-  IMP hrd=imp_implementationWithBlock(^(id o,BOOL delay,id reason){
+  FQX_INSTALL_BLOCK_HOOK(cls,srd,NO,"v28@0:8B16@20",ord,^(id o,BOOL delay,id reason){
    if(!FQXVideoNowPlayingActive()&&FQXAudioBookAlive()&&!BoolMsg0(o,"playIsStopped")&&Get(o,"playInfo")){
     FQXEnsureRemoteCommandsReady(o);
     return;
    }
    ((void(*)(id,SEL,BOOL,id))ord)(o,srd,delay,reason);
   });
-  if(!FQXInstallOwnedHook(cls,srd,NO,"v28@0:8B16@20",hrd,&ord))imp_removeBlock(hrd);
   SEL ss=Sel("stopWithNeedResetPlayList:delayClosePlayer:");__block IMP os=NULL;
-  IMP hs=imp_implementationWithBlock(^(id o,BOOL resetList,BOOL delayClose){
+  FQX_INSTALL_BLOCK_HOOK(cls,ss,NO,"v24@0:8B16B20",os,^(id o,BOOL resetList,BOOL delayClose){
    ((void(*)(id,SEL,BOOL,BOOL))os)(o,ss,resetList,delayClose);
    VoidMsg0(o,"remoteClearPlayInfo");
    if(resetList){
@@ -1270,10 +1332,9 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
     FQXClearSystemNowPlayingIfIdle();
    }
   });
-  if(!FQXInstallOwnedHook(cls,ss,NO,"v24@0:8B16B20",hs,&os))imp_removeBlock(hs);
   for(NSString *sn in @[@"remoteUpdatePlayInfo",@"remoteUpdateProgressInfo"]){
    SEL su=NSSelectorFromString(sn);__block IMP ou=NULL;
-   IMP hu=imp_implementationWithBlock(^(id o){
+   FQX_INSTALL_BLOCK_HOOK(cls,su,NO,"v16@0:8",ou,^(id o){
     if(BoolMsg0(o,"playIsStopped")||!Get(o,"playInfo")){
      VoidMsg0(o,"remoteClearPlayInfo");
      FQXClearSystemNowPlayingIfIdle();
@@ -1282,10 +1343,9 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
     ((void(*)(id,SEL))ou)(o,su);
     FQXEnsureRemoteCommandsReadyEx(o,NO);
    });
-   if(!FQXInstallOwnedHook(cls,su,NO,"v16@0:8",hu,&ou))imp_removeBlock(hu);
   }
   SEL st=Sel("tryToPlayAtTime:position:disableIntercept:source:");__block IMP ot=NULL;
-  IMP ht=imp_implementationWithBlock(^(id o,double t,id pos,BOOL disInt,id src){
+  FQX_INSTALL_BLOCK_HOOK(cls,st,NO,"v44@0:8d16@24B32@36",ot,^(id o,double t,id pos,BOOL disInt,id src){
    NSString *srcStr=[src isKindOfClass:NSString.class]?(NSString *)src:@"";
    BOOL isResumeSrc=NO;
    if(srcStr.length){
@@ -1304,7 +1364,6 @@ static void InstallAudioBookSyncAndRemoteHooks(void){
    ((void(*)(id,SEL,double,id,BOOL,id))ot)(o,st,t,pos,disInt,src);
    FQXDiagRecordTTSPlaybackEvent(FQXAudioSDKManager(),o,pos,srcStr,"bdfqTryToPlayAtTime",YES);
   });
-  if(!FQXInstallOwnedHook(cls,st,NO,"v44@0:8d16@24B32@36",ht,&ot))imp_removeBlock(ht);
  }
 }
 
@@ -1341,7 +1400,7 @@ static void InstallControlledViewVisibilityHooks(const char *className, const ch
     if (!cls) return;
     SEL setHiddenSel = Sel("setHidden:");
     __block IMP origSetHidden = NULL;
-    IMP setHiddenHook = imp_implementationWithBlock(^(UIView *v, BOOL hidden) {
+    FQX_INSTALL_BLOCK_HOOK(cls, setHiddenSel, NO, "v20@0:8B16", origSetHidden, ^(UIView *v, BOOL hidden) {
         if (!sFQXInternalSetHidden) {
             objc_setAssociatedObject(v, &kFQXControlledHostHiddenKey, @(hidden), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
@@ -1355,14 +1414,11 @@ static void InstallControlledViewVisibilityHooks(const char *className, const ch
         objc_setAssociatedObject(v, &kFQXControlledForcedHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         ((void (*)(id, SEL, BOOL))origSetHidden)(v, setHiddenSel, hidden);
     });
-    if (!FQXInstallOwnedHook(cls, setHiddenSel, NO, "v20@0:8B16", setHiddenHook, &origSetHidden)) {
-        imp_removeBlock(setHiddenHook);
-    }
 
     for (NSString *selName in @[@"didMoveToWindow", @"layoutSubviews"]) {
         SEL s = NSSelectorFromString(selName);
         __block IMP orig = NULL;
-        IMP h = imp_implementationWithBlock(^(UIView *v) {
+        FQX_INSTALL_BLOCK_HOOK(cls, s, NO, "v16@0:8", orig, ^(UIView *v) {
             ((void (*)(id, SEL))orig)(v, s);
             if (gate()) {
                 FQXDiagPushPluginViewReason(rule, selName.UTF8String);
@@ -1370,9 +1426,6 @@ static void InstallControlledViewVisibilityHooks(const char *className, const ch
                 FQXDiagPopPluginViewReason();
             }
         });
-        if (!FQXInstallOwnedHook(cls, s, NO, "v16@0:8", h, &orig)) {
-            imp_removeBlock(h);
-        }
     }
 }
 
@@ -1844,16 +1897,46 @@ static void FQXEvaluateWindowBookstorePromoOverlay(UIView *subview) {
                       "bookstore_promo_overlay", "blocked", 0.0);
 }
 
+BOOL FQXShouldSuppressPresentedPromoVC(UIViewController *vc) {
+    if (!vc || !FQXBookstoreAndPopupAdBlocked()) return NO;
+    if (FQXDiagIsSecurityVerificationObject(vc)) return NO;
+    const char *cname = object_getClassName(vc);
+    if (!cname || !FQXClassNameIsBookstorePromoPopupClass(cname)) return NO;
+    FQXDiagRecordHook(cname, "presentViewController:animated:completion:", "FanqieAdBlock.BookstoreAndPopupAd",
+                      "bookstore_promo_vc", "blocked", 0.0);
+    return YES;
+}
+
+static char kFQXPromoInspectScheduledKey;
+
 void FQXInspectWindowAddedSubviewForBookstorePromoPopup(UIView *subview) {
     if (![subview isKindOfClass:UIView.class] || !FQXBookstoreAndPopupAdBlocked()) return;
+    UIWindow *win = subview.window;
+    if (win) {
+        UIView *rootView = win.rootViewController.viewIfLoaded;
+        if (subview == rootView || (rootView && [rootView isDescendantOfView:subview])) return;
+    }
+    const char *cname = object_getClassName(subview);
+    if (cname && FQXClassNameIsProtectedSystemOrSecurityDialog(cname)) return;
+    if (FQXDiagIsSecurityVerificationObject(subview)) return;
+
     FQXEvaluateWindowBookstorePromoOverlay(subview);
+    if (!subview.superview || subview.hidden || subview.alpha <= 0.01) return;
+    if (objc_getAssociatedObject(subview, &kFQXPromoInspectScheduledKey)) return;
+    objc_setAssociatedObject(subview, &kFQXPromoInspectScheduledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
     __weak UIView *weakSub = subview;
     const double delays[2] = { 0.08, 0.28 };
     for (int i = 0; i < 2; ++i) {
+        BOOL lastPass = (i == 1);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
             UIView *s = weakSub;
-            if (s && s.superview && s.window) FQXEvaluateWindowBookstorePromoOverlay(s);
+            if (!s) return;
+            if (lastPass) {
+                objc_setAssociatedObject(s, &kFQXPromoInspectScheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (s.superview && s.window) FQXEvaluateWindowBookstorePromoOverlay(s);
         });
     }
 }
@@ -1971,6 +2054,51 @@ static void InstallAudioPlayInterceptHook(const char *className) {
     }
 }
 
+static void InstallColdStartWelfarePendantGates(void) {
+    const char *welfarePendantRule = "FanqieX.ListenPendant.1";
+    GateBool1Class("SSWelfareListenPendantManager", "canShowPendantInVC:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateVoid1Class("SSWelfareListenPendantManager", "ssBaseViewControllerViewDidAppear:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateConstBool0("SSWelfareListenPendantManager", "shouldUseKmpListenPendant", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateVoid0("SSWelfareListenPendantManager", "addHoverView", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateVoid1Obj("SSWelfareListenPendantManager", "updateListenPendant:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateBool1Obj("SSCyberStudioPendantAdapter", "shouldUseCyberPendant:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateVoid0("SSWelfareGlobalPendantManager", "showAfterHidingTemp", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    {
+        Class cls = objc_lookUpClass("SSWelfareListenPendantManager");
+        SEL sTry = Sel("tryShowPendant:");
+        __block IMP oTry = NULL;
+        FQX_DIAG_INSTALL_BLOCK_HOOK(cls, "SSWelfareListenPendantManager", sTry, NO, "v24@0:8#16", welfarePendantRule, oTry, ^(id o, Class vcCls) {
+            TrackInWeakTable(&sTrackedWelfarePendantManagers, o);
+            if (FQXWelfarePendantBlocked()) {
+                VoidMsg0(o, "dismissPendant");
+                VoidMsg0(o, "removeHoverView");
+                FQXDiagRecordHook("SSWelfareListenPendantManager", "tryShowPendant:", welfarePendantRule, "gate_active", "blocked", 0.0);
+                return;
+            }
+            ((void (*)(id, SEL, Class))oTry)(o, sTry, vcCls);
+        });
+    }
+    {
+        Class cls = objc_lookUpClass("SSWelfareGlobalPendantManager");
+        SEL sTry = Sel("tryShowPendant");
+        __block IMP oTry = NULL;
+        FQX_DIAG_INSTALL_BLOCK_HOOK(cls, "SSWelfareGlobalPendantManager", sTry, NO, "v16@0:8", welfarePendantRule, oTry, ^(id o) {
+            TrackInWeakTable(&sTrackedWelfarePendantManagers, o);
+            if (FQXWelfarePendantBlocked()) {
+                VoidMsg0(o, "tryDismissPendant");
+                VoidMsg0(o, "removeHoverView");
+                FQXDiagRecordHook("SSWelfareGlobalPendantManager", "tryShowPendant", welfarePendantRule, "gate_active", "blocked", 0.0);
+                return;
+            }
+            ((void (*)(id, SEL))oTry)(o, sTry);
+        });
+    }
+    GateConstBool0("SSWalfareManager", "shouldShowReaderCoinBar", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateConstBool0("SSWelfareManager", "shouldShowReaderCoinBar", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateBool1Obj("SSWalfareGoldCoinBoxManager", "couldShowGoldCoinBox:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+    GateBool1Obj("SSWelfareGoldCoinBoxManager", "couldShowGoldCoinBox:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
+}
+
 static void InstallReaderAndListenPendantHooks(void) {
     const char *readerPendantRule = "FanqieX.ReaderAudioPendant";
     const char *welfarePendantRule = "FanqieX.ListenPendant.1";
@@ -1991,7 +2119,7 @@ static void InstallReaderAndListenPendantHooks(void) {
         Class cls = objc_lookUpClass("SSBizAudioAdNewReaderPendantManager");
         SEL sSetRM = Sel("setReaderManager:");
         __block IMP oSetRM = NULL;
-        IMP hSetRM = imp_implementationWithBlock(^(id o, id rm) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sSetRM, NO, "v24@0:8@16", oSetRM, ^(id o, id rm) {
             TrackInWeakTable(&sTrackedReaderPendantManagers, o);
             ((void (*)(id, SEL, id))oSetRM)(o, sSetRM, rm);
             if (FQXReaderAudioPendantBlocked()) {
@@ -2000,11 +2128,10 @@ static void InstallReaderAndListenPendantHooks(void) {
                 if ([v isKindOfClass:UIView.class]) FQXSyncControlledViewHidden((UIView *)v, YES);
             }
         });
-        if (!FQXInstallOwnedHook(cls, sSetRM, NO, "v24@0:8@16", hSetRM, &oSetRM)) imp_removeBlock(hSetRM);
 
         SEL sGet = Sel("getReaderPendant");
         __block IMP oGet = NULL;
-        IMP hGet = imp_implementationWithBlock(^id(id o) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sGet, NO, "@16@0:8", oGet, ^id(id o) {
             TrackInWeakTable(&sTrackedReaderPendantManagers, o);
             if (FQXReaderAudioPendantBlocked()) {
                 id v = Get(o, "view");
@@ -2014,11 +2141,10 @@ static void InstallReaderAndListenPendantHooks(void) {
             }
             return ((id (*)(id, SEL))oGet)(o, sGet);
         });
-        if (!FQXInstallOwnedHook(cls, sGet, NO, "@16@0:8", hGet, &oGet)) imp_removeBlock(hGet);
 
         SEL sShow = Sel("showPendantView");
         __block IMP oShow = NULL;
-        IMP hShow = imp_implementationWithBlock(^(id o) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sShow, NO, "v16@0:8", oShow, ^(id o) {
             TrackInWeakTable(&sTrackedReaderPendantManagers, o);
             if (FQXReaderAudioPendantBlocked()) {
                 VoidMsg0(o, "hidePendantView");
@@ -2029,16 +2155,14 @@ static void InstallReaderAndListenPendantHooks(void) {
             }
             ((void (*)(id, SEL))oShow)(o, sShow);
         });
-        if (!FQXInstallOwnedHook(cls, sShow, NO, "v16@0:8", hShow, &oShow)) imp_removeBlock(hShow);
 
         SEL sTip = Sel("showTipText:forceShow:");
         __block IMP oTip = NULL;
-        IMP hTip = imp_implementationWithBlock(^(id o, id text, BOOL force) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sTip, NO, "v28@0:8@16B24", oTip, ^(id o, id text, BOOL force) {
             TrackInWeakTable(&sTrackedReaderPendantManagers, o);
             if (FQXReaderAudioPendantBlocked()) return;
             ((void (*)(id, SEL, id, BOOL))oTip)(o, sTip, text, force);
         });
-        if (!FQXInstallOwnedHook(cls, sTip, NO, "v28@0:8@16B24", hTip, &oTip)) imp_removeBlock(hTip);
     }
 
     InstallControlledViewVisibilityHooks("SSBizAudioAdNewReaderPendantView", readerPendantRule, FQXReaderAudioPendantBlocked);
@@ -2051,16 +2175,15 @@ static void InstallReaderAndListenPendantHooks(void) {
         Class cls = objc_lookUpClass("SSAudioTTSPreUnlockPendantInsertObj");
         SEL sInit = Sel("initWithReaderManager:");
         __block IMP oInit = NULL;
-        IMP hInit = imp_implementationWithBlock(^id(id o, id rm) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sInit, NO, "@24@0:8@16", oInit, ^id(id o, id rm) {
             id res = ((id (*)(id, SEL, id))oInit)(o, sInit, rm);
             TrackInWeakTable(&sTrackedReaderPendantInsertObjs, res);
             return res;
         });
-        if (!FQXInstallOwnedHook(cls, sInit, NO, "@24@0:8@16", hInit, &oInit)) imp_removeBlock(hInit);
 
         SEL sShowBtn = Sel("showFloatingBtnFromPendant");
         __block IMP oShowBtn = NULL;
-        IMP hShowBtn = imp_implementationWithBlock(^(id o) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sShowBtn, NO, "v16@0:8", oShowBtn, ^(id o) {
             TrackInWeakTable(&sTrackedReaderPendantInsertObjs, o);
             if (FQXReaderAudioPendantBlocked()) {
                 VoidMsg0(o, "hideFloatingBtnFromPendant");
@@ -2068,7 +2191,6 @@ static void InstallReaderAndListenPendantHooks(void) {
             }
             ((void (*)(id, SEL))oShowBtn)(o, sShowBtn);
         });
-        if (!FQXInstallOwnedHook(cls, sShowBtn, NO, "v16@0:8", hShowBtn, &oShowBtn)) imp_removeBlock(hShowBtn);
     }
 
     /* 2. Welfare / Listen-and-Earn / KMP / Reader Floating Pendants (instance methods cm=NO!) */
@@ -2091,57 +2213,34 @@ static void InstallReaderAndListenPendantHooks(void) {
         Class cls = objc_lookUpClass("SSWelfareListenPendantManager");
         SEL sPrep = Sel("prepareForPendantDisplayUsingKmp:usingCyberPendant:");
         __block IMP oPrep = NULL;
-        IMP hPrep = imp_implementationWithBlock(^(id o, BOOL useKmp, BOOL useCyber) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sPrep, NO, "v24@0:8B16B20", oPrep, ^(id o, BOOL useKmp, BOOL useCyber) {
             if (FQXWelfarePendantBlocked()) {
                 VoidMsg0(o, "dismissAllPendantImplementations");
                 return;
             }
             ((void (*)(id, SEL, BOOL, BOOL))oPrep)(o, sPrep, useKmp, useCyber);
         });
-        if (!FQXInstallOwnedHook(cls, sPrep, NO, "v24@0:8B16B20", hPrep, &oPrep)) imp_removeBlock(hPrep);
 
         SEL sUpd = Sel("updateListenPendant:fetchCustomVariables:");
         __block IMP oUpd = NULL;
-        IMP hUpd = imp_implementationWithBlock(^(id o, id pendant, BOOL fetchVars) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sUpd, NO, "v28@0:8@16B24", oUpd, ^(id o, id pendant, BOOL fetchVars) {
             if (FQXWelfarePendantBlocked()) return;
             ((void (*)(id, SEL, id, BOOL))oUpd)(o, sUpd, pendant, fetchVars);
         });
-        if (!FQXInstallOwnedHook(cls, sUpd, NO, "v28@0:8@16B24", hUpd, &oUpd)) imp_removeBlock(hUpd);
 
         for (const char **mvSel = (const char *[]){"kmpHoverBridgeMovePendantToLocalFrame:",
                                                    "moveCurrentKmpPendantToLocalFrame:", NULL}; *mvSel; ++mvSel) {
             SEL sMove = Sel(*mvSel);
             __block IMP oMove = NULL;
-            IMP hMove = imp_implementationWithBlock(^BOOL(id o, CGRect f) {
+            FQX_INSTALL_BLOCK_HOOK(cls, sMove, NO, "B48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", oMove, ^BOOL(id o, CGRect f) {
                 if (FQXWelfarePendantBlocked()) return NO;
                 return ((BOOL (*)(id, SEL, CGRect))oMove)(o, sMove, f);
             });
-            if (!FQXInstallOwnedHook(cls, sMove, NO, "B48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", hMove, &oMove)) {
-                imp_removeBlock(hMove);
-            }
         }
     }
     GateBool1Obj("SSCyberStudioPendantAdapter", "shouldUseCyberPendant:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
     GateConstBool0("SSWelfareReadingToolPendantManager", "canShowVipReadingToolBtn", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
     InstallControlledViewVisibilityHooks("SSBizShopReaderBookActivityPendantView", welfarePendantRule, FQXWelfarePendantBlocked);
-    {
-        Class cls = objc_lookUpClass("SSWelfareListenPendantManager");
-        SEL sTry = Sel("tryShowPendant:");
-        __block IMP oTry = NULL;
-        IMP hTry = imp_implementationWithBlock(^(id o, Class vcCls) {
-            TrackInWeakTable(&sTrackedWelfarePendantManagers, o);
-            if (FQXWelfarePendantBlocked()) {
-                VoidMsg0(o, "dismissPendant");
-                VoidMsg0(o, "removeHoverView");
-                FQXDiagRecordHook("SSWelfareListenPendantManager", "tryShowPendant:", welfarePendantRule, "gate_active", "blocked", 0.0);
-                return;
-            }
-            ((void (*)(id, SEL, Class))oTry)(o, sTry, vcCls);
-        });
-        if (!FQXDiagInstallOwnedHook(cls, "SSWelfareListenPendantManager", sTry, NO, "v24@0:8#16", welfarePendantRule, hTry, &oTry)) {
-            imp_removeBlock(hTry);
-        }
-    }
 
     GateVoid0("SSWelfareGlobalPendantManager", "showAfterHidingTemp", NO, welfarePendantRule, FQXWelfarePendantBlocked);
     GateVoid0("SSWelfareGlobalPendantManager", "addHoverView", NO, welfarePendantRule, FQXWelfarePendantBlocked);
@@ -2150,24 +2249,6 @@ static void InstallReaderAndListenPendantHooks(void) {
     GateConstBool0("SSWelfareGlobalPendantManager", "isCommonCouldShowBubble", NO, NO, welfarePendantRule, FQXWelfarePendantBlocked);
     GateVoid0("SSWelfareGlobalPendantManager", "tryShowDaily1MinBubble", NO, welfarePendantRule, FQXWelfarePendantBlocked);
     GateVoid0("SSWelfareGlobalPendantManager", "tryShowAssetAwarenessBubble", NO, welfarePendantRule, FQXWelfarePendantBlocked);
-    {
-        Class cls = objc_lookUpClass("SSWelfareGlobalPendantManager");
-        SEL sTry = Sel("tryShowPendant");
-        __block IMP oTry = NULL;
-        IMP hTry = imp_implementationWithBlock(^(id o) {
-            TrackInWeakTable(&sTrackedWelfarePendantManagers, o);
-            if (FQXWelfarePendantBlocked()) {
-                VoidMsg0(o, "tryDismissPendant");
-                VoidMsg0(o, "removeHoverView");
-                FQXDiagRecordHook("SSWelfareGlobalPendantManager", "tryShowPendant", welfarePendantRule, "gate_active", "blocked", 0.0);
-                return;
-            }
-            ((void (*)(id, SEL))oTry)(o, sTry);
-        });
-        if (!FQXDiagInstallOwnedHook(cls, "SSWelfareGlobalPendantManager", sTry, NO, "v16@0:8", welfarePendantRule, hTry, &oTry)) {
-            imp_removeBlock(hTry);
-        }
-    }
 
     GateVoid1Obj("SSWelfareReadingToolPendantManager", "injectCyberPendant:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
     GateVoid2Obj("SSWelfareReadingToolPendantManager", "willAttached:pendant:", NO, welfarePendantRule, FQXWelfarePendantBlocked);
@@ -2217,20 +2298,19 @@ static void InstallReaderAndListenPendantHooks(void) {
         Class navCls = objc_lookUpClass("SSNewAudioPlayNavigationView");
         SEL sDidAdd = Sel("didAddSubview:");
         __block IMP oDidAdd = NULL;
-        IMP hDidAdd = imp_implementationWithBlock(^(UIView *nav, UIView *sub) {
+        FQX_INSTALL_BLOCK_HOOK(navCls, sDidAdd, NO, "v24@0:8@16", oDidAdd, ^(UIView *nav, UIView *sub) {
             if (oDidAdd) ((void (*)(id, SEL, id))oDidAdd)(nav, sDidAdd, sub);
             TrackInWeakTable(&sTrackedAudioNavViews, nav);
             if (FQXAudioNavCoinAndRewardBlocked()) {
                 FQXSyncAudioNavigationCoinUI(nav);
             }
         });
-        if (!FQXInstallOwnedHook(navCls, sDidAdd, NO, "v24@0:8@16", hDidAdd, &oDidAdd)) imp_removeBlock(hDidAdd);
     }
     {
         Class vcCls = objc_lookUpClass("SSNewAudioPlayViewController");
         SEL sDidApp = Sel("viewDidAppear:");
         __block IMP oDidApp = NULL;
-        IMP hDidApp = imp_implementationWithBlock(^(UIViewController *vc, BOOL animated) {
+        FQX_INSTALL_BLOCK_HOOK(vcCls, sDidApp, NO, "v20@0:8B16", oDidApp, ^(UIViewController *vc, BOOL animated) {
             if (oDidApp) ((void (*)(id, SEL, BOOL))oDidApp)(vc, sDidApp, animated);
             TrackInWeakTable(&sTrackedAudioPlayVCs, vc);
             atomic_fetch_add_explicit(&sActiveAudioPlayVCCount, 1, memory_order_relaxed);
@@ -2246,25 +2326,22 @@ static void InstallReaderAndListenPendantHooks(void) {
                 });
             }
         });
-        if (!FQXInstallOwnedHook(vcCls, sDidApp, NO, "v20@0:8B16", hDidApp, &oDidApp)) imp_removeBlock(hDidApp);
 
         SEL sWillDis = Sel("viewWillDisappear:");
         __block IMP oWillDis = NULL;
-        IMP hWillDis = imp_implementationWithBlock(^(UIViewController *vc, BOOL animated) {
+        FQX_INSTALL_BLOCK_HOOK(vcCls, sWillDis, NO, "v20@0:8B16", oWillDis, ^(UIViewController *vc, BOOL animated) {
             if (oWillDis) ((void (*)(id, SEL, BOOL))oWillDis)(vc, sWillDis, animated);
             int prev = atomic_fetch_sub_explicit(&sActiveAudioPlayVCCount, 1, memory_order_relaxed);
             if (prev <= 0) atomic_store_explicit(&sActiveAudioPlayVCCount, 0, memory_order_relaxed);
         });
-        if (!FQXInstallOwnedHook(vcCls, sWillDis, NO, "v20@0:8B16", hWillDis, &oWillDis)) imp_removeBlock(hWillDis);
 
         SEL sDidLay = Sel("viewDidLayoutSubviews");
         __block IMP oDidLay = NULL;
-        IMP hDidLay = imp_implementationWithBlock(^(UIViewController *vc) {
+        FQX_INSTALL_BLOCK_HOOK(vcCls, sDidLay, NO, "v16@0:8", oDidLay, ^(UIViewController *vc) {
             if (oDidLay) ((void (*)(id, SEL))oDidLay)(vc, sDidLay);
             TrackInWeakTable(&sTrackedAudioPlayVCs, vc);
             if (FQXAudioNavCoinAndRewardBlocked()) FQXSyncAudioPlayVCCoinUI(vc);
         });
-        if (!FQXInstallOwnedHook(vcCls, sDidLay, NO, "v16@0:8", hDidLay, &oDidLay)) imp_removeBlock(hDidLay);
     }
 }
 
@@ -2282,7 +2359,7 @@ static void InstallAudioAdAndDurationGateHooks(void) {
         Class cls = objc_lookUpClass("SSAdAudioManager");
         SEL sPlaying = Sel("adPlayingAuidoShouldIntercept:");
         __block IMP oPlaying = NULL;
-        IMP hPlaying = imp_implementationWithBlock(^(id o, BOOL *shouldIntercept) {
+        FQX_DIAG_INSTALL_BLOCK_HOOK(cls, "SSAdAudioManager", sPlaying, NO, "v24@0:8^B16", rule, oPlaying, ^(id o, BOOL *shouldIntercept) {
             if (FQXAudioAdGateBlocked()) {
                 if (shouldIntercept) *shouldIntercept = NO;
                 FQXDiagRecordHook("SSAdAudioManager", "adPlayingAuidoShouldIntercept:", rule, "gate_active", "blocked", 0.0);
@@ -2290,15 +2367,12 @@ static void InstallAudioAdAndDurationGateHooks(void) {
             }
             ((void (*)(id, SEL, BOOL *))oPlaying)(o, sPlaying, shouldIntercept);
         });
-        if (!FQXDiagInstallOwnedHook(cls, "SSAdAudioManager", sPlaying, NO, "v24@0:8^B16", rule, hPlaying, &oPlaying)) {
-            imp_removeBlock(hPlaying);
-        }
     }
     {
         Class cls = objc_lookUpClass("SSBizAudioAdFunnelPopupManager");
         SEL sInd = Sel("audioIndicatorWillShowWithPlayPosition:showContext:shouldIntercept:");
         __block IMP oInd = NULL;
-        IMP hInd = imp_implementationWithBlock(^(id o, id pos, id ctx, BOOL *shouldIntercept) {
+        FQX_DIAG_INSTALL_BLOCK_HOOK(cls, "SSBizAudioAdFunnelPopupManager", sInd, NO, "v40@0:8@16@24^B32", rule, oInd, ^(id o, id pos, id ctx, BOOL *shouldIntercept) {
             if (FQXAudioAdGateBlocked()) {
                 if (shouldIntercept) *shouldIntercept = NO;
                 FQXDiagRecordHook("SSBizAudioAdFunnelPopupManager", "audioIndicatorWillShowWithPlayPosition:showContext:shouldIntercept:", rule, "gate_active", "blocked", 0.0);
@@ -2306,9 +2380,6 @@ static void InstallAudioAdAndDurationGateHooks(void) {
             }
             ((void (*)(id, SEL, id, id, BOOL *))oInd)(o, sInd, pos, ctx, shouldIntercept);
         });
-        if (!FQXDiagInstallOwnedHook(cls, "SSBizAudioAdFunnelPopupManager", sInd, NO, "v40@0:8@16@24^B32", rule, hInd, &oInd)) {
-            imp_removeBlock(hInd);
-        }
     }
 
     /* 2. Master Inspire / PreUnlock / AB / Ad-Free Privilege Gates */
@@ -2344,24 +2415,21 @@ static void InstallAudioAdAndDurationGateHooks(void) {
         Class cls = objc_lookUpClass("SSAdAudioSettingManager");
         SEL sOpen = Sel("audioAdOpenWithType:sceneType:hotStory:");
         __block IMP oOpen = NULL;
-        IMP hOpen = imp_implementationWithBlock(^BOOL(id o, NSUInteger tp, NSUInteger sc, BOOL hs) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sOpen, NO, "B36@0:8Q16Q24B32", oOpen, ^BOOL(id o, NSUInteger tp, NSUInteger sc, BOOL hs) {
             return FQXAudioAdGateBlocked() ? NO : ((BOOL (*)(id, SEL, NSUInteger, NSUInteger, BOOL))oOpen)(o, sOpen, tp, sc, hs);
         });
-        if (!FQXInstallOwnedHook(cls, sOpen, NO, "B36@0:8Q16Q24B32", hOpen, &oOpen)) imp_removeBlock(hOpen);
 
         SEL sAvail = Sel("availableWithType:adSource:hotStory:");
         __block IMP oAvail = NULL;
-        IMP hAvail = imp_implementationWithBlock(^BOOL(id o, NSUInteger tp, id src, BOOL hs) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sAvail, NO, "B36@0:8Q16@24B32", oAvail, ^BOOL(id o, NSUInteger tp, id src, BOOL hs) {
             return FQXAudioAdGateBlocked() ? NO : ((BOOL (*)(id, SEL, NSUInteger, id, BOOL))oAvail)(o, sAvail, tp, src, hs);
         });
-        if (!FQXInstallOwnedHook(cls, sAvail, NO, "B36@0:8Q16@24B32", hAvail, &oAvail)) imp_removeBlock(hAvail);
 
         SEL sShow = Sel("shouldShowWithType:bookId:index:hotStory:");
         __block IMP oShow = NULL;
-        IMP hShow = imp_implementationWithBlock(^BOOL(id o, NSUInteger tp, id bid, NSUInteger idx, BOOL hs) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sShow, NO, "B44@0:8Q16@24Q32B40", oShow, ^BOOL(id o, NSUInteger tp, id bid, NSUInteger idx, BOOL hs) {
             return FQXAudioAdGateBlocked() ? NO : ((BOOL (*)(id, SEL, NSUInteger, id, NSUInteger, BOOL))oShow)(o, sShow, tp, bid, idx, hs);
         });
-        if (!FQXInstallOwnedHook(cls, sShow, NO, "B44@0:8Q16@24Q32B40", hShow, &oShow)) imp_removeBlock(hShow);
     }
 
     GateConstBool0("SSSpeechToneAudioAdFreeManager", "shouldSkipShowAudioPatchAd", NO, YES, rule, FQXAudioAdGateBlocked);
@@ -2387,16 +2455,13 @@ static void InstallAudioAdAndDurationGateHooks(void) {
         Class cls = objc_lookUpClass("SSBizAudioAdStartPlayPreUnlockManager");
         SEL sStart = Sel("showStartPlayPreUnlockWithCanShowView:canPlayTip:");
         __block IMP oStart = NULL;
-        IMP hStart = imp_implementationWithBlock(^(id o, BOOL canShow, BOOL canTip) {
+        FQX_DIAG_INSTALL_BLOCK_HOOK(cls, "SSBizAudioAdStartPlayPreUnlockManager", sStart, YES, "v24@0:8B16B20", rule, oStart, ^(id o, BOOL canShow, BOOL canTip) {
             if (FQXAudioAdGateBlocked()) {
                 FQXDiagRecordHook("SSBizAudioAdStartPlayPreUnlockManager", "showStartPlayPreUnlockWithCanShowView:canPlayTip:", rule, "gate_active", "blocked", 0.0);
                 return;
             }
             ((void (*)(id, SEL, BOOL, BOOL))oStart)(o, sStart, canShow, canTip);
         });
-        if (!FQXDiagInstallOwnedHook(cls, "SSBizAudioAdStartPlayPreUnlockManager", sStart, YES, "v24@0:8B16B20", rule, hStart, &oStart)) {
-            imp_removeBlock(hStart);
-        }
     }
 
     GateVoid1Obj("SSBizAudioAdInspirePopupService", "showInspirePopupWithPopScene:", NO, rule, FQXAudioAdGateBlocked);
@@ -2412,17 +2477,15 @@ static void InstallAudioAdAndDurationGateHooks(void) {
                                    @"checkAndStartAutoPlayWithPopScene:data:consumeLeftTime:isFromAudioStart:"]) {
             SEL s = NSSelectorFromString(selStr);
             __block IMP orig = NULL;
-            IMP h = imp_implementationWithBlock(^BOOL(id o, id sc, id dt, NSInteger left, BOOL fromStart) {
+            FQX_INSTALL_BLOCK_HOOK(cls, s, NO, "B44@0:8@16@24q32B40", orig, ^BOOL(id o, id sc, id dt, NSInteger left, BOOL fromStart) {
                 return FQXAudioAdGateBlocked() ? NO : ((BOOL (*)(id, SEL, id, id, NSInteger, BOOL))orig)(o, s, sc, dt, left, fromStart);
             });
-            if (!FQXInstallOwnedHook(cls, s, NO, "B44@0:8@16@24q32B40", h, &orig)) imp_removeBlock(h);
         }
         SEL s3 = Sel("checkAndStartAutoPlayWithPopScene:data:consumeLeftTime:");
         __block IMP o3 = NULL;
-        IMP h3 = imp_implementationWithBlock(^BOOL(id o, id sc, id dt, NSInteger left) {
+        FQX_INSTALL_BLOCK_HOOK(cls, s3, NO, "B40@0:8@16@24q32", o3, ^BOOL(id o, id sc, id dt, NSInteger left) {
             return FQXAudioAdGateBlocked() ? NO : ((BOOL (*)(id, SEL, id, id, NSInteger))o3)(o, s3, sc, dt, left);
         });
-        if (!FQXInstallOwnedHook(cls, s3, NO, "B40@0:8@16@24q32", h3, &o3)) imp_removeBlock(h3);
     }
 
     GateConstBool0("SSBizAudioAdPreUnlockViewManager", "canShowAheadUnlock", NO, NO, rule, FQXAudioAdGateBlocked);
@@ -2438,12 +2501,11 @@ static void InstallAudioAdAndDurationGateHooks(void) {
         Class cls = objc_lookUpClass("SSBizAudioAdPreUnlockViewManager");
         SEL sInit = Sel("initWithPlayViewController:");
         __block IMP oInit = NULL;
-        IMP hInit = imp_implementationWithBlock(^id(id o, id vc) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sInit, NO, "@24@0:8@16", oInit, ^id(id o, id vc) {
             id res = ((id (*)(id, SEL, id))oInit)(o, sInit, vc);
             TrackInWeakTable(&sTrackedPreUnlockViewManagers, res);
             return res;
         });
-        if (!FQXInstallOwnedHook(cls, sInit, NO, "@24@0:8@16", hInit, &oInit)) imp_removeBlock(hInit);
     }
     InstallControlledViewVisibilityHooks("SSBizAudioAdPreUnlockBarView", rule, FQXAudioAdGateBlocked);
     InstallControlledViewVisibilityHooks("SSAudioAdListenReadRetainPopupView", rule, FQXAudioAdGateBlocked);
@@ -2470,17 +2532,15 @@ static void InstallAudioAdAndDurationGateHooks(void) {
         Class cls = objc_lookUpClass("SSAdAudioManager");
         SEL sHas = Sel("hasAdType:bookId:");
         __block IMP oHas = NULL;
-        IMP hHas = imp_implementationWithBlock(^BOOL(id o, NSUInteger tp, id bid) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sHas, NO, "B32@0:8Q16@24", oHas, ^BOOL(id o, NSUInteger tp, id bid) {
             return FQXAudioAdGateBlocked() ? NO : ((BOOL (*)(id, SEL, NSUInteger, id))oHas)(o, sHas, tp, bid);
         });
-        if (!FQXInstallOwnedHook(cls, sHas, NO, "B32@0:8Q16@24", hHas, &oHas)) imp_removeBlock(hHas);
 
         SEL sCreate = Sel("createClientWithBookId:type:");
         __block IMP oCreate = NULL;
-        IMP hCreate = imp_implementationWithBlock(^id(id o, id bid, NSUInteger tp) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sCreate, NO, "@32@0:8@16Q24", oCreate, ^id(id o, id bid, NSUInteger tp) {
             return FQXAudioAdGateBlocked() ? nil : ((id (*)(id, SEL, id, NSUInteger))oCreate)(o, sCreate, bid, tp);
         });
-        if (!FQXInstallOwnedHook(cls, sCreate, NO, "@32@0:8@16Q24", hCreate, &oCreate)) imp_removeBlock(hCreate);
     }
 
     GateConstBool0("SSAdAudioPatchClient", "hasAd", NO, NO, rule, FQXAudioAdGateBlocked);
@@ -2504,10 +2564,9 @@ static void InstallAudioAdAndDurationGateHooks(void) {
         Class cls = objc_lookUpClass("SSAdAudioPatchAdapterClient");
         SEL sBiz = Sel("isAvailableInBizRulesWithScene:patchScene:");
         __block IMP oBiz = NULL;
-        IMP hBiz = imp_implementationWithBlock(^BOOL(id o, NSInteger sc, NSInteger psc) {
+        FQX_INSTALL_BLOCK_HOOK(cls, sBiz, NO, "B32@0:8q16q24", oBiz, ^BOOL(id o, NSInteger sc, NSInteger psc) {
             return FQXAudioAdGateBlocked() ? NO : ((BOOL (*)(id, SEL, NSInteger, NSInteger))oBiz)(o, sBiz, sc, psc);
         });
-        if (!FQXInstallOwnedHook(cls, sBiz, NO, "B32@0:8q16q24", hBiz, &oBiz)) imp_removeBlock(hBiz);
     }
 
     GateConstBool0("SSAdBackgroundAudioClient", "hasAd", NO, NO, rule, FQXAudioAdGateBlocked);
@@ -2552,10 +2611,70 @@ static BOOL GateNil1Obj(const char *c, const char *s, BOOL cm, const char *rule,
     return YES;
 }
 
-static void Install745ShortVideoAndPopupAdGates(void) {
+static void InstallColdStartBookstorePopupGates(void) {
+    const char *popupRule = "FanqieAdBlock.BookstoreAndPopupAd";
+
+    GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowBalanceCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
+    GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowExpansionCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
+    GateBool1Obj("SSCouponPopupFrequencyHelper", "canShowPopup:", YES, popupRule, FQXBookstoreAndPopupAdBlocked);
+
+    /* Bookstore Operation / IMC / Activity / LuckyCat Joint-Campaign Popups (O(1) exact class lookups;
+       never call objc_copyClassList during launch — dynamic UIWindow/SSDialogView/SSImcMessageService
+       gates catch any remaining promo overlays at presentation time). */
+    {
+        Class imcOpCls = objc_lookUpClass("SSImcOperationMessage");
+        SEL sEnable = Sel("enablePopup");
+        __block IMP oEnable = NULL;
+        FQX_DIAG_INSTALL_BLOCK_HOOK(imcOpCls, "SSImcOperationMessage", sEnable, NO, "B16@0:8", popupRule, oEnable, ^BOOL(id o) {
+            if (FQXBookstoreAndPopupAdBlocked() && !FQXDiagIsSecurityVerificationObject(o)) {
+                const char *cn = object_getClassName(o);
+                if (!cn || !FQXClassNameIsProtectedSystemOrSecurityDialog(cn)) {
+                    FQXDiagRecordHook(cn ?: "SSImcOperationMessage", "enablePopup", popupRule,
+                                      "imc_operation_popup", "blocked", 0.0);
+                    return NO;
+                }
+            }
+            return ((BOOL (*)(id, SEL))oEnable)(o, sEnable);
+        });
+
+        Class imcSvcCls = objc_lookUpClass("SSImcMessageService");
+        SEL sGet = Sel("getPopupWithDataGroup:");
+        __block IMP oGet = NULL;
+        FQX_DIAG_INSTALL_BLOCK_HOOK(imcSvcCls, "SSImcMessageService", sGet, NO, "@24@0:8@16", popupRule, oGet, ^id(id o, id group) {
+            id handler = ((id (*)(id, SEL, id))oGet)(o, sGet, group);
+            if (!handler || !FQXBookstoreAndPopupAdBlocked()) return handler;
+            if (FQXDiagIsSecurityVerificationObject(handler)) return handler;
+            const char *hName = object_getClassName(handler);
+            if (hName && FQXClassNameIsProtectedSystemOrSecurityDialog(hName)) return handler;
+            Class opCls = objc_lookUpClass("SSImcOperationMessage");
+            if ((opCls && [handler isKindOfClass:opCls]) ||
+                (hName && FQXClassNameIsBookstorePromoPopupClass(hName))) {
+                FQXDiagRecordHook(hName ?: "SSImcMessageService", "getPopupWithDataGroup:", popupRule,
+                                  "imc_operation_popup", "blocked", 0.0);
+                return nil;
+            }
+            return handler;
+        });
+
+        Class insertCls = objc_lookUpClass("SSInsertScreenRecommendService");
+        SEL sShow = Sel("showInsertScreenOfNonstandardAdMessage:showBlock:");
+        __block IMP oShow = NULL;
+        FQX_DIAG_INSTALL_BLOCK_HOOK(insertCls, "SSInsertScreenRecommendService", sShow, NO,
+                                    "v32@0:8@16@?24", popupRule, oShow, ^(id o, id msg, id block) {
+            if (FQXBookstoreAndPopupAdBlocked() && !FQXDiagIsSecurityVerificationObject(msg)) {
+                FQXDiagRecordHook("SSInsertScreenRecommendService",
+                                  "showInsertScreenOfNonstandardAdMessage:showBlock:", popupRule,
+                                  "insert_screen_popup", "blocked", 0.0);
+                return;
+            }
+            ((void (*)(id, SEL, id, id))oShow)(o, sShow, msg, block);
+        });
+    }
+}
+
+static void InstallDeferredShortVideoAdGates(void) {
     const char *feedRule = "FanqieAdBlock.ShortVideoFeedAd";
     const char *patchRule = "FanqieAdBlock.ShortVideoPatchAd";
-    const char *popupRule = "FanqieAdBlock.BookstoreAndPopupAd";
 
     /* 1. 7.4.3/7.4.5 Short-Video Feed E-commerce / Live / Mini-Game / Survey Insertions */
     GateConstBool0("SSBizVideoAdABTestHelper", "enableEcomForceCard", YES, NO, feedRule, FQXShortVideoFeedAdBlocked);
@@ -2567,39 +2686,32 @@ static void Install745ShortVideoAndPopupAdGates(void) {
         Class cls = objc_lookUpClass("SSVideoMiniGameService");
         SEL sPage = Sel("createFeedPageDataModelWithCellViewData:listVCContext:");
         __block IMP oPage = NULL;
-        IMP hPage = imp_implementationWithBlock(^id(id o, id data, id ctx) {
+        FQX_DIAG_INSTALL_BLOCK_HOOK(cls, "SSVideoMiniGameService", sPage, NO, "@32@0:8@16@24", feedRule, oPage, ^id(id o, id data, id ctx) {
             if (FQXShortVideoFeedAdBlocked()) {
                 FQXDiagRecordHook("SSVideoMiniGameService", "createFeedPageDataModelWithCellViewData:listVCContext:", feedRule, "gate_active", "blocked", 0.0);
                 return nil;
             }
             return ((id (*)(id, SEL, id, id))oPage)(o, sPage, data, ctx);
         });
-        if (!FQXDiagInstallOwnedHook(cls, "SSVideoMiniGameService", sPage, NO, "@32@0:8@16@24", feedRule, hPage, &oPage)) {
-            imp_removeBlock(hPage);
-        }
 
         SEL sDirect = Sel("createDirectGameContentModelWithCellViewData:source:host:");
         __block IMP oDirect = NULL;
-        IMP hDirect = imp_implementationWithBlock(^id(id o, id data, NSInteger source, id host) {
+        FQX_DIAG_INSTALL_BLOCK_HOOK(cls, "SSVideoMiniGameService", sDirect, NO, "@40@0:8@16q24@32", feedRule, oDirect, ^id(id o, id data, NSInteger source, id host) {
             if (FQXShortVideoFeedAdBlocked()) {
                 FQXDiagRecordHook("SSVideoMiniGameService", "createDirectGameContentModelWithCellViewData:source:host:", feedRule, "gate_active", "blocked", 0.0);
                 return nil;
             }
             return ((id (*)(id, SEL, id, NSInteger, id))oDirect)(o, sDirect, data, source, host);
         });
-        if (!FQXDiagInstallOwnedHook(cls, "SSVideoMiniGameService", sDirect, NO, "@40@0:8@16q24@32", feedRule, hDirect, &oDirect)) {
-            imp_removeBlock(hDirect);
-        }
     }
     {
         Class surveyCls = objc_lookUpClass("SSShortVideoSatisfactionSurveyManager");
         SEL sShow = Sel("showSurveyWithStyle:videoId:");
         __block IMP oShow = NULL;
-        IMP hShow = imp_implementationWithBlock(^(id o, NSInteger style, id vid) {
+        FQX_INSTALL_BLOCK_HOOK(surveyCls, sShow, NO, "v32@0:8q16@24", oShow, ^(id o, NSInteger style, id vid) {
             if (FQXShortVideoFeedAdBlocked()) return;
             ((void (*)(id, SEL, NSInteger, id))oShow)(o, sShow, style, vid);
         });
-        if (!FQXInstallOwnedHook(surveyCls, sShow, NO, "v32@0:8q16@24", hShow, &oShow)) imp_removeBlock(hShow);
 
         const char *surveySels[] = {
             "tryShowSingleVideoSurveyIfNeededWithVideoId:",
@@ -2622,30 +2734,24 @@ static void Install745ShortVideoAndPopupAdGates(void) {
         Class backCls = objc_lookUpClass("BDADBackPatchAdService");
         SEL sReq = Sel("shouldRequestAdWithPlaybackTime:duration:context:");
         __block IMP oReq = NULL;
-        IMP hReq = imp_implementationWithBlock(^BOOL(id o, double t, double dur, id ctx) {
+        FQX_DIAG_INSTALL_BLOCK_HOOK(backCls, "BDADBackPatchAdService", sReq, NO, "B40@0:8d16d24@32", patchRule, oReq, ^BOOL(id o, double t, double dur, id ctx) {
             if (FQXShortVideoPatchAdBlocked()) {
                 FQXDiagRecordHook("BDADBackPatchAdService", "shouldRequestAdWithPlaybackTime:duration:context:", patchRule, "gate_active", "blocked", 0.0);
                 return NO;
             }
             return ((BOOL (*)(id, SEL, double, double, id))oReq)(o, sReq, t, dur, ctx);
         });
-        if (!FQXDiagInstallOwnedHook(backCls, "BDADBackPatchAdService", sReq, NO, "B40@0:8d16d24@32", patchRule, hReq, &oReq)) {
-            imp_removeBlock(hReq);
-        }
 
         Class plotCls = objc_lookUpClass("BDADPlotTouchAdService");
         SEL sPlot = Sel("canRequestAdWithPlaybackTime:context:");
         __block IMP oPlot = NULL;
-        IMP hPlot = imp_implementationWithBlock(^BOOL(id o, double t, id ctx) {
+        FQX_DIAG_INSTALL_BLOCK_HOOK(plotCls, "BDADPlotTouchAdService", sPlot, NO, "B32@0:8d16@24", patchRule, oPlot, ^BOOL(id o, double t, id ctx) {
             if (FQXShortVideoPatchAdBlocked()) {
                 FQXDiagRecordHook("BDADPlotTouchAdService", "canRequestAdWithPlaybackTime:context:", patchRule, "gate_active", "blocked", 0.0);
                 return NO;
             }
             return ((BOOL (*)(id, SEL, double, id))oPlot)(o, sPlot, t, ctx);
         });
-        if (!FQXDiagInstallOwnedHook(plotCls, "BDADPlotTouchAdService", sPlot, NO, "B32@0:8d16@24", patchRule, hPlot, &oPlot)) {
-            imp_removeBlock(hPlot);
-        }
     }
 
     /* 3. 7.4.3/7.4.5/7.4.7 Live Benefit, E-commerce Coupon, Pause & Short-Video Comment Ads */
@@ -2662,160 +2768,40 @@ static void Install745ShortVideoAndPopupAdGates(void) {
         Class cAdCls = objc_lookUpClass("BDADShortVideoCommentAdManager");
         SEL sFirst = Sel("tryFirstScreenAdLoadWithPreloadAdModel:firstLoadInsertionIndex:");
         __block IMP oFirst = NULL;
-        IMP hFirst = imp_implementationWithBlock(^(id o, id model, NSInteger idx) {
+        FQX_INSTALL_BLOCK_HOOK(cAdCls, sFirst, NO, "v32@0:8@16q24", oFirst, ^(id o, id model, NSInteger idx) {
             if (FQXShortVideoFeedAdBlocked()) return;
             ((void (*)(id, SEL, id, NSInteger))oFirst)(o, sFirst, model, idx);
         });
-        if (!FQXInstallOwnedHook(cAdCls, sFirst, NO, "v32@0:8@16q24", hFirst, &oFirst)) imp_removeBlock(hFirst);
 
         SEL sSend = Sel("trySendReqWithEndSectionIndex:isInsertToFirstScreen:");
         __block IMP oSend = NULL;
-        IMP hSend = imp_implementationWithBlock(^(id o, NSInteger idx, BOOL first) {
+        FQX_INSTALL_BLOCK_HOOK(cAdCls, sSend, NO, "v28@0:8q16B24", oSend, ^(id o, NSInteger idx, BOOL first) {
             if (FQXShortVideoFeedAdBlocked()) return;
             ((void (*)(id, SEL, NSInteger, BOOL))oSend)(o, sSend, idx, first);
         });
-        if (!FQXInstallOwnedHook(cAdCls, sSend, NO, "v28@0:8q16B24", hSend, &oSend)) imp_removeBlock(hSend);
 
         SEL sReq = Sel("shouldReqWithEndSectionIndex:commentListDataSourceIndex:isInsertToFirstScreen:");
         __block IMP oReq = NULL;
-        IMP hReq = imp_implementationWithBlock(^BOOL(id o, NSInteger endIdx, NSInteger dsIdx, BOOL first) {
+        FQX_INSTALL_BLOCK_HOOK(cAdCls, sReq, NO, "B36@0:8q16q24B32", oReq, ^BOOL(id o, NSInteger endIdx, NSInteger dsIdx, BOOL first) {
             if (FQXShortVideoFeedAdBlocked()) return NO;
             return ((BOOL (*)(id, SEL, NSInteger, NSInteger, BOOL))oReq)(o, sReq, endIdx, dsIdx, first);
         });
-        if (!FQXInstallOwnedHook(cAdCls, sReq, NO, "B36@0:8q16q24B32", hReq, &oReq)) imp_removeBlock(hReq);
 
         SEL sTryIns = Sel("tryInsertWillInsertContentModel:endSectionIndex:");
         __block IMP oTryIns = NULL;
-        IMP hTryIns = imp_implementationWithBlock(^BOOL(id o, NSInteger idx, NSInteger endIdx) {
+        FQX_INSTALL_BLOCK_HOOK(cAdCls, sTryIns, NO, "B32@0:8q16q24", oTryIns, ^BOOL(id o, NSInteger idx, NSInteger endIdx) {
             if (FQXShortVideoFeedAdBlocked()) return NO;
             return ((BOOL (*)(id, SEL, NSInteger, NSInteger))oTryIns)(o, sTryIns, idx, endIdx);
         });
-        if (!FQXInstallOwnedHook(cAdCls, sTryIns, NO, "B32@0:8q16q24", hTryIns, &oTryIns)) imp_removeBlock(hTryIns);
 
         SEL sGetView = Sel("getCommentAdViewWithContentModel:isDarkMode:");
         __block IMP oGetView = NULL;
-        IMP hGetView = imp_implementationWithBlock(^id(id o, id model, BOOL dark) {
+        FQX_INSTALL_BLOCK_HOOK(cAdCls, sGetView, NO, "@28@0:8@16B24", oGetView, ^id(id o, id model, BOOL dark) {
             if (FQXShortVideoFeedAdBlocked()) return nil;
             return ((id (*)(id, SEL, id, BOOL))oGetView)(o, sGetView, model, dark);
         });
-        if (!FQXInstallOwnedHook(cAdCls, sGetView, NO, "@28@0:8@16B24", hGetView, &oGetView)) imp_removeBlock(hGetView);
     }
     InstallControlledViewVisibilityHooks("BDADShortVideoCommentAdContainerView", feedRule, FQXShortVideoFeedAdBlocked);
-
-    GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowBalanceCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
-    GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowExpansionCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
-    GateBool1Obj("SSCouponPopupFrequencyHelper", "canShowPopup:", YES, popupRule, FQXBookstoreAndPopupAdBlocked);
-
-    /* 4. Bookstore Operation / IMC / Activity / LuckyCat Joint-Campaign Popups (e.g. 联名集卡抽卡活动) */
-    {
-        Class imcOpCls = objc_lookUpClass("SSImcOperationMessage");
-        if (imcOpCls) {
-            SEL sEnable = Sel("enablePopup");
-            __block IMP oEnable = NULL;
-            IMP hEnable = imp_implementationWithBlock(^BOOL(id o) {
-                if (FQXBookstoreAndPopupAdBlocked() && !FQXDiagIsSecurityVerificationObject(o)) {
-                    const char *cn = object_getClassName(o);
-                    if (!cn || !FQXClassNameIsProtectedSystemOrSecurityDialog(cn)) {
-                        FQXDiagRecordHook(cn ?: "SSImcOperationMessage", "enablePopup", popupRule,
-                                          "imc_operation_popup", "blocked", 0.0);
-                        return NO;
-                    }
-                }
-                return ((BOOL (*)(id, SEL))oEnable)(o, sEnable);
-            });
-            if (!FQXDiagInstallOwnedHook(imcOpCls, "SSImcOperationMessage", sEnable, NO, "B16@0:8", popupRule, hEnable, &oEnable)) {
-                imp_removeBlock(hEnable);
-            }
-        }
-
-        Class imcSvcCls = objc_lookUpClass("SSImcMessageService");
-        if (imcSvcCls) {
-            SEL sGet = Sel("getPopupWithDataGroup:");
-            __block IMP oGet = NULL;
-            IMP hGet = imp_implementationWithBlock(^id(id o, id group) {
-                id handler = ((id (*)(id, SEL, id))oGet)(o, sGet, group);
-                if (!handler || !FQXBookstoreAndPopupAdBlocked()) return handler;
-                if (FQXDiagIsSecurityVerificationObject(handler)) return handler;
-                const char *hName = object_getClassName(handler);
-                if (hName && FQXClassNameIsProtectedSystemOrSecurityDialog(hName)) return handler;
-                Class opCls = objc_lookUpClass("SSImcOperationMessage");
-                if ((opCls && [handler isKindOfClass:opCls]) ||
-                    (hName && FQXClassNameIsBookstorePromoPopupClass(hName))) {
-                    FQXDiagRecordHook(hName ?: "SSImcMessageService", "getPopupWithDataGroup:", popupRule,
-                                      "imc_operation_popup", "blocked", 0.0);
-                    return nil;
-                }
-                return handler;
-            });
-            if (!FQXDiagInstallOwnedHook(imcSvcCls, "SSImcMessageService", sGet, NO, "@24@0:8@16", popupRule, hGet, &oGet)) {
-                imp_removeBlock(hGet);
-            }
-        }
-
-        Class insertCls = objc_lookUpClass("SSInsertScreenRecommendService");
-        if (insertCls) {
-            SEL sShow = Sel("showInsertScreenOfNonstandardAdMessage:showBlock:");
-            __block IMP oShow = NULL;
-            IMP hShow = imp_implementationWithBlock(^(id o, id msg, id block) {
-                if (FQXBookstoreAndPopupAdBlocked() && !FQXDiagIsSecurityVerificationObject(msg)) {
-                    FQXDiagRecordHook("SSInsertScreenRecommendService",
-                                      "showInsertScreenOfNonstandardAdMessage:showBlock:", popupRule,
-                                      "insert_screen_popup", "blocked", 0.0);
-                    return;
-                }
-                ((void (*)(id, SEL, id, id))oShow)(o, sShow, msg, block);
-            });
-            if (!FQXDiagInstallOwnedHook(insertCls, "SSInsertScreenRecommendService", sShow, NO,
-                                         "v32@0:8@16@?24", popupRule, hShow, &oShow)) {
-                imp_removeBlock(hShow);
-            }
-        }
-
-        /* Bounded runtime scan for 7.4.7 Bookstore/Activity/LuckyCat/IMC popup handlers */
-        unsigned int clsCount = 0;
-        Class *allClasses = objc_copyClassList(&clsCount);
-        if (allClasses) {
-            const char *bool0Sels[] = {
-                "enablePopup", "canShowPopup", "shouldShowPopup", "canShow", "shouldShow"
-            };
-            const char *void0Sels[] = {
-                "showPopup", "showPopupIfNeeded", "tryShowPopup", "showDialog", "tryShowDialog"
-            };
-            const char *void1Sels[] = {
-                "showInView:", "showInWindow:", "showWithModel:", "showPopupWithModel:"
-            };
-            NSUInteger hookedClasses = 0;
-            for (unsigned int i = 0; i < clsCount && hookedClasses < 64; ++i) {
-                Class cls = allClasses[i];
-                const char *cname = class_getName(cls);
-                if (!cname || !FQXClassNameIsBookstorePromoPopupClass(cname)) continue;
-                if (strcmp(cname, "SSImcOperationMessage") == 0 ||
-                    strcmp(cname, "SSInsertScreenRecommendService") == 0) continue;
-                Class superCls = class_getSuperclass(cls);
-                BOOL hookedAny = NO;
-                for (size_t k = 0; k < sizeof(bool0Sels) / sizeof(*bool0Sels); ++k) {
-                    SEL s = Sel(bool0Sels[k]);
-                    Method m = class_getInstanceMethod(cls, s);
-                    if (!m || (superCls && class_getInstanceMethod(superCls, s) == m)) continue;
-                    if (GateConstBool0(cname, bool0Sels[k], NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked)) hookedAny = YES;
-                }
-                for (size_t k = 0; k < sizeof(void0Sels) / sizeof(*void0Sels); ++k) {
-                    SEL s = Sel(void0Sels[k]);
-                    Method m = class_getInstanceMethod(cls, s);
-                    if (!m || (superCls && class_getInstanceMethod(superCls, s) == m)) continue;
-                    if (GateVoid0(cname, void0Sels[k], NO, popupRule, FQXBookstoreAndPopupAdBlocked)) hookedAny = YES;
-                }
-                for (size_t k = 0; k < sizeof(void1Sels) / sizeof(*void1Sels); ++k) {
-                    SEL s = Sel(void1Sels[k]);
-                    Method m = class_getInstanceMethod(cls, s);
-                    if (!m || (superCls && class_getInstanceMethod(superCls, s) == m)) continue;
-                    if (GateVoid1Obj(cname, void1Sels[k], NO, popupRule, FQXBookstoreAndPopupAdBlocked)) hookedAny = YES;
-                }
-                if (hookedAny) hookedClasses++;
-            }
-            free(allClasses);
-        }
-    }
 }
 
 static BOOL FQXRankTemplateURLIsUsable(NSString *value) {
@@ -2890,7 +2876,7 @@ static void FQXInstallRankRouter(void) {
     Class cls = objc_lookUpClass("SSCommunitySaaSRouterServiceManager");
     SEL open = Sel("handleInnerOpenUrl:extraInfo:");
     __block IMP original = NULL;
-    IMP hook = imp_implementationWithBlock(^BOOL(id manager, id route, id info) {
+    FQX_INSTALL_BLOCK_HOOK(cls, open, YES, "B32@0:8@16@24", original, ^BOOL(id manager, id route, id info) {
         BOOL rank = FQXIsBookstoreRankInfo(info);
         id routed = rank ? FQXBookstoreRankRoute(route) : route;
         BOOL accepted = ((BOOL (*)(id, SEL, id, id))original)(manager, open, routed, info);
@@ -2898,8 +2884,6 @@ static void FQXInstallRankRouter(void) {
             FQXRecordRankStage(@{@"stage": @"route", @"normalized": @(routed != route), @"accepted": @(accepted)});
         return accepted;
     });
-    if (!FQXInstallOwnedHook(cls, open, YES, "B32@0:8@16@24", hook, &original))
-        imp_removeBlock(hook);
 }
 
 static void FQXInstallRankLoadRetry(void) {
@@ -2911,7 +2895,7 @@ static void FQXInstallRankLoadRetry(void) {
 
     static char retriedKey;
     __block IMP original = NULL;
-    IMP hook = imp_implementationWithBlock(^(UIViewController *page, id container, NSError *error) {
+    FQX_INSTALL_BLOCK_HOOK(cls, completion, NO, "v32@0:8@16@24", original, ^(UIViewController *page, id container, NSError *error) {
         ((void (*)(id, SEL, id, id))original)(page, completion, container, error);
         if (!FQXIsBookstoreRankInfo(Get(page, "extraInfoDict"))) return;
         FQXRecordRankStage(@{@"stage": @"template", @"completed": @(!error), @"code": @(error.code)});
@@ -2926,22 +2910,25 @@ static void FQXInstallRankLoadRetry(void) {
             ((void (*)(id, SEL))objc_msgSend)(visible, reload);
         });
     });
-    if (!FQXInstallOwnedHook(cls, completion, NO, "v32@0:8@16@24", hook, &original))
-        imp_removeBlock(hook);
 
     SEL firstScreen = Sel("readingLynxContainerDidFirstScreen:");
     __block IMP nativeFirstScreen = NULL;
-    IMP screenHook = imp_implementationWithBlock(^(UIViewController *page, UIView *container) {
+    FQX_INSTALL_BLOCK_HOOK(cls, firstScreen, NO, "v24@0:8@16", nativeFirstScreen, ^(UIViewController *page, UIView *container) {
         ((void (*)(id, SEL, id))nativeFirstScreen)(page, firstScreen, container);
         if (FQXIsBookstoreRankInfo(Get(page, "extraInfoDict")))
             FQXRecordRankStage(@{@"stage": @"firstScreen"});
     });
-    if (!FQXInstallOwnedHook(cls, firstScreen, NO, "v24@0:8@16", screenHook, &nativeFirstScreen))
-        imp_removeBlock(screenHook);
 }
 
 void FQXInstallContentCleanupHooks(void){
  static dispatch_once_t once;dispatch_once(&once,^{
+  [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification
+                                                  object:nil
+                                                   queue:nil
+                                              usingBlock:^(__unused NSNotification *note) {
+      FQXInvalidateContentPrefsCache();
+  }];
+
   FQXInstallRankRouteHook("SSBookStoreRecommendRankListModel", "headerUrlScheme");
   FQXInstallRankRouteHook("SSBookStoreNewType69Model", "headerUrlScheme");
   FQXInstallRankRouteHook("SSBookStoreRank", "linkUrl");
@@ -2968,10 +2955,9 @@ void FQXInstallContentCleanupHooks(void){
   Void0Hide("SSBookStoreCommunityPublishEntranceComponent","injectViewsIntoContainer",publish,"publishButton",NULL);
   Void0Hide("SSBookStoreCommunityPublishEntranceComponent","refreshPublishButtonPositionIfNeed",publish,"publishButton",NULL);
 
-  InstallReaderAndListenPendantHooks();
-  InstallAudioAdAndDurationGateHooks();
-  Install745ShortVideoAndPopupAdGates();
-  InstallAudioBookSyncAndRemoteHooks();
+  // Phase 1 (sync in dyld init): Only cold-launch welfare pendant & bookstore popup gates.
+  InstallColdStartWelfarePendantGates();
+  InstallColdStartBookstorePopupGates();
 
   atomic_store_explicit(&sLastObservedGateStateMask, FQXCurrentPendantAndAudioGateStateMask(), memory_order_relaxed);
   static atomic_flag refreshPending = ATOMIC_FLAG_INIT;
@@ -2998,9 +2984,16 @@ void FQXInstallContentCleanupHooks(void){
   InstallHotLaunchHooks();
   InstallWidgetDialogHooks();
 
-  // Defer Reader-only comment/inline hooks off the dyld cold-start path, and sweep any early-mounted pendants.
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
-                 dispatch_get_main_queue(), ^{
+  // Stage B (post-first-frame): Full reader/listen pendant & short-video feed/comment ad gates.
+  FQXSchedulePostLaunch(0.20, ^{
+   InstallReaderAndListenPendantHooks();
+   InstallDeferredShortVideoAdGates();
+  });
+
+  // Stage C (post-first-frame): Audiobook ad/duration, sync/remote, and reader-only hooks.
+  FQXSchedulePostLaunch(0.45, ^{
+   InstallAudioAdAndDurationGateHooks();
+   InstallAudioBookSyncAndRemoteHooks();
    Bool3("SSReaderBookCommentDialogTask","shouldShowBookCommentGuideWithReaderManager:userId:fromCtx:",rating);
    Bool0("SSReaderBookCommentDialogTask","readerPublishCommentGuideReadTime",NO,rating);
    Bool0("SSReaderExitInterruptManager","checkBookCommentGuideByExit",NO,rating);
@@ -3011,7 +3004,6 @@ void FQXInstallContentCleanupHooks(void){
 
    InstallChapterTitle();
    InstallReaderInlineDramaAdHooks();
-   FQXRefreshReaderAndAudioPendants();
   });
  });
 }

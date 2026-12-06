@@ -17,6 +17,8 @@
 extern void FQXSyncAudioNavigationCoinUI(UIView *nav);
 extern void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview);
 extern void FQXInspectWindowAddedSubviewForBookstorePromoPopup(UIView *subview);
+extern BOOL FQXShouldSuppressPresentedPromoVC(UIViewController *vc);
+extern void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t block);
 
 static const char FQXK_DockSnapshotKey = 0;
 #define DockSnapshotKey ((const void *)&FQXK_DockSnapshotKey)
@@ -374,21 +376,36 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     int legacyCompact = [ud boolForKey:DockLegacyCompactPrefKey] ? 1 : 0;
     int legacyScrollZoom = [ud boolForKey:DockLegacyScrollZoomPrefKey] ? 1 : 0;
     FQXDockCollapseMode resolvedCollapse = FQXResolveDockCollapseMode(collapseRaw, legacyCompact, legacyScrollZoom);
-    if (collapseRaw < 0 && (legacyCompact || legacyScrollZoom)) {
-        [ud setInteger:(NSInteger)resolvedCollapse forKey:DockCollapseModePrefKey];
+    BOOL needWriteCollapse = (collapseRaw < 0 && (legacyCompact || legacyScrollZoom));
+    BOOL needWriteLegacyCompact = NO;
+    BOOL wantLegacyCompact = (resolvedCollapse == FQXDockCollapseModeLegacy);
+    BOOL needClearLegacyScrollZoom = NO;
+    if (needWriteCollapse) {
         if (resolvedCollapse == FQXDockCollapseModeTikTok && legacyScrollZoom) {
-            [ud setBool:NO forKey:DockLegacyScrollZoomPrefKey];
+            needClearLegacyScrollZoom = YES;
             legacyScrollZoom = 0;
         }
     } else if (collapseRaw >= FQXDockCollapseModeOff && collapseRaw <= FQXDockCollapseModeSiriai) {
-        BOOL wantLegacyCompact = (resolvedCollapse == FQXDockCollapseModeLegacy);
         if ((legacyCompact != 0) != wantLegacyCompact) {
-            [ud setBool:wantLegacyCompact forKey:DockLegacyCompactPrefKey];
+            needWriteLegacyCompact = YES;
         }
         if (legacyScrollZoom != 0) {
-            [ud setBool:NO forKey:DockLegacyScrollZoomPrefKey];
+            needClearLegacyScrollZoom = YES;
             legacyScrollZoom = 0;
         }
+    }
+    if (needWriteCollapse || needWriteLegacyCompact || needClearLegacyScrollZoom) {
+        // Never write NSUserDefaults synchronously inside the cache-fill getter: synchronous
+        // NSUserDefaultsDidChangeNotification would bump gFQXHotPrefsGen and defeat caching.
+        static dispatch_once_t legacyMigrateOnce;
+        dispatch_once(&legacyMigrateOnce, ^{
+            FQXSchedulePostLaunch(2.0, ^{
+                NSUserDefaults *mud = NSUserDefaults.standardUserDefaults;
+                if (needWriteCollapse) [mud setInteger:(NSInteger)resolvedCollapse forKey:DockCollapseModePrefKey];
+                if (needWriteLegacyCompact) [mud setBool:wantLegacyCompact forKey:DockLegacyCompactPrefKey];
+                if (needClearLegacyScrollZoom) [mud setBool:NO forKey:DockLegacyScrollZoomPrefKey];
+            });
+        });
     }
     fresh.dockCollapseMode = resolvedCollapse;
     fresh.dockSiriaiHideLine = [ud boolForKey:DockSiriaiHideLinePrefKey];
@@ -7949,12 +7966,10 @@ static const char FQXDockTouchBeganKey = 0;
                     [self setFeedCompact:NO animated:YES];
                 }
             } else {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
-                });
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
-                               dispatch_get_main_queue(), ^{
-                    [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+                FQXSchedulePostLaunch(0.25, ^{
+                    if (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(FQXCurrentDockCollapseMode())) {
+                        [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+                    }
                 });
             }
         }
@@ -10958,8 +10973,10 @@ static void FQXRefreshAllDramaControlsInWindows(void);
 static void FQXRefreshDramaControllerControls(UIViewController *vc);
 static void FQXRefreshAllDramaSeriesPills(void);
 
+static _Atomic BOOL sFQXMotionPostLaunchActive = NO;
 static volatile int FQXDramaDefaultsRefreshScheduled = 0;
 static void FQXScheduleDramaHeadersAndPagersRefresh(void) {
+    if (!atomic_load_explicit(&sFQXMotionPostLaunchActive, memory_order_relaxed)) return;
     if (!__sync_bool_compare_and_swap(&FQXDramaDefaultsRefreshScheduled, 0, 1)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         __sync_lock_release(&FQXDramaDefaultsRefreshScheduled);
@@ -10968,19 +10985,27 @@ static void FQXScheduleDramaHeadersAndPagersRefresh(void) {
         static BOOL sLastDanmakuBtn = YES;
         static BOOL sLastAuthorDecl = YES;
         static BOOL sLastOrigNovel = YES;
-        BOOL dramaVisChanged = !sDramaVisInit ||
-            sLastDanmakuBtn != prefs.dramaShowDanmakuButton ||
-            sLastAuthorDecl != prefs.dramaAuthorDeclaration ||
-            sLastOrigNovel != prefs.dramaOriginalNovel;
-        sDramaVisInit = YES;
-        sLastDanmakuBtn = prefs.dramaShowDanmakuButton;
-        sLastAuthorDecl = prefs.dramaAuthorDeclaration;
-        sLastOrigNovel = prefs.dramaOriginalNovel;
-        if (dramaVisChanged) {
-            FQXRefreshAllDramaSeriesPills();
-            FQXRefreshAllDramaControlsInWindows();
+        if (!sDramaVisInit) {
+            sDramaVisInit = YES;
+            sLastDanmakuBtn = prefs.dramaShowDanmakuButton;
+            sLastAuthorDecl = prefs.dramaAuthorDeclaration;
+            sLastOrigNovel = prefs.dramaOriginalNovel;
+        } else {
+            BOOL dramaVisChanged =
+                sLastDanmakuBtn != prefs.dramaShowDanmakuButton ||
+                sLastAuthorDecl != prefs.dramaAuthorDeclaration ||
+                sLastOrigNovel != prefs.dramaOriginalNovel;
+            sLastDanmakuBtn = prefs.dramaShowDanmakuButton;
+            sLastAuthorDecl = prefs.dramaAuthorDeclaration;
+            sLastOrigNovel = prefs.dramaOriginalNovel;
+            if (dramaVisChanged) {
+                FQXRefreshAllDramaSeriesPills();
+                FQXRefreshAllDramaControlsInWindows();
+            }
         }
-        for (UIView *header in FQXTrackedDramaHeaders().allObjects) {
+        NSArray<UIView *> *headers = FQXTrackedDramaHeaders().allObjects;
+        if (!headers.count) return;
+        for (UIView *header in headers) {
             if (!header) continue;
             id owner = FQXObjGet(header, "delegate");
             UIView *tabs = FQXObjGet(owner, "simpleTabView");
@@ -32912,19 +32937,29 @@ static void FQXEnsureAudioSheetTouchObserverOnVC(UIViewController *vc) {
     }
 }
 
+static char kFQXShareInspectPendingKey;
+
 static void FQXScheduleCandidateShareInspection(UIView *candidate) {
     if (!candidate) return;
     NSString *clsName = NSStringFromClass(candidate.class) ?: @"";
     if (FQXShouldSkipShareCandidateClass(clsName) || [candidate isKindOfClass:UIVisualEffectView.class]) {
         return;
     }
+    if (objc_getAssociatedObject(candidate, &kFQXShareInspectPendingKey)) return;
+    objc_setAssociatedObject(candidate, &kFQXShareInspectPendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakView = candidate;
-    static const double delays[] = {0.0, 0.14, 0.38, 0.72};
-    for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
+    static const double delays[] = {0.0, 0.18, 0.45};
+    size_t count = sizeof(delays) / sizeof(delays[0]);
+    for (size_t i = 0; i < count; ++i) {
         double d = delays[i];
+        BOOL lastPass = (i + 1 == count);
         void (^task)(void) = ^{
             UIView *v = weakView;
-            if (!v || !v.window) return;
+            if (!v) return;
+            if (lastPass) {
+                objc_setAssociatedObject(v, &kFQXShareInspectPendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (!v.window) return;
             FQXInspectCandidateShareContainer(v);
             FQXInspectCandidateAudioSheetContainer(v);
         };
@@ -32960,6 +32995,8 @@ static void (*OrigWindowAddSubviewForShare)(id, SEL, id);
 static void HookWindowAddSubviewForShare(UIWindow *window, SEL cmd, UIView *subview) {
     if (OrigWindowAddSubviewForShare) OrigWindowAddSubviewForShare(window, cmd, subview);
     if (!window || !subview) return;
+    UIView *rootView = window.rootViewController.viewIfLoaded;
+    if (subview == rootView || (rootView && [rootView isDescendantOfView:subview])) return;
     FQXInspectWindowAddedSubviewForAudioCoin(subview);
     FQXInspectWindowAddedSubviewForBookstorePromoPopup(subview);
     NSString *winName = NSStringFromClass(window.class) ?: @"";
@@ -32973,16 +33010,19 @@ static void HookWindowMakeKeyForShare(UIWindow *window, SEL cmd) {
     if (!window) return;
     NSString *winName = NSStringFromClass(window.class) ?: @"";
     if ([winName containsString:@"Keyboard"] || [winName containsString:@"Effects"]) return;
-    if (window.rootViewController.viewIfLoaded) {
-        FQXScheduleCandidateShareInspection(window.rootViewController.viewIfLoaded);
-    }
+    UIView *rootView = window.rootViewController.viewIfLoaded;
     for (UIView *sub in window.subviews) {
+        if (sub == rootView) continue;
         FQXScheduleCandidateShareInspection(sub);
     }
 }
 
 static void (*OrigVCPresentForShare)(id, SEL, id, BOOL, id);
 static void HookVCPresentForShare(UIViewController *self, SEL cmd, UIViewController *vc, BOOL animated, void (^completion)(void)) {
+    if (FQXShouldSuppressPresentedPromoVC(vc)) {
+        if (completion) completion();
+        return;
+    }
     if (OrigVCPresentForShare) OrigVCPresentForShare(self, cmd, vc, animated, completion);
     if (!vc || [vc isKindOfClass:UIAlertController.class] ||
         [vc isKindOfClass:UIActivityViewController.class] ||
@@ -32992,7 +33032,7 @@ static void HookVCPresentForShare(UIViewController *self, SEL cmd, UIViewControl
     NSString *vcName = NSStringFromClass(vc.class) ?: @"";
     if ([vcName hasPrefix:@"FQX"] || [vcName hasPrefix:@"FanqieX"]) return;
     __weak UIViewController *weakVC = vc;
-    static const double delays[] = {0.0, 0.14, 0.38, 0.72};
+    static const double delays[] = {0.0, 0.18, 0.45};
     for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
         double d = delays[i];
         void (^task)(void) = ^{
@@ -35364,9 +35404,16 @@ void FQXInstallMotionAndAudioHooks(void) {
             FQXScheduleDramaHeadersAndPagersRefresh();
         }];
 
-        // Phase 2 (first main runloop tick): Post-glass header/shelf/mine hooks + Drama player/resolution/controls + app observers.
+        // Phase 2A (first main runloop tick): Lightweight PostGlass hooks wrapping AlignedGlass (~2 ms).
         dispatch_async(dispatch_get_main_queue(), ^{
             FQXInstallPostGlassHooks();
+        });
+
+        // Phase 2B (post-first-frame): Drama player/resolution/canvas/scroll/episode/button-surface hooks + app observers.
+        NSTimeInterval dramaStageDelay = ([NSUserDefaults.standardUserDefaults integerForKey:@"FanqieX.StartupTab.1"] == 2) ? 0.0 : 0.18;
+        FQXSchedulePostLaunch(dramaStageDelay, ^{
+            atomic_store_explicit(&sFQXMotionPostLaunchActive, YES, memory_order_release);
+            FQXInstallDramaButtonSurfaceHooks();
 
             HOOK_INST("SSShortVideoRightInteractionCommentView", "updateCommentLabelWithCount:", "v24@0:8q16", OrigDramaCommentCount, HookDramaCommentCount);
             HOOK_INST("SSShortVideoHostRightInteractionCommentView", "updateCommentLabelWithCount:", "v24@0:8q16", OrigHostDramaCommentCount, HookHostDramaCommentCount);
@@ -35423,7 +35470,9 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("UITableView", "didMoveToWindow", "v16@0:8", OrigFeedTableViewDidMoveWindow, HookFeedTableViewDidMoveWindow);
             HOOK_INST("FQVCollectionView", "layoutSubviews", "v16@0:8", OrigFQVCollectionLayout, HookFQVCollectionLayout);
             HOOK_INST("FQVCollectionView", "didMoveToWindow", "v16@0:8", OrigFQVCollectionDidMoveWindow, HookFQVCollectionDidMoveWindow);
-            [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+            if (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(FQXCurrentDockCollapseMode())) {
+                [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+            }
             HOOK_INST("FQVShortVideoListVCScrollComponent", "scrollViewDidScroll:", "v24@0:8@16", OrigScrollCompDidScroll, HookScrollCompDidScroll);
             HOOK_INST("FQVShortVideoListVCScrollComponent", "scrollViewDidEndDecelerating:", "v24@0:8@16", OrigScrollCompDidEndDecel, HookScrollCompDidEndDecel);
             HOOK_INST("FQVShortVideoListVCScrollComponent", "scrollViewDidEndScrollingAnimation:", "v24@0:8@16", OrigScrollCompDidEndAnim, HookScrollCompDidEndAnim);
@@ -35587,9 +35636,8 @@ void FQXInstallMotionAndAudioHooks(void) {
             }];
         });
 
-        // Phase 3 (post-first-frame): Comment sheets, Reader, Audiobook, Mine sidebar, and Share sheets.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
+        // Phase 3 (true post-first-frame): Comment sheets, Reader, Audiobook, Mine sidebar, and Share sheets.
+        FQXSchedulePostLaunch(0.50, ^{
             FQXInstallCommentTextViewObservers();
 
             // Comment panels, lists, cells, footers, titles & composers
@@ -35937,7 +35985,6 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSShortVideoOutterBookCardManager", "shouldShowBookCardWithPlaybackTime:", "B24@0:8d16", OrigOutterBookCardShouldShowTime, HookOutterBookCardShouldShowTime);
         POST_HOOK("SSShortVideoOutterBookCardManager", "shouldShowBookCardImmediately", "B16@0:8", OrigOutterBookCardShouldShowNow, HookOutterBookCardShouldShowNow);
         POST_HOOK("SSShortVideoRightInteractionRelateBookManager", "showRelateBook", "B16@0:8", OrigRightRelateBookShouldShow, HookRightRelateBookShouldShow);
-        FQXInstallDramaButtonSurfaceHooks();
 
 #undef POST_HOOK
     });

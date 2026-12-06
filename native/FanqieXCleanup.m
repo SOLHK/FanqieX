@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <os/lock.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <pthread.h>
@@ -11,6 +12,85 @@
 extern void FQXInstallContentCleanupHooks(void);
 extern void FQXInstallMotionAndAudioHooks(void);
 extern void FQXRefreshReaderAndAudioPendants(void);
+void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t block);
+
+static os_unfair_lock gFQXPostLaunchLock = OS_UNFAIR_LOCK_INIT;
+static BOOL gFQXPostLaunchReady = NO;
+static NSMutableArray<dispatch_block_t> *gFQXPostLaunchQueue = nil;
+
+static void FQXMarkPostLaunchReady(void) {
+    NSArray<dispatch_block_t> *pending = nil;
+    os_unfair_lock_lock(&gFQXPostLaunchLock);
+    if (!gFQXPostLaunchReady) {
+        gFQXPostLaunchReady = YES;
+        pending = gFQXPostLaunchQueue;
+        gFQXPostLaunchQueue = nil;
+    }
+    os_unfair_lock_unlock(&gFQXPostLaunchLock);
+    for (dispatch_block_t starter in pending) {
+        starter();
+    }
+}
+
+static void FQXEnsurePostLaunchArmed(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void (^triggerAfterFirstFrame)(void) = ^{
+            // Yield one main RunLoop turn so CoreAnimation commits the first visible frame first.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                FQXMarkPostLaunchReady();
+            });
+        };
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidFinishLaunchingNotification
+                                                        object:nil
+                                                         queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(__unused NSNotification *note) {
+            triggerAfterFirstFrame();
+        }];
+        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                        object:nil
+                                                         queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(__unused NSNotification *note) {
+            triggerAfterFirstFrame();
+        }];
+        // Bounded fallback if loaded after launch already completed (e.g. dynamic test harness).
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIApplication *app = UIApplication.sharedApplication;
+            if (app && app.applicationState == UIApplicationStateActive && app.connectedScenes.count > 0) {
+                triggerAfterFirstFrame();
+                return;
+            }
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                FQXMarkPostLaunchReady();
+            });
+        });
+    });
+}
+
+void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t block) {
+    if (!block) return;
+    FQXEnsurePostLaunchArmed();
+    dispatch_block_t copy = [block copy];
+    dispatch_block_t starter = ^{
+        if (delayAfterLaunch <= 0.0) {
+            dispatch_async(dispatch_get_main_queue(), copy);
+        } else {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delayAfterLaunch * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), copy);
+        }
+    };
+    BOOL runNow = NO;
+    os_unfair_lock_lock(&gFQXPostLaunchLock);
+    if (gFQXPostLaunchReady) {
+        runNow = YES;
+    } else {
+        if (!gFQXPostLaunchQueue) gFQXPostLaunchQueue = [NSMutableArray arrayWithCapacity:8];
+        [gFQXPostLaunchQueue addObject:starter];
+    }
+    os_unfair_lock_unlock(&gFQXPostLaunchLock);
+    if (runNow) starter();
+}
 
 #define CLEANUP_OPTIONS(X) \
     X(AuthorWords, "ReaderAuthorWords", "显示作者的话", "reader", YES) \
@@ -2175,24 +2255,35 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
     __block unsigned long long freedBytes = 0;
 
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-    NSDictionary<NSString *, id> *dict = ud.dictionaryRepresentation;
-    NSSet<NSString *> *retiredExact = [NSSet setWithObjects:
+    NSArray<NSString *> *retiredExactList = @[
         @"FanqieX.CommentGlassFrosted.1",
         @"FanqieX.CommentMaterialMode.1",
         @"FanqieX.LocalRewardTest.1",
         @"FanqieAdBlock.PopupShown",
         @"FanqieAdBlock.Version",
-        nil];
-    for (NSString *key in dict.allKeys) {
-        BOOL obsolete = [retiredExact containsObject:key];
-        if (!obsolete && [key hasPrefix:@"FanqieAdBlock."] &&
-            ![key isEqualToString:@"FanqieAdBlock.Options.1"] &&
-            ![key isEqualToString:@"FanqieAdBlock.GlassDisabled.1"]) {
-            obsolete = YES;
+    ];
+    if (!aggressiveLogs) {
+        // Lightweight background sweep: check only exact retired keys without copying the host's full defaults plist.
+        for (NSString *key in retiredExactList) {
+            if ([ud objectForKey:key] != nil) {
+                [ud removeObjectForKey:key];
+                removedKeys += 1;
+            }
         }
-        if (obsolete) {
-            [ud removeObjectForKey:key];
-            removedKeys += 1;
+    } else {
+        NSDictionary<NSString *, id> *dict = ud.dictionaryRepresentation;
+        NSSet<NSString *> *retiredExact = [NSSet setWithArray:retiredExactList];
+        for (NSString *key in dict.allKeys) {
+            BOOL obsolete = [retiredExact containsObject:key];
+            if (!obsolete && [key hasPrefix:@"FanqieAdBlock."] &&
+                ![key isEqualToString:@"FanqieAdBlock.Options.1"] &&
+                ![key isEqualToString:@"FanqieAdBlock.GlassDisabled.1"]) {
+                obsolete = YES;
+            }
+            if (obsolete) {
+                [ud removeObjectForKey:key];
+                removedKeys += 1;
+            }
         }
     }
 
@@ -2419,7 +2510,10 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         CFTimeInterval tEnd = CACurrentMediaTime();
 
         // Phase 2 (first main runloop tick): Drama right-rail visibility & Mine tab hooks.
+        __block double phase2Ms = -1.0;
+        __block double phase3Ms = -1.0;
         dispatch_async(dispatch_get_main_queue(), ^{
+            CFTimeInterval tp2 = CACurrentMediaTime();
             SHOW_RULE("SSMyUser621BaseViewController", "showShortcut", MineShortcutCard);
             SHOW_RULE("SSMyUser621ViewController", "shouldInsertUnlimited", MineRecommendations);
             MinePublishButton = class_getInstanceVariable(objc_lookUpClass("SSMyUser621ViewController"), "_publishButton");
@@ -2437,11 +2531,12 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
             InstallDramaActionVisibility(@"SSShortVideoRightInteractionLikeView", DramaShowLikeKey);
             InstallDramaActionVisibility(@"SSShortVideoRightInteractionShareView", DramaShowShareKey);
             InstallDramaDanmakuUnlockHooks();
+            phase2Ms = (CACurrentMediaTime() - tp2) * 1000.0;
         });
 
-        // Phase 3 (post-first-frame): Reader chapter-end, AutoRead & Audiobook hooks.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
+        // Phase 3 (true post-first-frame): Reader chapter-end, AutoRead & Audiobook hooks.
+        FQXSchedulePostLaunch(0.45, ^{
+            CFTimeInterval tp3 = CACurrentMediaTime();
             SHOW_RULE("SSReaderChapterEndAuthorSpeakInsertObject", "shouldInsert", AuthorWords);
             SHOW_RULE("SSReaderChapterEndContentModel", "showAuthorTalk", AuthorWords);
             SHOW_RULE("SSReaderChapterEndCombineViewModel", "showDiscussion", ChapterDiscussion);
@@ -2484,6 +2579,7 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
             HideWhen(@"SSReaderAutoReadInterrupter", sel_registerName("autoReadInspireOpen"), DurationLimitKey, NO);
             HideWhen(@"SSReaderAutoReadPreSaveManager", sel_registerName("inspireAutoReadOpen"), DurationLimitKey, NO);
             HideWhen(@"SSReaderAutoReadPreSaveManager", sel_registerName("shouldExitAutoReadWhenHidePreSaveCard"), DurationLimitKey, NO);
+            phase3Ms = (CACurrentMediaTime() - tp3) * 1000.0;
         });
 
 #undef REPLACE
@@ -2494,20 +2590,22 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         double contentSyncMs = (tAfterContentSync - tAfterCleanupSync) * 1000.0;
         double motionSyncMs = (tEnd - tAfterContentSync) * 1000.0;
         double totalSyncMs = (tEnd - tStart) * 1000.0;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
+        FQXSchedulePostLaunch(1.6, ^{
             FQXDiagRecordEvent(FQXDiagCategoryUI, @"startup_perf_summary", @{
                 @"hubSyncMs": @(round(hubMs * 100.0) / 100.0),
                 @"cleanupSyncMs": @(round(cleanupSyncMs * 100.0) / 100.0),
                 @"contentSyncMs": @(round(contentSyncMs * 100.0) / 100.0),
                 @"motionSyncMs": @(round(motionSyncMs * 100.0) / 100.0),
                 @"totalSyncMs": @(round(totalSyncMs * 100.0) / 100.0),
-            }, NO);
+                @"cleanupPhase2Ms": @(round(phase2Ms * 100.0) / 100.0),
+                @"cleanupPhase3Ms": @(round(phase3Ms * 100.0) / 100.0),
+            }, YES);
         });
 
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
-                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-            FQXPurgeHistoricalResidueImpl(NO);
+        FQXSchedulePostLaunch(15.0, ^{
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                FQXPurgeHistoricalResidueImpl(NO);
+            });
         });
     });
 }

@@ -1079,12 +1079,12 @@ static inline int FQXClassNameIsProtectedSystemOrSecurityDialog(const char *clsN
 
 static inline int FQXClassNameIsBookstorePromoPopupClass(const char *clsName) {
     if (!clsName || !clsName[0]) return 0;
-    if (FQXClassNameIsProtectedSystemOrSecurityDialog(clsName)) return 0;
     if (!(FQXAsciiHasPrefixCI(clsName, "SS") || FQXAsciiHasPrefixCI(clsName, "BD") ||
           FQXAsciiHasPrefixCI(clsName, "TT") || FQXAsciiHasPrefixCI(clsName, "FQ") ||
           FQXAsciiHasPrefixCI(clsName, "IES"))) {
         return 0;
     }
+    if (FQXClassNameIsProtectedSystemOrSecurityDialog(clsName)) return 0;
     /* Never dynamically re-hook core IMC message service or legacy ad-table owners */
     if (FQXAsciiContainsCI(clsName, "SSImcMessageService") ||
         FQXAsciiContainsCI(clsName, "SSImcAdOperationMessage") ||

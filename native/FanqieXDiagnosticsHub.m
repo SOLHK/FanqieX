@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t block);
+
 NSString *const FQXDiagCategoryFilterPrefKey = @"FanqieX.DiagCategoryFilter.1";
 
 #ifndef FQX_BUILD_VERSION
@@ -39,8 +41,15 @@ static os_unfair_lock gFQXRateLock = OS_UNFAIR_LOCK_INIT;
 static CFTimeInterval gFQXBucketWindow[7] = {0};
 static NSUInteger gFQXBucketCount[7] = {0};
 
+enum { kFQXHookCounterSlots = 512 };
+typedef struct {
+    uint64_t hash;
+    uint64_t count;
+} FQXHookCounterSlot;
+
 static os_unfair_lock gFQXHookCountLock = OS_UNFAIR_LOCK_INIT;
-static NSMutableDictionary<NSString *, NSNumber *> *gFQXHookCallCounts = nil;
+static FQXHookCounterSlot gFQXHookCounters[kFQXHookCounterSlots];
+static NSUInteger gFQXHookCounterUsed = 0;
 
 static os_unfair_lock gFQXRecentFailLock = OS_UNFAIR_LOCK_INIT;
 static NSMutableArray<NSDictionary<NSString *, id> *> *gFQXRecentNetFailures = nil;
@@ -530,16 +539,38 @@ static NSString *FQXNextNetReqId(void) {
 }
 
 static BOOL FQXIsStaticAssetRequest(NSString *domain, NSString *path) {
-    NSString *lowerDom = domain.lowercaseString ?: @"";
-    if ([lowerDom hasSuffix:@"fqnovelpic.com"] || [lowerDom hasSuffix:@"byteimg.com"] ||
-        [lowerDom hasSuffix:@"ecombdimg.com"] || [lowerDom hasSuffix:@"bdstatic.com"]) {
-        return YES;
+    if (domain.length) {
+        NSString *lowerDom = domain.lowercaseString;
+        if ([lowerDom hasSuffix:@"fqnovelpic.com"] || [lowerDom hasSuffix:@"byteimg.com"] ||
+            [lowerDom hasSuffix:@"ecombdimg.com"] || [lowerDom hasSuffix:@"bdstatic.com"]) {
+            return YES;
+        }
     }
-    NSString *lowerPath = path.lowercaseString ?: @"";
-    return [lowerPath hasSuffix:@".heic"] || [lowerPath hasSuffix:@".webp"] ||
-           [lowerPath hasSuffix:@".png"] || [lowerPath hasSuffix:@".jpg"] ||
-           [lowerPath hasSuffix:@".jpeg"] || [lowerPath hasSuffix:@".gif"] ||
-           [lowerPath hasSuffix:@".avif"] || [lowerPath hasSuffix:@".svg"];
+    if (path.length) {
+        NSString *lowerPath = path.lowercaseString;
+        if ([lowerPath hasSuffix:@".heic"] || [lowerPath hasSuffix:@".webp"] ||
+            [lowerPath hasSuffix:@".png"] || [lowerPath hasSuffix:@".jpg"] ||
+            [lowerPath hasSuffix:@".jpeg"] || [lowerPath hasSuffix:@".gif"] ||
+            [lowerPath hasSuffix:@".avif"] || [lowerPath hasSuffix:@".svg"]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL FQXURLCandidateIsStaticAsset(id urlCandidate) {
+    if ([urlCandidate isKindOfClass:NSURL.class]) {
+        NSURL *u = (NSURL *)urlCandidate;
+        return FQXIsStaticAssetRequest(u.host, u.path);
+    }
+    if ([urlCandidate isKindOfClass:NSString.class]) {
+        NSString *s = (NSString *)urlCandidate;
+        if ([s containsString:@"fqnovelpic.com"] || [s containsString:@"byteimg.com"] ||
+            [s containsString:@"ecombdimg.com"] || [s containsString:@"bdstatic.com"]) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 static BOOL FQXDomainIsSnssdk(NSString *domain) {
@@ -982,11 +1013,12 @@ static void FQXObserveGenericHttpTaskStart(id task, NSString *transport) {
         ?: FQXSafeObjMsg0(req, "url")
         ?: FQXSafeObjMsg0(task, "URL")
         ?: FQXSafeObjMsg0(task, "url");
-    if (!urlObj) return;
+    if (!urlObj || FQXURLCandidateIsStaticAsset(urlObj)) return;
 
     NSString *domain = nil, *path = nil;
     NSArray<NSString *> *queryKeys = nil;
     FQXSanitizeURLInfo(urlObj, &domain, &path, &queryKeys);
+    if (FQXIsStaticAssetRequest(domain, path)) return;
     BOOL important = FQXPathLooksCritical(domain, path);
     if (!important && !FQXDiagnosticsHubIsEnhanced()) return;
 
@@ -1070,9 +1102,16 @@ static id FQXHookURLSessionDataTaskWithRequest(id self,
         return rawTask;
     }
 
+    if (FQXURLCandidateIsStaticAsset(request.URL)) {
+        return gOrigURLSessionDataReq ? gOrigURLSessionDataReq(self, cmd, request, completionHandler) : nil;
+    }
+
     NSString *domain = nil, *path = nil;
     NSArray<NSString *> *queryKeys = nil;
     FQXSanitizeURLInfo(request.URL, &domain, &path, &queryKeys);
+    if (FQXIsStaticAssetRequest(domain, path)) {
+        return gOrigURLSessionDataReq ? gOrigURLSessionDataReq(self, cmd, request, completionHandler) : nil;
+    }
     BOOL important = FQXPathLooksCritical(domain, path);
     if (!important && !FQXDiagnosticsHubIsEnhanced()) {
         return gOrigURLSessionDataReq ? gOrigURLSessionDataReq(self, cmd, request, completionHandler) : nil;
@@ -1140,6 +1179,23 @@ static id FQXHookURLSessionDataTaskWithRequest(id self,
     return task;
 }
 
+static BOOL FQXHubClassMatchesMethod(Class cls, SEL sel, BOOL cm, const char *enc) {
+    if (!cls || !sel || !enc) return NO;
+    Class owner = cm ? object_getClass(cls) : cls;
+    Method m = owner ? class_getInstanceMethod(owner, sel) : NULL;
+    if (!m) return NO;
+    const char *actual = method_getTypeEncoding(m);
+    return actual && strcmp(actual, enc) == 0;
+}
+
+static BOOL FQXClassIsSubclassOfSafe(Class cls, Class targetSuper) {
+    if (!cls || !targetSuper) return NO;
+    for (Class cur = cls; cur; cur = class_getSuperclass(cur)) {
+        if (cur == targetSuper) return YES;
+    }
+    return NO;
+}
+
 static void InstallNetworkDiagnosticsHooks(void) {
     Class rpcOp = objc_lookUpClass("BDRpcAsyncOperation");
     if (rpcOp) {
@@ -1163,22 +1219,26 @@ static void InstallNetworkDiagnosticsHooks(void) {
         if (!ttCls) continue;
         NSString *clsName = [NSString stringWithUTF8String:clsCStr];
         SEL resumeSel = sel_registerName("resume");
-        __block IMP origResume = NULL;
-        IMP resumeHook = imp_implementationWithBlock(^(id task) {
-            FQXObserveGenericHttpTaskStart(task, clsName);
-            if (origResume) ((void (*)(id, SEL))origResume)(task, resumeSel);
-        });
-        if (!FQXInstallOwnedHook(ttCls, resumeSel, NO, "v16@0:8", resumeHook, &origResume)) {
-            imp_removeBlock(resumeHook);
+        if (FQXHubClassMatchesMethod(ttCls, resumeSel, NO, "v16@0:8")) {
+            __block IMP origResume = NULL;
+            IMP resumeHook = imp_implementationWithBlock(^(id task) {
+                FQXObserveGenericHttpTaskStart(task, clsName);
+                if (origResume) ((void (*)(id, SEL))origResume)(task, resumeSel);
+            });
+            if (!FQXInstallOwnedHook(ttCls, resumeSel, NO, "v16@0:8", resumeHook, &origResume)) {
+                imp_removeBlock(resumeHook);
+            }
         }
         SEL cancelSel = sel_registerName("cancel");
-        __block IMP origCancel = NULL;
-        IMP cancelHook = imp_implementationWithBlock(^(id task) {
-            FQXObserveGenericHttpTaskCancel(task);
-            if (origCancel) ((void (*)(id, SEL))origCancel)(task, cancelSel);
-        });
-        if (!FQXInstallOwnedHook(ttCls, cancelSel, NO, "v16@0:8", cancelHook, &origCancel)) {
-            imp_removeBlock(cancelHook);
+        if (FQXHubClassMatchesMethod(ttCls, cancelSel, NO, "v16@0:8")) {
+            __block IMP origCancel = NULL;
+            IMP cancelHook = imp_implementationWithBlock(^(id task) {
+                FQXObserveGenericHttpTaskCancel(task);
+                if (origCancel) ((void (*)(id, SEL))origCancel)(task, cancelSel);
+            });
+            if (!FQXInstallOwnedHook(ttCls, cancelSel, NO, "v16@0:8", cancelHook, &origCancel)) {
+                imp_removeBlock(cancelHook);
+            }
         }
     }
 
@@ -1193,6 +1253,48 @@ static void InstallNetworkDiagnosticsHooks(void) {
 
 #pragma mark - Collector 2: Hook Interceptions (2.2)
 
+static uint64_t FQXHashHookCounterKey(const char *rule, const char *sel, const char *outcome) {
+    uint64_t h = 14695981039346656037ULL;
+    const char *parts[3] = { rule ?: "rule", sel ?: "unknown", outcome ?: "allowed" };
+    for (int i = 0; i < 3; ++i) {
+        for (const unsigned char *p = (const unsigned char *)parts[i]; *p; ++p) {
+            h ^= (uint64_t)(*p);
+            h *= 1099511628211ULL;
+        }
+        h ^= 0x7cULL;
+        h *= 1099511628211ULL;
+    }
+    return h ? h : 1ULL;
+}
+
+static uint64_t FQXIncrementHookCounter(const char *rule, const char *sel, const char *outcome) {
+    uint64_t keyHash = FQXHashHookCounterKey(rule, sel, outcome);
+    uint64_t count = 1;
+    os_unfair_lock_lock(&gFQXHookCountLock);
+    if (gFQXHookCounterUsed >= (kFQXHookCounterSlots * 3) / 4) {
+        memset(gFQXHookCounters, 0, sizeof(gFQXHookCounters));
+        gFQXHookCounterUsed = 0;
+    }
+    NSUInteger mask = kFQXHookCounterSlots - 1;
+    NSUInteger idx = (NSUInteger)keyHash & mask;
+    for (NSUInteger probe = 0; probe < kFQXHookCounterSlots; ++probe) {
+        if (gFQXHookCounters[idx].hash == 0) {
+            gFQXHookCounters[idx].hash = keyHash;
+            gFQXHookCounters[idx].count = 1;
+            ++gFQXHookCounterUsed;
+            count = 1;
+            break;
+        }
+        if (gFQXHookCounters[idx].hash == keyHash) {
+            count = ++gFQXHookCounters[idx].count;
+            break;
+        }
+        idx = (idx + 1) & mask;
+    }
+    os_unfair_lock_unlock(&gFQXHookCountLock);
+    return count;
+}
+
 void FQXDiagRecordHook(const char *hostClass,
                        const char *selector,
                        const char *ruleName,
@@ -1200,26 +1302,20 @@ void FQXDiagRecordHook(const char *hostClass,
                        const char *outcome,
                        double durationMs) {
     if (!FQXDiagnosticsHubIsEnabled()) return;
+
+    // Fast-path C sampling BEFORE allocating any NSString/NSDictionary/NSNumber objects.
+    BOOL isFailure = (outcome != NULL && strcmp(outcome, "failed") == 0);
+    uint64_t count = FQXIncrementHookCounter(ruleName, selector, outcome);
+    uint64_t sampleMask = FQXDiagnosticsHubIsEnhanced() ? 15ULL : 63ULL;
+    if (!isFailure && count > 2ULL && ((count & sampleMask) != 0ULL)) {
+        return;
+    }
+
     NSString *clsStr = hostClass ? [NSString stringWithUTF8String:hostClass] : @"Unknown";
     NSString *selStr = selector ? [NSString stringWithUTF8String:selector] : @"unknown";
     NSString *ruleStr = ruleName ? [NSString stringWithUTF8String:ruleName] : @"rule";
     NSString *reasonStr = reason ? [NSString stringWithUTF8String:reason] : @"";
     NSString *outStr = outcome ? [NSString stringWithUTF8String:outcome] : @"allowed";
-
-    BOOL isFailure = [outStr isEqualToString:@"failed"];
-    NSUInteger count = 1;
-    NSString *counterKey = [NSString stringWithFormat:@"%@|%@|%@", ruleStr, selStr, outStr];
-
-    os_unfair_lock_lock(&gFQXHookCountLock);
-    if (!gFQXHookCallCounts) gFQXHookCallCounts = [NSMutableDictionary dictionaryWithCapacity:128];
-    count = [gFQXHookCallCounts[counterKey] unsignedIntegerValue] + 1;
-    gFQXHookCallCounts[counterKey] = @(count);
-    os_unfair_lock_unlock(&gFQXHookCountLock);
-
-    NSUInteger sampleMask = FQXDiagnosticsHubIsEnhanced() ? 15 : 63;
-    if (!isFailure && count > 2 && ((count & sampleMask) != 0)) {
-        return;
-    }
 
     FQXDiagRecordEvent(FQXDiagCategoryHook, @"hook_interception", @{
         @"hostClass": clsStr,
@@ -1851,16 +1947,17 @@ static void InstallSecurityVerificationHooks(void) {
         }
     }
 
-    // Probe well-known BDTuring view/controller classes without scanning all 40,000 runtime classes synchronously
+    // Probe well-known BDTuring view/controller classes without triggering +initialize or scanning runtime classes
     static const char *const kTuringViewClasses[] = {
         "BDTuringVerifyView", "BDTuringWebView", "BDTuringPopView",
         "BDTuringLoginView", "BDTuringSMSVerifyView", "BDTuringQAVerifyView", NULL
     };
     for (int i = 0; kTuringViewClasses[i]; ++i) {
         Class tc = objc_lookUpClass(kTuringViewClasses[i]);
-        if (!tc || ![tc isSubclassOfClass:UIView.class]) continue;
-        NSString *cn = [NSString stringWithUTF8String:kTuringViewClasses[i]];
+        if (!tc || !FQXClassIsSubclassOfSafe(tc, UIView.class)) continue;
         SEL mw = @selector(didMoveToWindow);
+        if (!FQXHubClassMatchesMethod(tc, mw, NO, "v16@0:8")) continue;
+        NSString *cn = [NSString stringWithUTF8String:kTuringViewClasses[i]];
         __block IMP origMW = NULL;
         IMP mwHook = imp_implementationWithBlock(^(UIView *v) {
             if (origMW) ((void (*)(id, SEL))origMW)(v, mw);
@@ -1895,15 +1992,22 @@ void FQXDiagnosticsHubInstall(void) {
     dispatch_once(&once, ^{
         FQXEnsureSessionSalt();
         FQXRefreshDiagPrefsFromDefaults();
-        dispatch_async(FQXHubQueue(), ^{
+        FQXDiagRecordEvent(FQXDiagCategorySecurity, @"diagnostic_session_start", @{}, YES);
+        // Defer previous-session JSONL archive off the cold-launch I/O window.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+                       FQXHubQueue(), ^{
             FQXArchiveLastSessionOnHubQueue();
-            FQXDiagRecordCriticalEvent(FQXDiagCategorySecurity, @"diagnostic_session_start", @{});
         });
+        static atomic_flag diagPrefsRefreshPending = ATOMIC_FLAG_INIT;
         [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification
                                                         object:nil
                                                          queue:nil
                                                     usingBlock:^(__unused NSNotification *note) {
-            FQXRefreshDiagPrefsFromDefaults();
+            if (atomic_flag_test_and_set(&diagPrefsRefreshPending)) return;
+            dispatch_async(FQXHubQueue(), ^{
+                atomic_flag_clear(&diagPrefsRefreshPending);
+                FQXRefreshDiagPrefsFromDefaults();
+            });
         }];
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification
                                                         object:nil queue:nil usingBlock:^(__unused NSNotification *note) {
@@ -1928,7 +2032,8 @@ void FQXDiagnosticsHubInstall(void) {
                                                          queue:nil
                                                     usingBlock:^(__unused NSNotification *note) {
             os_unfair_lock_lock(&gFQXHookCountLock);
-            [gFQXHookCallCounts removeAllObjects];
+            memset(gFQXHookCounters, 0, sizeof(gFQXHookCounters));
+            gFQXHookCounterUsed = 0;
             os_unfair_lock_unlock(&gFQXHookCountLock);
             os_unfair_lock_lock(&gFQXRecentFailLock);
             [gFQXRecentNetFailures removeAllObjects];
@@ -1941,18 +2046,17 @@ void FQXDiagnosticsHubInstall(void) {
         }];
 
         // Keep only lightweight network diagnostic hooks synchronous in dyld init.
-        // Defer TTS method-list scans, WKWebView/BDTuring hooks, and host Account SDK
-        // singleton probing until after UIApplicationMain boots so cold launch never stalls.
+        // Defer TTS method-list scans and WKWebView/BDTuring hooks until well after
+        // first frame appears; never probe host Account singletons eagerly at startup.
         InstallNetworkDiagnosticsHooks();
 
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
+        FQXSchedulePostLaunch(1.0, ^{
             InstallTTSAndViewLifecycleHooks();
             InstallSecurityVerificationHooks();
 
             FQXDiagRecordEvent(FQXDiagCategorySecurity, @"diagnostics_hub_ready", @{
                 @"enhanced": @(FQXDiagnosticsHubIsEnhanced()),
-                @"accountLoggedIn": @(FQXProbeAccountLoggedIn()),
+                @"accountProbeDeferred": @YES,
                 @"hasBDTuringVerifyView": @(objc_lookUpClass("BDTuringVerifyView") != Nil),
                 @"hasTTSParaEntranceManager": @(objc_lookUpClass("SSReaderTTSParaEntranceManager") != Nil),
                 @"hasTTSParaEntranceView": @(objc_lookUpClass("SSReaderTTSParagraphEntranceView") != Nil),
@@ -2033,9 +2137,16 @@ static void FQXArchiveLastSessionOnHubQueue(void) {
     NSMutableSet *seen = [NSMutableSet set];
     FQXReadJSONLinesFileInto(FQXHubPreviousFileURL(), entries, seen, 0);
     FQXReadJSONLinesFileInto(FQXHubActiveFileURL(), entries, seen, 0);
-    NSDictionary *last = entries.lastObject;
+    NSDictionary *last = nil;
+    for (NSInteger i = (NSInteger)entries.count - 1; i >= 0; --i) {
+        NSString *sid = entries[(NSUInteger)i][@"sessionId"];
+        if ([sid isKindOfClass:NSString.class] && sid.length && ![sid isEqualToString:gFQXHubSessionId]) {
+            last = entries[(NSUInteger)i];
+            break;
+        }
+    }
     NSString *previousID = last[@"sessionId"];
-    if (!previousID || [previousID isEqual:gFQXHubSessionId]) return;
+    if (!previousID) return;
 
     NSMutableArray *previousEntries = [NSMutableArray array];
     BOOL observedEnd = NO;
