@@ -1019,4 +1019,123 @@ static inline FQXDramaProgressDockLayout FQXSolveDramaProgressDockLayout(double 
     return out;
 }
 
+static inline char FQXAsciiLower(char c) {
+    return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+}
+
+static inline int FQXAsciiContainsCI(const char *haystack, const char *needle) {
+    if (!haystack || !needle || !needle[0]) return 0;
+    for (const char *h = haystack; *h; ++h) {
+        const char *a = h;
+        const char *b = needle;
+        while (*a && *b && FQXAsciiLower(*a) == FQXAsciiLower(*b)) {
+            ++a;
+            ++b;
+        }
+        if (!*b) return 1;
+    }
+    return 0;
+}
+
+static inline int FQXAsciiHasPrefixCI(const char *str, const char *prefix) {
+    if (!str || !prefix || !prefix[0]) return 0;
+    while (*prefix) {
+        if (!*str || FQXAsciiLower(*str) != FQXAsciiLower(*prefix)) return 0;
+        ++str;
+        ++prefix;
+    }
+    return 1;
+}
+
+static inline int FQXClassNameIsProtectedSystemOrSecurityDialog(const char *clsName) {
+    if (!clsName || !clsName[0]) return 1;
+    if (FQXAsciiHasPrefixCI(clsName, "UI") || FQXAsciiHasPrefixCI(clsName, "_UI") ||
+        FQXAsciiHasPrefixCI(clsName, "NS") || FQXAsciiHasPrefixCI(clsName, "CA") ||
+        FQXAsciiHasPrefixCI(clsName, "FQX") || FQXAsciiHasPrefixCI(clsName, "FanqieX")) {
+        return 1;
+    }
+    static const char *const kProtectedTokens[] = {
+        "security", "turing", "captcha", "verify", "passport", "login", "auth",
+        "account", "teen", "youth", "minor", "privacy", "agreement", "compliance",
+        "consent", "permission", "update", "upgrade", "version", "reader", "setting",
+        "catalog", "chapter", "comment", "download", "audio", "search", "share",
+        "export", "shelf", "collect", "history", "profile", "wallet", "order",
+        "pay", "feedback", "debug", "diag", "font", "theme", "bookmark", "timing",
+        "speed", "tone", "confirm", "delete", "logout", "unbind", "realname",
+        "report", "complaint", "draft", "edit", "publish", "rank", "video",
+        "player", "shortstory", "series", "detail", "episode", "danmaku",
+        "bookstorenewviewcontroller", "bookstoresubviewcontroller"
+    };
+    for (size_t i = 0; i < sizeof(kProtectedTokens) / sizeof(*kProtectedTokens); ++i) {
+        if (FQXAsciiContainsCI(clsName, kProtectedTokens[i])) return 1;
+    }
+    return 0;
+}
+
+static inline int FQXClassNameIsBookstorePromoPopupClass(const char *clsName) {
+    if (!clsName || !clsName[0]) return 0;
+    if (FQXClassNameIsProtectedSystemOrSecurityDialog(clsName)) return 0;
+    if (!(FQXAsciiHasPrefixCI(clsName, "SS") || FQXAsciiHasPrefixCI(clsName, "BD") ||
+          FQXAsciiHasPrefixCI(clsName, "TT") || FQXAsciiHasPrefixCI(clsName, "FQ") ||
+          FQXAsciiHasPrefixCI(clsName, "IES"))) {
+        return 0;
+    }
+    /* Never dynamically re-hook core IMC message service or legacy ad-table owners */
+    if (FQXAsciiContainsCI(clsName, "SSImcMessageService") ||
+        FQXAsciiContainsCI(clsName, "SSImcAdOperationMessage") ||
+        FQXAsciiContainsCI(clsName, "SSBookStoreAdServiceImpl") ||
+        FQXAsciiContainsCI(clsName, "SSWelfareDailySignInPopupManager") ||
+        FQXAsciiContainsCI(clsName, "SSWelfareNewUserManager")) {
+        return 0;
+    }
+    /* 1. IMC marketing/operation popup messages & views (e.g. brand joint card-draw campaigns) */
+    if (FQXAsciiHasPrefixCI(clsName, "SSImc")) {
+        if (FQXAsciiContainsCI(clsName, "operation") ||
+            FQXAsciiContainsCI(clsName, "popup") ||
+            FQXAsciiContainsCI(clsName, "activity") ||
+            FQXAsciiContainsCI(clsName, "marketing") ||
+            FQXAsciiContainsCI(clsName, "promo") ||
+            FQXAsciiContainsCI(clsName, "dialog") ||
+            FQXAsciiContainsCI(clsName, "welfare") ||
+            FQXAsciiContainsCI(clsName, "insertscreen") ||
+            FQXAsciiContainsCI(clsName, "resource")) {
+            return 1;
+        }
+    }
+    /* 2. Insert-screen recommend / promo popups & novel web popups */
+    if (FQXAsciiHasPrefixCI(clsName, "SSInsertScreen") ||
+        FQXAsciiHasPrefixCI(clsName, "BDNovelPopup")) {
+        return 1;
+    }
+    /* 3. Bookstore / MainPage / LuckyCat / Operation / Activity / ResourcePlan popups */
+    int hasDomain = FQXAsciiContainsCI(clsName, "bookstore") ||
+                    FQXAsciiContainsCI(clsName, "bookmall") ||
+                    FQXAsciiContainsCI(clsName, "mainpage") ||
+                    FQXAsciiContainsCI(clsName, "homepage") ||
+                    FQXAsciiContainsCI(clsName, "operation") ||
+                    FQXAsciiContainsCI(clsName, "marketing") ||
+                    FQXAsciiContainsCI(clsName, "activity") ||
+                    FQXAsciiContainsCI(clsName, "luckycat") ||
+                    FQXAsciiContainsCI(clsName, "lucky_cat") ||
+                    FQXAsciiContainsCI(clsName, "resourceplan") ||
+                    FQXAsciiContainsCI(clsName, "welfare") ||
+                    FQXAsciiContainsCI(clsName, "walfare") ||
+                    FQXAsciiContainsCI(clsName, "referral") ||
+                    FQXAsciiContainsCI(clsName, "invite") ||
+                    FQXAsciiContainsCI(clsName, "coupon") ||
+                    FQXAsciiContainsCI(clsName, "drawcard") ||
+                    FQXAsciiContainsCI(clsName, "collectcard");
+    if (!hasDomain) return 0;
+    int hasModalKind = FQXAsciiContainsCI(clsName, "popup") ||
+                       FQXAsciiContainsCI(clsName, "popview") ||
+                       FQXAsciiContainsCI(clsName, "popmanager") ||
+                       FQXAsciiContainsCI(clsName, "popcontroller") ||
+                       FQXAsciiContainsCI(clsName, "dialog") ||
+                       FQXAsciiContainsCI(clsName, "insertscreen") ||
+                       FQXAsciiContainsCI(clsName, "resourcehandler") ||
+                       FQXAsciiContainsCI(clsName, "floatad") ||
+                       FQXAsciiContainsCI(clsName, "modal");
+    return hasModalKind ? 1 : 0;
+}
+
 #endif

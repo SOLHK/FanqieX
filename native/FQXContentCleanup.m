@@ -13,6 +13,7 @@ extern void FQXRefreshReaderAndAudioPendants(void);
 extern void FQXSyncAudioNavigationCoinUI(UIView *nav);
 extern void FQXSyncAudioPlayVCCoinUI(UIViewController *vc);
 extern void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview);
+extern void FQXInspectWindowAddedSubviewForBookstorePromoPopup(UIView *subview);
 
 #define KEY(name) @"FanqieX." name ".1"
 typedef BOOL (*FQXGateFn)(void);
@@ -441,6 +442,223 @@ static BOOL Void3(const char*c,const char*s,NSString*k,BOOL withBool){
  if(!FQXDiagInstallOwnedHook(cls,c,x,NO,enc,rule,hook,&old)){imp_removeBlock(hook);return NO;}return YES;
 }
 
+static BOOL FQXTextContainsProtectedDialogKeyword(NSString *text) {
+    if (!text.length) return NO;
+    return [text containsString:@"青少年"] ||
+           [text containsString:@"未成年"] ||
+           [text containsString:@"隐私"] ||
+           [text containsString:@"用户协议"] ||
+           [text containsString:@"登录"] ||
+           [text containsString:@"验证码"] ||
+           [text containsString:@"安全验证"] ||
+           [text containsString:@"滑块"] ||
+           [text containsString:@"实名"] ||
+           [text containsString:@"权限"] ||
+           [text containsString:@"版本更新"] ||
+           [text containsString:@"立即更新"] ||
+           [text containsString:@"确认删除"] ||
+           [text containsString:@"退出登录"] ||
+           [text containsString:@"注销"] ||
+           [text containsString:@"FanqieX"];
+}
+
+static BOOL FQXTextContainsBookstorePromoKeyword(NSString *text) {
+    if (!text.length) return NO;
+    return [text containsString:@"联名集卡"] ||
+           [text containsString:@"立即抽卡"] ||
+           [text containsString:@"赢联名周边"] ||
+           [text containsString:@"集卡活动"] ||
+           [text containsString:@"抽卡活动"] ||
+           [text containsString:@"联名活动"] ||
+           [text containsString:@"去抽奖"] ||
+           [text containsString:@"抽大奖"] ||
+           [text containsString:@"做任务"] ||
+           [text containsString:@"领红包"] ||
+           [text containsString:@"领现金"] ||
+           [text containsString:@"领福利"] ||
+           [text containsString:@"打卡领"] ||
+           [text containsString:@"邀请好友"];
+}
+
+typedef struct {
+    BOOL hasProtected;
+    BOOL hasPromoText;
+    BOOL hasPromoClass;
+    BOOL hasTextInput;
+    BOOL hasListSurface;
+    BOOL hasLargePoster;
+    BOOL hasBottomCloseBtn;
+    NSUInteger promoHits;
+    CGRect posterRectInRoot;
+} FQXPromoModalScan;
+
+static void FQXScanBookstorePromoModalDepth(UIView *node,
+                                            UIView *root,
+                                            CGFloat rootW,
+                                            CGFloat rootH,
+                                            FQXPromoModalScan *scan,
+                                            NSInteger depth) {
+    if (![node isKindOfClass:UIView.class] || depth > 8 || scan->hasProtected) return;
+    if (node.hidden || node.alpha <= 0.01) return;
+    const char *cname = object_getClassName(node);
+    if (cname && FQXClassNameIsBookstorePromoPopupClass(cname)) {
+        scan->hasPromoClass = YES;
+    }
+    if ([node isKindOfClass:UITextField.class] || [node isKindOfClass:UITextView.class]) {
+        scan->hasTextInput = YES;
+    }
+    if ([node isKindOfClass:UITableView.class] || [node isKindOfClass:UICollectionView.class]) {
+        scan->hasListSurface = YES;
+    }
+
+    NSString *text = nil;
+    if ([node isKindOfClass:UILabel.class]) {
+        UILabel *l = (UILabel *)node;
+        text = l.text.length ? l.text : l.attributedText.string;
+    } else if ([node isKindOfClass:UIButton.class]) {
+        UIButton *b = (UIButton *)node;
+        text = [b titleForState:UIControlStateNormal];
+        if (!text.length) text = b.accessibilityLabel;
+    } else if (node.accessibilityLabel.length) {
+        text = node.accessibilityLabel;
+    }
+    if (text.length) {
+        if (FQXTextContainsProtectedDialogKeyword(text)) {
+            scan->hasProtected = YES;
+            return;
+        }
+        if (FQXTextContainsBookstorePromoKeyword(text)) {
+            scan->hasPromoText = YES;
+            scan->promoHits++;
+        }
+    }
+
+    CGRect r = [node convertRect:node.bounds toView:root];
+    CGFloat w = CGRectGetWidth(r);
+    CGFloat h = CGRectGetHeight(r);
+    BOOL isVisualPoster = [node isKindOfClass:UIImageView.class] ||
+                          (cname && (FQXAsciiContainsCI(cname, "Lynx") ||
+                                     FQXAsciiContainsCI(cname, "WebView") ||
+                                     FQXAsciiContainsCI(cname, "Poster") ||
+                                     FQXAsciiContainsCI(cname, "Image")));
+    if (isVisualPoster && w >= 180.0 && w <= rootW * 0.92 &&
+        h >= 210.0 && h <= rootH * 0.78 &&
+        fabs(CGRectGetMidX(r) - rootW * 0.5) <= 44.0) {
+        if (!scan->hasLargePoster || (w * h) > (CGRectGetWidth(scan->posterRectInRoot) * CGRectGetHeight(scan->posterRectInRoot))) {
+            scan->hasLargePoster = YES;
+            scan->posterRectInRoot = r;
+        }
+    }
+    if (([node isKindOfClass:UIButton.class] || [node isKindOfClass:UIControl.class] ||
+         [node isKindOfClass:UIImageView.class]) &&
+        w >= 22.0 && w <= 56.0 && h >= 22.0 && h <= 56.0 && fabs(w - h) <= 10.0 &&
+        fabs(CGRectGetMidX(r) - rootW * 0.5) <= 40.0 &&
+        CGRectGetMidY(r) >= rootH * 0.52) {
+        NSString *cnStr = cname ? [NSString stringWithUTF8String:cname] : @"";
+        NSString *a11y = node.accessibilityLabel ?: @"";
+        if ([node isKindOfClass:UIButton.class] ||
+            [cnStr.lowercaseString containsString:@"close"] ||
+            [a11y containsString:@"关闭"] || [a11y.lowercaseString containsString:@"close"]) {
+            scan->hasBottomCloseBtn = YES;
+        }
+    }
+
+    for (UIView *sub in node.subviews) {
+        FQXScanBookstorePromoModalDepth(sub, root, rootW, rootH, scan, depth + 1);
+        if (scan->hasProtected) return;
+    }
+}
+
+static BOOL FQXFindVisibleBookstoreVCInController(UIViewController *vc, NSInteger depth) {
+    if (!vc || depth > 8) return NO;
+    const char *cn = object_getClassName(vc);
+    if (cn && (FQXAsciiContainsCI(cn, "SSBookStoreNewViewController") ||
+               FQXAsciiContainsCI(cn, "SSBookStoreContainerViewController"))) {
+        if (vc.isViewLoaded && vc.view.window && !vc.view.hidden && vc.view.alpha > 0.05) {
+            return YES;
+        }
+    }
+    if (vc.presentedViewController &&
+        FQXFindVisibleBookstoreVCInController(vc.presentedViewController, depth + 1)) {
+        return YES;
+    }
+    if ([vc isKindOfClass:UITabBarController.class]) {
+        UIViewController *sel = ((UITabBarController *)vc).selectedViewController;
+        if (sel && FQXFindVisibleBookstoreVCInController(sel, depth + 1)) return YES;
+    }
+    if ([vc isKindOfClass:UINavigationController.class]) {
+        UIViewController *top = ((UINavigationController *)vc).topViewController;
+        if (top && FQXFindVisibleBookstoreVCInController(top, depth + 1)) return YES;
+    }
+    for (UIViewController *child in vc.childViewControllers) {
+        if (FQXFindVisibleBookstoreVCInController(child, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static BOOL FQXWindowHasVisibleBookstore(UIWindow *window) {
+    if (![window isKindOfClass:UIWindow.class] || !window.rootViewController) return NO;
+    return FQXFindVisibleBookstoreVCInController(window.rootViewController, 0);
+}
+
+static void FQXInvokePromoCloseIfPossible(id target) {
+    if (!target) return;
+    SEL close1 = Sel("closeButtonClicked:");
+    if ([target respondsToSelector:close1]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(target, close1, nil);
+        return;
+    }
+    const char *zeroArgSels[] = { "cancelButtonClicked", "closeButtonClicked", "dismiss", "close", "hide" };
+    for (size_t i = 0; i < sizeof(zeroArgSels) / sizeof(*zeroArgSels); ++i) {
+        SEL s = Sel(zeroArgSels[i]);
+        Method m = class_getInstanceMethod(object_getClass(target), s);
+        if (m && method_getNumberOfArguments(m) == 2 && method_getTypeEncoding(m)[0] == 'v') {
+            ((void (*)(id, SEL))objc_msgSend)(target, s);
+            return;
+        }
+    }
+}
+
+static BOOL FQXShouldSuppressBookstorePromoDialog(id dialog, id contentView) {
+    if (!FQXBookstoreAndPopupAdBlocked()) return NO;
+    const char *dName = dialog ? object_getClassName(dialog) : NULL;
+    const char *vName = contentView ? object_getClassName(contentView) : NULL;
+    if ((dName && FQXClassNameIsProtectedSystemOrSecurityDialog(dName)) ||
+        (vName && FQXClassNameIsProtectedSystemOrSecurityDialog(vName))) {
+        return NO;
+    }
+    if ((dName && FQXClassNameIsBookstorePromoPopupClass(dName)) ||
+        (vName && FQXClassNameIsBookstorePromoPopupClass(vName))) {
+        return YES;
+    }
+    UIView *root = [contentView isKindOfClass:UIView.class] ? (UIView *)contentView
+                 : ([dialog isKindOfClass:UIView.class] ? (UIView *)dialog : nil);
+    if (!root) return NO;
+    CGSize sz = root.bounds.size;
+    if (sz.width < 120.0 || sz.height < 120.0) {
+        sz = UIScreen.mainScreen.bounds.size;
+    }
+    FQXPromoModalScan scan;
+    memset(&scan, 0, sizeof(scan));
+    FQXScanBookstorePromoModalDepth(root, root, sz.width, sz.height, &scan, 0);
+    if (scan.hasProtected || scan.hasTextInput) return NO;
+    if (scan.hasPromoClass || scan.hasPromoText) return YES;
+    if (scan.hasLargePoster && scan.hasBottomCloseBtn && !scan.hasListSurface) {
+        UIWindow *win = root.window;
+        if (!win) {
+            for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                if (![scene isKindOfClass:UIWindowScene.class]) continue;
+                for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+                    if (w.isKeyWindow) { win = w; break; }
+                }
+                if (win) break;
+            }
+        }
+        if (win && FQXWindowHasVisibleBookstore(win)) return YES;
+    }
+    return NO;
+}
+
 static BOOL SuppressWidgetDialog(id dialog) {
  id view=Get(dialog,"contentView");
  // Never suppress or interfere with any security verification / BDTuring / Passport dialog.
@@ -462,6 +680,12 @@ static BOOL SuppressWidgetDialog(id dialog) {
   SEL cancel=Sel("cancelButtonClicked");
   if([view respondsToSelector:cancel])((void(*)(id,SEL))objc_msgSend)(view,cancel);
   FQXDiagRecordHook("SSDialogView","showInView:enqueue:","FanqieX.ExcerptWidgetGuide.1","book_excerpt_guide","blocked",0.0);
+  return YES;
+ }
+ if(FQXShouldSuppressBookstorePromoDialog(dialog,view)){
+  FQXInvokePromoCloseIfPossible(view);
+  FQXInvokePromoCloseIfPossible(dialog);
+  FQXDiagRecordHook("SSDialogView","showInView:enqueue:","FanqieAdBlock.BookstoreAndPopupAd","bookstore_promo_dialog","blocked",0.0);
   return YES;
  }
  return NO;
@@ -1566,6 +1790,74 @@ void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview) {
     });
 }
 
+static void FQXEvaluateWindowBookstorePromoOverlay(UIView *subview) {
+    if (![subview isKindOfClass:UIView.class] || !subview.window || subview.hidden || subview.alpha <= 0.01) return;
+    if (!FQXBookstoreAndPopupAdBlocked()) return;
+    UIWindow *win = subview.window;
+    if (subview == win.rootViewController.view || [win.rootViewController.view isDescendantOfView:subview]) return;
+    const char *cname = object_getClassName(subview);
+    if (cname && FQXClassNameIsProtectedSystemOrSecurityDialog(cname)) return;
+    if (FQXDiagIsSecurityVerificationObject(subview) || FQXDiagIsSecurityVerificationHierarchy(subview)) return;
+
+    CGRect sb = subview.bounds;
+    CGRect wb = win.bounds;
+    if (CGRectGetWidth(sb) < 180.0 || CGRectGetHeight(sb) < 200.0) return;
+    BOOL isDirectClassMatch = (cname && FQXClassNameIsBookstorePromoPopupClass(cname));
+    BOOL isFullscreenOverlay = (CGRectGetWidth(sb) >= CGRectGetWidth(wb) * 0.85 &&
+                                CGRectGetHeight(sb) >= CGRectGetHeight(wb) * 0.70);
+    if (!isDirectClassMatch && !isFullscreenOverlay) return;
+
+    FQXPromoModalScan scan;
+    memset(&scan, 0, sizeof(scan));
+    FQXScanBookstorePromoModalDepth(subview, subview, CGRectGetWidth(sb), CGRectGetHeight(sb), &scan, 0);
+    if (scan.hasProtected || scan.hasTextInput || scan.hasListSurface) return;
+
+    BOOL match = isDirectClassMatch || scan.hasPromoClass ||
+                 (scan.hasPromoText && (scan.hasBottomCloseBtn || scan.hasLargePoster));
+    if (!match && scan.hasLargePoster && scan.hasBottomCloseBtn && FQXWindowHasVisibleBookstore(win)) {
+        // Confirm centered poster modal with dimmed backdrop (classic Bookstore campaign card)
+        CGFloat bgAlpha = 0.0;
+        if (subview.backgroundColor) [subview.backgroundColor getWhite:NULL alpha:&bgAlpha];
+        BOOL hasDimBackdrop = (bgAlpha >= 0.25 && bgAlpha <= 0.85);
+        if (!hasDimBackdrop) {
+            for (UIView *c in subview.subviews) {
+                if (CGRectGetWidth(c.bounds) >= CGRectGetWidth(sb) * 0.85 &&
+                    CGRectGetHeight(c.bounds) >= CGRectGetHeight(sb) * 0.70 && c.backgroundColor) {
+                    CGFloat ca = 0.0;
+                    [c.backgroundColor getWhite:NULL alpha:&ca];
+                    if (ca >= 0.20 && ca <= 0.85) { hasDimBackdrop = YES; break; }
+                }
+            }
+        }
+        if (hasDimBackdrop) match = YES;
+    }
+    if (!match) return;
+
+    FQXDiagPushPluginViewReason("FanqieAdBlock.BookstoreAndPopupAd", "bookstore_window_promo_popup");
+    FQXInvokePromoCloseIfPossible(subview);
+    subview.hidden = YES;
+    subview.alpha = 0.0;
+    subview.userInteractionEnabled = NO;
+    [subview removeFromSuperview];
+    FQXDiagPopPluginViewReason();
+    FQXDiagRecordHook(cname ?: "UIView", "windowAddSubview", "FanqieAdBlock.BookstoreAndPopupAd",
+                      "bookstore_promo_overlay", "blocked", 0.0);
+}
+
+void FQXInspectWindowAddedSubviewForBookstorePromoPopup(UIView *subview) {
+    if (![subview isKindOfClass:UIView.class] || !FQXBookstoreAndPopupAdBlocked()) return;
+    FQXEvaluateWindowBookstorePromoOverlay(subview);
+    __weak UIView *weakSub = subview;
+    const double delays[2] = { 0.08, 0.28 };
+    for (int i = 0; i < 2; ++i) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            UIView *s = weakSub;
+            if (s && s.superview && s.window) FQXEvaluateWindowBookstorePromoOverlay(s);
+        });
+    }
+}
+
 void FQXRefreshReaderAndAudioPendants(void) {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshReaderAndAudioPendants(); });
@@ -2413,6 +2705,117 @@ static void Install745ShortVideoAndPopupAdGates(void) {
     GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowBalanceCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
     GateConstBool0("IESLiveUGBenefitCouponFragment", "shouldShowExpansionCouponPopup", NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked);
     GateBool1Obj("SSCouponPopupFrequencyHelper", "canShowPopup:", YES, popupRule, FQXBookstoreAndPopupAdBlocked);
+
+    /* 4. Bookstore Operation / IMC / Activity / LuckyCat Joint-Campaign Popups (e.g. 联名集卡抽卡活动) */
+    {
+        Class imcOpCls = objc_lookUpClass("SSImcOperationMessage");
+        if (imcOpCls) {
+            SEL sEnable = Sel("enablePopup");
+            __block IMP oEnable = NULL;
+            IMP hEnable = imp_implementationWithBlock(^BOOL(id o) {
+                if (FQXBookstoreAndPopupAdBlocked() && !FQXDiagIsSecurityVerificationObject(o)) {
+                    const char *cn = object_getClassName(o);
+                    if (!cn || !FQXClassNameIsProtectedSystemOrSecurityDialog(cn)) {
+                        FQXDiagRecordHook(cn ?: "SSImcOperationMessage", "enablePopup", popupRule,
+                                          "imc_operation_popup", "blocked", 0.0);
+                        return NO;
+                    }
+                }
+                return ((BOOL (*)(id, SEL))oEnable)(o, sEnable);
+            });
+            if (!FQXDiagInstallOwnedHook(imcOpCls, "SSImcOperationMessage", sEnable, NO, "B16@0:8", popupRule, hEnable, &oEnable)) {
+                imp_removeBlock(hEnable);
+            }
+        }
+
+        Class imcSvcCls = objc_lookUpClass("SSImcMessageService");
+        if (imcSvcCls) {
+            SEL sGet = Sel("getPopupWithDataGroup:");
+            __block IMP oGet = NULL;
+            IMP hGet = imp_implementationWithBlock(^id(id o, id group) {
+                id handler = ((id (*)(id, SEL, id))oGet)(o, sGet, group);
+                if (!handler || !FQXBookstoreAndPopupAdBlocked()) return handler;
+                if (FQXDiagIsSecurityVerificationObject(handler)) return handler;
+                const char *hName = object_getClassName(handler);
+                if (hName && FQXClassNameIsProtectedSystemOrSecurityDialog(hName)) return handler;
+                Class opCls = objc_lookUpClass("SSImcOperationMessage");
+                if ((opCls && [handler isKindOfClass:opCls]) ||
+                    (hName && FQXClassNameIsBookstorePromoPopupClass(hName))) {
+                    FQXDiagRecordHook(hName ?: "SSImcMessageService", "getPopupWithDataGroup:", popupRule,
+                                      "imc_operation_popup", "blocked", 0.0);
+                    return nil;
+                }
+                return handler;
+            });
+            if (!FQXDiagInstallOwnedHook(imcSvcCls, "SSImcMessageService", sGet, NO, "@24@0:8@16", popupRule, hGet, &oGet)) {
+                imp_removeBlock(hGet);
+            }
+        }
+
+        Class insertCls = objc_lookUpClass("SSInsertScreenRecommendService");
+        if (insertCls) {
+            SEL sShow = Sel("showInsertScreenOfNonstandardAdMessage:showBlock:");
+            __block IMP oShow = NULL;
+            IMP hShow = imp_implementationWithBlock(^(id o, id msg, id block) {
+                if (FQXBookstoreAndPopupAdBlocked() && !FQXDiagIsSecurityVerificationObject(msg)) {
+                    FQXDiagRecordHook("SSInsertScreenRecommendService",
+                                      "showInsertScreenOfNonstandardAdMessage:showBlock:", popupRule,
+                                      "insert_screen_popup", "blocked", 0.0);
+                    return;
+                }
+                ((void (*)(id, SEL, id, id))oShow)(o, sShow, msg, block);
+            });
+            if (!FQXDiagInstallOwnedHook(insertCls, "SSInsertScreenRecommendService", sShow, NO,
+                                         "v32@0:8@16@?24", popupRule, hShow, &oShow)) {
+                imp_removeBlock(hShow);
+            }
+        }
+
+        /* Bounded runtime scan for 7.4.7 Bookstore/Activity/LuckyCat/IMC popup handlers */
+        unsigned int clsCount = 0;
+        Class *allClasses = objc_copyClassList(&clsCount);
+        if (allClasses) {
+            const char *bool0Sels[] = {
+                "enablePopup", "canShowPopup", "shouldShowPopup", "canShow", "shouldShow"
+            };
+            const char *void0Sels[] = {
+                "showPopup", "showPopupIfNeeded", "tryShowPopup", "showDialog", "tryShowDialog"
+            };
+            const char *void1Sels[] = {
+                "showInView:", "showInWindow:", "showWithModel:", "showPopupWithModel:"
+            };
+            NSUInteger hookedClasses = 0;
+            for (unsigned int i = 0; i < clsCount && hookedClasses < 64; ++i) {
+                Class cls = allClasses[i];
+                const char *cname = class_getName(cls);
+                if (!cname || !FQXClassNameIsBookstorePromoPopupClass(cname)) continue;
+                if (strcmp(cname, "SSImcOperationMessage") == 0 ||
+                    strcmp(cname, "SSInsertScreenRecommendService") == 0) continue;
+                Class superCls = class_getSuperclass(cls);
+                BOOL hookedAny = NO;
+                for (size_t k = 0; k < sizeof(bool0Sels) / sizeof(*bool0Sels); ++k) {
+                    SEL s = Sel(bool0Sels[k]);
+                    Method m = class_getInstanceMethod(cls, s);
+                    if (!m || (superCls && class_getInstanceMethod(superCls, s) == m)) continue;
+                    if (GateConstBool0(cname, bool0Sels[k], NO, NO, popupRule, FQXBookstoreAndPopupAdBlocked)) hookedAny = YES;
+                }
+                for (size_t k = 0; k < sizeof(void0Sels) / sizeof(*void0Sels); ++k) {
+                    SEL s = Sel(void0Sels[k]);
+                    Method m = class_getInstanceMethod(cls, s);
+                    if (!m || (superCls && class_getInstanceMethod(superCls, s) == m)) continue;
+                    if (GateVoid0(cname, void0Sels[k], NO, popupRule, FQXBookstoreAndPopupAdBlocked)) hookedAny = YES;
+                }
+                for (size_t k = 0; k < sizeof(void1Sels) / sizeof(*void1Sels); ++k) {
+                    SEL s = Sel(void1Sels[k]);
+                    Method m = class_getInstanceMethod(cls, s);
+                    if (!m || (superCls && class_getInstanceMethod(superCls, s) == m)) continue;
+                    if (GateVoid1Obj(cname, void1Sels[k], NO, popupRule, FQXBookstoreAndPopupAdBlocked)) hookedAny = YES;
+                }
+                if (hookedAny) hookedClasses++;
+            }
+            free(allClasses);
+        }
+    }
 }
 
 static BOOL FQXRankTemplateURLIsUsable(NSString *value) {

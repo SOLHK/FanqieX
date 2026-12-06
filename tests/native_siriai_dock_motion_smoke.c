@@ -358,6 +358,38 @@ static void check_physics_engine_suite(void) {
     assert(isfinite(warp.perspectiveX) && isfinite(warp.shearY) && warp.scaleY > 0.8 && warp.scaleY < 1.2);
     assert(fabs(warp.shearY) > 1e-6);
 
+    // Direct 3D Dock matrix composition: verify zero drift with off-center platter (iOS 27.3 oy=-10.5)
+    // and exact sub-pixel lockstep between tabBar.layer.transform and _feedContentOverlay.layer.transform
+    {
+        double wLocal = 378.57, hLocal = 53.0, ox = 0.0, oy = -10.5;
+        double totalSX = 1.0566, totalSY = 1.0566;
+        double wScreen = wLocal * totalSX, hScreen = hLocal * totalSY;
+        DKDockGlassWarp barWarp = DKDockGlassProject(m.frame, wLocal, hScreen, totalSY);
+        DKDockGlassWarp ovWarp = DKDockGlassProject(m.frame, wScreen, hScreen, 1.0);
+        FQXDockMatrix3D mBar = FQXComposeDockGlassMatrix3D(totalSX, totalSY, ox, oy, barWarp);
+        FQXDockMatrix3D mOv  = FQXComposeDockGlassMatrix3D(1.0, 1.0, 0.0, 0.0, ovWarp);
+        assert(mBar.m44 > 0.85 && mOv.m44 > 0.85);
+        double testPts[3][2] = { { -wLocal * 0.5, -hLocal * 0.5 }, { 0.0, 0.0 }, { wLocal * 0.5, hLocal * 0.5 } };
+        for (int k = 0; k < 3; ++k) {
+            double bx = ox + testPts[k][0], by = oy + testPts[k][1];
+            double bw = bx * mBar.m14 + mBar.m44;
+            double bpX = (bx * mBar.m11 + mBar.m41) / bw - ox * totalSX;
+            double bpY = (bx * mBar.m12 + by * mBar.m22 + mBar.m42) / bw - oy * totalSY;
+            double sxPt = testPts[k][0] * totalSX, syPt = testPts[k][1] * totalSY;
+            double ow = sxPt * mOv.m14 + mOv.m44;
+            double opX = (sxPt * mOv.m11 + mOv.m41) / ow;
+            double opY = (sxPt * mOv.m12 + syPt * mOv.m22 + mOv.m42) / ow;
+            assert(fabs(bpX - opX) < 1e-6);
+            assert(fabs(bpY - opY) < 1e-6);
+        }
+        // Rest warp reduces identically to pure (totalSX, totalSY) scale
+        DKDockGlassWarp restWarp = {0, 0, 1, 0, 0};
+        FQXDockMatrix3D mRest = FQXComposeDockGlassMatrix3D(totalSX, totalSY, ox, oy, restWarp);
+        assert(fabs(mRest.m11 - totalSX) < 1e-9 && fabs(mRest.m22 - totalSY) < 1e-9);
+        assert(fabs(mRest.m12) < 1e-9 && fabs(mRest.m14) < 1e-9 && fabs(mRest.m41) < 1e-9 && fabs(mRest.m42) < 1e-9);
+        assert(fabs(mRest.m44 - 1.0) < 1e-9);
+    }
+
     DKDisplayedDock prevPose = {0.2, -1.0, 270.0, 34.0};
     DKDisplayedDock nextPose = {0.6, -2.0, 240.0, 38.0};
     DKDisplayedDock midPose = DKDockReadPresentation(prevPose, nextPose, 255.0, 36.0);

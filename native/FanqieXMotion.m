@@ -16,6 +16,7 @@
 
 extern void FQXSyncAudioNavigationCoinUI(UIView *nav);
 extern void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview);
+extern void FQXInspectWindowAddedSubviewForBookstorePromoPopup(UIView *subview);
 
 static const char FQXK_DockSnapshotKey = 0;
 #define DockSnapshotKey ((const void *)&FQXK_DockSnapshotKey)
@@ -3624,6 +3625,18 @@ static void FQXEnforceNativeProxyNeutralized(UIVisualEffectView *proxy) {
     FQXSetBackdropContentHidden(proxy.contentView, YES);
 }
 
+static BOOL FQXViewVisibleToWindow(UIView *view) {
+    if (!view || !view.window) return NO;
+    UIWindow *win = view.window;
+    UIView *cur = view;
+    for (int depth = 0; depth < 32 && cur; ++depth) {
+        if (cur.hidden || cur.alpha <= 0.0) return NO;
+        if (cur == win) return YES;
+        cur = cur.superview;
+    }
+    return NO;
+}
+
 static void FQXSetDockMaterialOwner(UIView *bar,
                                     UIVisualEffectView *proxy,
                                     FQXDockMaterialOwner owner,
@@ -3658,7 +3671,11 @@ static void FQXSetDockMaterialOwner(UIView *bar,
         objc_setAssociatedObject(proxy, FQXProxySuppressDiagLoggedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (prevOwner != FQXDockMaterialOwnerProxy) {
             objc_setAssociatedObject(proxy, FQXUnifiedClearDockKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [proxy setNeedsLayout];
+            // Only dirty proxy layout when visible to window; dirtying an alpha==0/hidden
+            // SSTabBar during LXrestore/teardown would re-enter Lrepair at 250Hz and freeze UI.
+            if (FQXViewVisibleToWindow(proxy)) {
+                [proxy setNeedsLayout];
+            }
         }
     } else {
         if (!proxy.userInteractionEnabled) proxy.userInteractionEnabled = YES;
@@ -3883,23 +3900,7 @@ static BOOL FQXFeedMotionSupported(void) {
     CALayer *_siriaiMinimumFillLayer;
     NSInteger _siriaiAppliedPalette;
     double _siriaiFillSheen;
-    CAShapeLayer *_rimTopLayer;
-    CAShapeLayer *_rimBottomLayer;
-    CAShapeLayer *_detachedRimTopLayer;
-    CAShapeLayer *_detachedRimBottomLayer;
     CALayer *_dockEdgeShadow;
-    CGSize _rimBoundsSize;
-    CGFloat _rimCornerSoft;
-    CGFloat _rimBend;
-    CGSize _detachedRimBoundsSize;
-    CGFloat _detachedRimCornerSoft;
-    double _lastTopRimOpacity;
-    double _lastBotRimOpacity;
-    BOOL _rimColorApplied;
-    BOOL _lastRimLight;
-    __weak CALayer *_dockShellLayer;
-    CATransform3D _dockShellBase;
-    CATransform3D _dockShellApplied;
     __weak CALayer *_dockLensLayer;
     CATransform3D _dockLensBase;
     CATransform3D _dockLensApplied;
@@ -4840,6 +4841,14 @@ static BOOL HookSSTabBarPointInside(UIView *bar, SEL cmd, CGPoint point, UIEvent
 }
 
 static UIView *(*OrigSSTabBarHitTest)(id, SEL, CGPoint, id);
+static void (*OrigSSTabBarSetAlpha)(id, SEL, CGFloat);
+static void HookSSTabBarSetAlpha(UIView *bar, SEL cmd, CGFloat alpha) {
+    CGFloat prev = bar.alpha;
+    if (OrigSSTabBarSetAlpha) OrigSSTabBarSetAlpha(bar, cmd, alpha);
+    if (prev <= 0.0 && alpha > 0.0 && bar.window && !bar.hidden) {
+        [bar setNeedsLayout];
+    }
+}
 static UIView *HookSSTabBarHitTest(UIView *bar, SEL cmd, CGPoint point, UIEvent *event) {
     FQXTabBarInteraction *inter = FQXActiveDockInteractionForBar(bar);
     if (inter) {
@@ -4996,80 +5005,6 @@ static UIView *FQXFindDockSelectionLens(UIView *root, NSInteger depth) {
     return nil;
 }
 
-static CAShapeLayer *FQXMakeRimArcLayer(void) {
-    CAShapeLayer *layer = [CAShapeLayer layer];
-    layer.zPosition = 2.0;
-    layer.fillColor = NULL;
-    layer.lineWidth = 0.85;
-    layer.lineCap = kCALineCapRound;
-    layer.masksToBounds = NO;
-    layer.opacity = 0.0f;
-    layer.hidden = YES;
-    layer.contentsScale = UIScreen.mainScreen.scale;
-    return layer;
-}
-
-static void FQXUpdateRimArcPaths(CAShapeLayer *topArc, CAShapeLayer *botArc,
-                                 CGRect bounds, CGFloat cornerSoftness, CGFloat bend,
-                                 BOOL trackBend, CGSize *cachedSize, CGFloat *cachedSoft,
-                                 CGFloat *cachedBend) {
-    if (!topArc || !botArc) return;
-    if (!isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||
-        bounds.size.width <= 1.0 || bounds.size.height <= 1.0) return;
-    BOOL sizeChanged = fabs(cachedSize->width - bounds.size.width) > 0.1 ||
-                       fabs(cachedSize->height - bounds.size.height) > 0.1;
-    BOOL softChanged = fabs(*cachedSoft - cornerSoftness) > 0.01;
-    BOOL bendChanged = trackBend && cachedBend && fabs(bend - *cachedBend) > 0.18;
-    if (!sizeChanged && !softChanged && !bendChanged && topArc.path && botArc.path) return;
-    if (trackBend && cachedBend) *cachedBend = bend;
-
-    topArc.frame = bounds;
-    botArc.frame = bounds;
-    CGRect inset = CGRectInset(bounds, 0.425, 0.425);
-    CGFloat w = CGRectGetWidth(inset);
-    CGFloat h = CGRectGetHeight(inset);
-    if (w <= 1.0 || h <= 1.0) return;
-    CGFloat maxR = MIN(w, h) * 0.5;
-    CGFloat r = MIN(maxR, maxR * MAX(0.94, MIN(1.0, cornerSoftness)));
-    CGFloat minX = CGRectGetMinX(inset), maxX = CGRectGetMaxX(inset);
-    CGFloat minY = CGRectGetMinY(inset), maxY = CGRectGetMaxY(inset);
-    CGFloat leftCX = minX + r, rightCX = maxX - r;
-    CGFloat topCY = minY + r, botCY = maxY - r;
-    const CGFloat pi = (CGFloat)M_PI;
-    const CGFloat padAngle = pi * 0.12;
-
-    UIBezierPath *topPath = [UIBezierPath bezierPath];
-    if (rightCX <= leftCX + 0.5) {
-        CGPoint c = CGPointMake(CGRectGetMidX(inset), CGRectGetMidY(inset));
-        [topPath addArcWithCenter:c radius:r startAngle:(pi - padAngle) endAngle:(-padAngle) clockwise:YES];
-    } else {
-        [topPath addArcWithCenter:CGPointMake(leftCX, topCY) radius:r
-                       startAngle:(pi - padAngle) endAngle:(-pi * 0.5) clockwise:YES];
-        [topPath addQuadCurveToPoint:CGPointMake(rightCX, minY)
-                        controlPoint:CGPointMake((leftCX + rightCX) * 0.5, minY - 2.35 * bend)];
-        [topPath addArcWithCenter:CGPointMake(rightCX, topCY) radius:r
-                       startAngle:(-pi * 0.5) endAngle:(-padAngle) clockwise:YES];
-    }
-    topArc.path = topPath.CGPath;
-
-    UIBezierPath *botPath = [UIBezierPath bezierPath];
-    if (rightCX <= leftCX + 0.5) {
-        CGPoint c = CGPointMake(CGRectGetMidX(inset), CGRectGetMidY(inset));
-        [botPath addArcWithCenter:c radius:r startAngle:padAngle endAngle:(pi - padAngle) clockwise:YES];
-    } else {
-        [botPath addArcWithCenter:CGPointMake(rightCX, botCY) radius:r
-                       startAngle:padAngle endAngle:(pi * 0.5) clockwise:YES];
-        [botPath addQuadCurveToPoint:CGPointMake(leftCX, maxY)
-                        controlPoint:CGPointMake((leftCX + rightCX) * 0.5, maxY + 0.75 * bend)];
-        [botPath addArcWithCenter:CGPointMake(leftCX, botCY) radius:r
-                       startAngle:(pi * 0.5) endAngle:(pi - padAngle) clockwise:YES];
-    }
-    botArc.path = botPath.CGPath;
-
-    *cachedSize = bounds.size;
-    *cachedSoft = cornerSoftness;
-}
-
 static inline BOOL FQXPointNear(CGPoint a, CGPoint b) {
     return fabs(a.x - b.x) <= 0.02 && fabs(a.y - b.y) <= 0.02;
 }
@@ -5078,6 +5013,43 @@ static inline BOOL FQXTransformNear(CGAffineTransform a, CGAffineTransform b) {
     return fabs(a.a - b.a) <= 1e-4 && fabs(a.d - b.d) <= 1e-4 &&
            fabs(a.b - b.b) <= 1e-4 && fabs(a.c - b.c) <= 1e-4 &&
            fabs(a.tx - b.tx) <= 0.02 && fabs(a.ty - b.ty) <= 0.02;
+}
+
+static inline CATransform3D FQXCATransform3DFromMatrix(FQXDockMatrix3D m) {
+    CATransform3D t = CATransform3DIdentity;
+    t.m11 = (CGFloat)m.m11; t.m12 = (CGFloat)m.m12; t.m13 = (CGFloat)m.m13; t.m14 = (CGFloat)m.m14;
+    t.m21 = (CGFloat)m.m21; t.m22 = (CGFloat)m.m22; t.m23 = (CGFloat)m.m23; t.m24 = (CGFloat)m.m24;
+    t.m31 = (CGFloat)m.m31; t.m32 = (CGFloat)m.m32; t.m33 = (CGFloat)m.m33; t.m34 = (CGFloat)m.m34;
+    t.m41 = (CGFloat)m.m41; t.m42 = (CGFloat)m.m42; t.m43 = (CGFloat)m.m43; t.m44 = (CGFloat)m.m44;
+    return t;
+}
+
+static inline BOOL FQXTransform3DFinite(CATransform3D t) {
+    return isfinite(t.m11) && isfinite(t.m12) && isfinite(t.m13) && isfinite(t.m14) &&
+           isfinite(t.m21) && isfinite(t.m22) && isfinite(t.m23) && isfinite(t.m24) &&
+           isfinite(t.m31) && isfinite(t.m32) && isfinite(t.m33) && isfinite(t.m34) &&
+           isfinite(t.m41) && isfinite(t.m42) && isfinite(t.m43) && isfinite(t.m44);
+}
+
+static inline BOOL FQXTransform3DNear(CATransform3D a, CATransform3D b) {
+    return fabs(a.m11 - b.m11) <= 1e-4 && fabs(a.m12 - b.m12) <= 1e-4 &&
+           fabs(a.m14 - b.m14) <= 1e-6 && fabs(a.m22 - b.m22) <= 1e-4 &&
+           fabs(a.m41 - b.m41) <= 0.02 && fabs(a.m42 - b.m42) <= 0.02 &&
+           fabs(a.m44 - b.m44) <= 1e-5;
+}
+
+static void FQXSetViewGeometry3D(UIView *view, CATransform3D transform, CGPoint center, BOOL exact) {
+    if (!view) return;
+    if (!FQXTransform3DFinite(transform) || !isfinite(center.x) || !isfinite(center.y)) return;
+    CALayer *layer = view.layer;
+    if (exact ? !CATransform3DEqualToTransform(layer.transform, transform)
+              : !FQXTransform3DNear(layer.transform, transform)) {
+        layer.transform = transform;
+    }
+    if (exact ? !CGPointEqualToPoint(layer.position, center)
+              : !FQXPointNear(layer.position, center)) {
+        layer.position = center;
+    }
 }
 
 @implementation FQXTabBarInteraction
@@ -5098,15 +5070,9 @@ static inline BOOL FQXTransformNear(CGAffineTransform a, CGAffineTransform b) {
         _siriaiMaterialProgress = 1.0;
         _siriaiBreathTakeoverScale = 1.0;
         _siriaiAppliedPalette = -1;
-        _rimCornerSoft = -1.0;
-        _detachedRimCornerSoft = -1.0;
-        _lastTopRimOpacity = -1.0;
-        _lastBotRimOpacity = -1.0;
         _feedBarInteractive = YES;
         _feedCameraInteractive = YES;
         _publishedDockTop = CGFLOAT_MAX;
-        _dockShellBase = CATransform3DIdentity;
-        _dockShellApplied = CATransform3DIdentity;
         _dockLensBase = CATransform3DIdentity;
         _dockLensApplied = CATransform3DIdentity;
         DKDockMotionReset(&_dockMotion, 0, 0.0);
@@ -5125,7 +5091,7 @@ static inline BOOL FQXTransformNear(CGAffineTransform a, CGAffineTransform b) {
 
 - (BOOL)feedReady {
     return [self usesFeedMotion] && self->_nativeDockActive &&
-           self->_nativeDockBar != nil && self->_nativeDockBar.window != nil &&
+           self->_nativeDockBar != nil && FQXViewVisibleToWindow(self->_bar) &&
            CGRectGetWidth(self->_feedCapsuleAtRest) > 0.0;
 }
 
@@ -5242,57 +5208,42 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     }
 }
 
-- (void)applyMaterialTransformToShell:(BOOL)isShell layer:(CALayer *)layer delta:(CATransform3D)delta {
-    CALayer *old = isShell ? self->_dockShellLayer : self->_dockLensLayer;
-    CATransform3D base = isShell ? self->_dockShellBase : self->_dockLensBase;
-    CATransform3D applied = isShell ? self->_dockShellApplied : self->_dockLensApplied;
+- (void)applyLensLagTransform:(CALayer *)layer delta:(CATransform3D)delta {
+    CALayer *old = self->_dockLensLayer;
+    CATransform3D base = self->_dockLensBase;
+    CATransform3D applied = self->_dockLensApplied;
     BOOL rest = CATransform3DIsIdentity(delta);
     if (old && (old != layer || rest)) {
-        if (CATransform3DEqualToTransform(old.sublayerTransform, applied)) {
-            old.sublayerTransform = base;
+        if (CATransform3DEqualToTransform(old.transform, applied)) {
+            old.transform = base;
         }
-        if (isShell) self->_dockShellLayer = nil;
-        else self->_dockLensLayer = nil;
+        self->_dockLensLayer = nil;
     }
     if (rest || !layer) return;
-    CATransform3D current = layer.sublayerTransform;
+    CATransform3D current = layer.transform;
     if (old != layer || !CATransform3DEqualToTransform(current, applied)) {
         base = current;
     }
     CATransform3D composed = CATransform3DConcat(base, delta);
     if (!CATransform3DEqualToTransform(current, composed)) {
-        layer.sublayerTransform = composed;
+        layer.transform = composed;
     }
-    CATransform3D stored = layer.sublayerTransform;
-    if (isShell) {
-        self->_dockShellLayer = layer;
-        self->_dockShellBase = base;
-        self->_dockShellApplied = stored;
-    } else {
-        self->_dockLensLayer = layer;
-        self->_dockLensBase = base;
-        self->_dockLensApplied = stored;
-    }
+    self->_dockLensLayer = layer;
+    self->_dockLensBase = base;
+    self->_dockLensApplied = layer.transform;
 }
 
-- (void)deformMaterialWithCapsule:(CGRect)capsule scaleY:(CGFloat)sy {
+- (void)deformSelectionLensWithCapsule:(CGRect)capsule scaleY:(CGFloat)sy {
     UITabBar *tabBar = self->_nativeDockBar;
     UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
-    if (!platter) return;
+    if (!platter) {
+        [self applyLensLagTransform:nil delta:CATransform3DIdentity];
+        return;
+    }
     DKDockFrame f = self->_dockMotion.frame;
     CGFloat h = CGRectGetHeight(capsule);
-    CGFloat w = CGRectGetWidth(platter.bounds);
     CGFloat yScale = MAX(0.001, sy * MAX(0.05, self->_feedBaseScaleY));
     CGFloat visible = MIN(1.0, MAX(0.0, (h - 8.0) / 18.0));
-    CATransform3D nativeGlass = CATransform3DIdentity;
-    DKDockGlassWarp warp = DKDockGlassProject(f, w, h, yScale);
-    nativeGlass.m14 = warp.perspectiveX;
-    nativeGlass.m41 = warp.offsetX;
-    nativeGlass.m22 = warp.scaleY;
-    nativeGlass.m12 = warp.shearY;
-    nativeGlass.m42 = warp.offsetY;
-    [self applyMaterialTransformToShell:YES layer:platter.layer delta:nativeGlass];
-
     UIView *lens = (self->_dockCustomSelectedPill && !self->_dockCustomSelectedPill.hidden &&
                     self->_dockCustomSelectedPill.superview != nil)
         ? (UIView *)self->_dockCustomSelectedPill
@@ -5300,28 +5251,24 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     if (lens && lens != platter && lens != tabBar) {
         CGFloat clearance = MAX(0.0, 0.5 * (CGRectGetHeight(platter.bounds) - CGRectGetHeight(lens.bounds)) - 0.5);
         CGFloat lag = MAX(-clearance, MIN(clearance, visible * (CGFloat)f.pillLagY / yScale));
-        [self applyMaterialTransformToShell:NO layer:lens.layer delta:CATransform3DMakeTranslation(0.0, lag, 0.0)];
+        if (fabs(lag) <= 0.01) {
+            [self applyLensLagTransform:nil delta:CATransform3DIdentity];
+        } else {
+            [self applyLensLagTransform:lens.layer delta:CATransform3DMakeTranslation(0.0, lag, 0.0)];
+        }
     } else {
-        [self applyMaterialTransformToShell:NO layer:nil delta:CATransform3DIdentity];
+        [self applyLensLagTransform:nil delta:CATransform3DIdentity];
     }
 }
 
 - (void)clearDockOptics {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    [self applyMaterialTransformToShell:YES layer:nil delta:CATransform3DIdentity];
-    [self applyMaterialTransformToShell:NO layer:nil delta:CATransform3DIdentity];
+    [self applyLensLagTransform:nil delta:CATransform3DIdentity];
     [self->_dockEdgeShadow removeFromSuperlayer];
     self->_dockEdgeShadow = nil;
-    CAShapeLayer *rims[4] = {
-        self->_rimTopLayer, self->_rimBottomLayer,
-        self->_detachedRimTopLayer, self->_detachedRimBottomLayer
-    };
-    for (int i = 0; i < 4; ++i) {
-        if (!rims[i]) continue;
-        rims[i].opacity = 0.0f;
-        rims[i].hidden = YES;
-        [rims[i] removeFromSuperlayer];
+    if (self->_feedContentOverlay && !CATransform3DIsIdentity(self->_feedContentOverlay.layer.transform)) {
+        self->_feedContentOverlay.layer.transform = CATransform3DIdentity;
     }
     if (self->_nativeDockBar && (self->_nativeDockBar.layer.shadowOpacity > 0.0f || self->_nativeDockBar.layer.shadowPath != NULL)) {
         self->_nativeDockBar.layer.shadowOpacity = 0.0f;
@@ -5331,26 +5278,16 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         self->_detachedButton.layer.shadowOpacity = 0.0f;
         self->_detachedButton.layer.shadowPath = NULL;
     }
-    self->_rimBoundsSize = CGSizeZero;
-    self->_rimCornerSoft = -1.0;
-    self->_rimBend = 0.0;
-    self->_detachedRimBoundsSize = CGSizeZero;
-    self->_detachedRimCornerSoft = -1.0;
-    self->_lastTopRimOpacity = -1.0;
-    self->_lastBotRimOpacity = -1.0;
-    self->_rimColorApplied = NO;
     [CATransaction commit];
 }
 
 - (void)applyDockOptics:(DKTikTokLiquidOptics)optics lightPage:(BOOL)lightPage glassAlpha:(CGFloat)glassAlpha exact:(BOOL)exact {
+    (void)lightPage;
+    (void)glassAlpha;
     UITabBar *tabBar = self->_nativeDockBar;
     UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
     DKDockFrame f = self->_dockMotion.frame;
     BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
-    CGFloat activity = MIN(1.0, (CGFloat)f.highlight) * glassAlpha;
-    optics.rimOpacity = MAX(optics.rimOpacity, (double)activity * (siri ? 0.26 : 0.44));
-    optics.topEdgeSheen = 0.70 + 0.27 * tanh(2.0 * f.strain);
-    optics.bottomEdgeSheen = 1.40 - optics.topEdgeSheen;
     CGFloat lift = MAX(0.0, -(CGFloat)f.shellY) / 5.3;
     optics.shadowOpacity += (double)lift * (siri ? 0.04 : 0.12);
     optics.shadowRadius += 2.4 * (double)lift;
@@ -5366,125 +5303,11 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         self->_detachedButton.layer.shadowPath = NULL;
     }
 
+    // Stroked-outline edge lift shadow on index 0 of UITabBar.layer (leaves interior transparent for CABackdropLayer).
+    // No separate white rim arc stroke layers are added over the glass pill so all motion comes from real Dock deformation.
     BOOL matte = (FQXDockMaterialUsesVideoLightBase((int)FQXCurrentDockMaterialMode()) != 0);
-    float baseRim = (matte ? 0.62f : 1.0f) * (float)fmax(0.0, fmin(1.0, optics.rimOpacity));
-    float topOp = baseRim * (float)fmax(0.0, fmin(1.0, optics.topEdgeSheen));
-    float botOp = baseRim * (float)fmax(0.0, fmin(1.0, optics.bottomEdgeSheen));
-    BOOL wantRim = (topOp > 0.002f || botOp > 0.002f);
-    BOOL prepare = exact && self->_nativeDockActive && tabBar.window != nil;
-
     BOOL hasPlatter = (platter && CGRectGetWidth(platter.bounds) > 1.0);
-    if ((wantRim || prepare) && hasPlatter) {
-        if (!self->_rimTopLayer) {
-            self->_rimTopLayer = FQXMakeRimArcLayer();
-            self->_rimBottomLayer = FQXMakeRimArcLayer();
-            self->_rimColorApplied = NO;
-        }
-        if (self->_rimTopLayer.superlayer != platter.layer) {
-            [platter.layer addSublayer:self->_rimTopLayer];
-            [platter.layer addSublayer:self->_rimBottomLayer];
-            self->_rimBoundsSize = CGSizeZero;
-            self->_rimColorApplied = NO;
-        }
-        CGFloat bend = (CGFloat)(f.centerStrain - 0.5 * (f.leftStrain + f.rightStrain));
-        FQXUpdateRimArcPaths(self->_rimTopLayer, self->_rimBottomLayer, platter.bounds,
-                             (CGFloat)optics.cornerSoftness, bend, YES,
-                             &self->_rimBoundsSize, &self->_rimCornerSoft, &self->_rimBend);
-    }
-    if (!wantRim || !hasPlatter) {
-        if (self->_rimTopLayer && !self->_rimTopLayer.hidden) {
-            self->_rimTopLayer.opacity = 0.0f;
-            self->_rimTopLayer.hidden = YES;
-        }
-        if (self->_rimBottomLayer && !self->_rimBottomLayer.hidden) {
-            self->_rimBottomLayer.opacity = 0.0f;
-            self->_rimBottomLayer.hidden = YES;
-        }
-    }
-
-    BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
-                        self->_detachedButton != nil &&
-                        !self->_detachedButton.hidden &&
-                        !CGRectIsEmpty(self->_feedDetachedAtRest) &&
-                        CGRectGetWidth(self->_detachedButton.bounds) > 1.0);
-    BOOL showDetRim = wantRim && hasDetached;
-    if ((wantRim || prepare) && hasDetached) {
-        if (!self->_detachedRimTopLayer) {
-            self->_detachedRimTopLayer = FQXMakeRimArcLayer();
-            self->_detachedRimBottomLayer = FQXMakeRimArcLayer();
-            self->_rimColorApplied = NO;
-        }
-        if (self->_detachedRimTopLayer.superlayer != self->_detachedButton.layer) {
-            [self->_detachedButton.layer addSublayer:self->_detachedRimTopLayer];
-            [self->_detachedButton.layer addSublayer:self->_detachedRimBottomLayer];
-            self->_detachedRimBoundsSize = CGSizeZero;
-            self->_rimColorApplied = NO;
-        }
-        FQXUpdateRimArcPaths(self->_detachedRimTopLayer, self->_detachedRimBottomLayer,
-                             self->_detachedButton.bounds, (CGFloat)optics.cornerSoftness, 0.0, NO,
-                             &self->_detachedRimBoundsSize, &self->_detachedRimCornerSoft, NULL);
-    }
-    if (!showDetRim) {
-        if (self->_detachedRimTopLayer && !self->_detachedRimTopLayer.hidden) {
-            self->_detachedRimTopLayer.opacity = 0.0f;
-            self->_detachedRimTopLayer.hidden = YES;
-        }
-        if (self->_detachedRimBottomLayer && !self->_detachedRimBottomLayer.hidden) {
-            self->_detachedRimBottomLayer.opacity = 0.0f;
-            self->_detachedRimBottomLayer.hidden = YES;
-        }
-    }
-
-    if (wantRim) {
-        CGFloat center = 0.13 + 0.74 * (CGFloat)f.highlightX;
-        CGFloat span = (siri ? 0.27 : 0.40) - 0.08 * activity;
-        CGFloat start = MAX(0.0, center - span);
-        CGFloat end = MIN(1.0, center + span);
-        if (self->_rimTopLayer) {
-            if (fabs(self->_rimTopLayer.strokeStart - start) > 0.0004) self->_rimTopLayer.strokeStart = start;
-            if (fabs(self->_rimTopLayer.strokeEnd - end) > 0.0004) self->_rimTopLayer.strokeEnd = end;
-        }
-        if (self->_rimBottomLayer) {
-            if (fabs(self->_rimBottomLayer.strokeStart - (1.0 - end)) > 0.0004) self->_rimBottomLayer.strokeStart = 1.0 - end;
-            if (fabs(self->_rimBottomLayer.strokeEnd - (1.0 - start)) > 0.0004) self->_rimBottomLayer.strokeEnd = 1.0 - start;
-        }
-        if (!self->_rimColorApplied || lightPage != self->_lastRimLight) {
-            CGColorRef stroke = [UIColor colorWithWhite:(lightPage ? 0.96 : 1.0) alpha:1.0].CGColor;
-            if (self->_rimTopLayer) self->_rimTopLayer.strokeColor = stroke;
-            if (self->_rimBottomLayer) self->_rimBottomLayer.strokeColor = stroke;
-            if (self->_detachedRimTopLayer) self->_detachedRimTopLayer.strokeColor = stroke;
-            if (self->_detachedRimBottomLayer) self->_detachedRimBottomLayer.strokeColor = stroke;
-            self->_lastRimLight = lightPage;
-            self->_rimColorApplied = YES;
-        }
-        BOOL topDirty = fabs((double)topOp - self->_lastTopRimOpacity) > 0.002;
-        BOOL botDirty = fabs((double)botOp - self->_lastBotRimOpacity) > 0.002;
-        if (hasPlatter && self->_rimTopLayer) {
-            if (self->_rimTopLayer.hidden != (topOp <= 0.002f)) self->_rimTopLayer.hidden = (topOp <= 0.002f);
-            if (topDirty || fabsf(self->_rimTopLayer.opacity - topOp) > 0.002f) self->_rimTopLayer.opacity = topOp;
-        }
-        if (hasPlatter && self->_rimBottomLayer) {
-            if (self->_rimBottomLayer.hidden != (botOp <= 0.002f)) self->_rimBottomLayer.hidden = (botOp <= 0.002f);
-            if (botDirty || fabsf(self->_rimBottomLayer.opacity - botOp) > 0.002f) self->_rimBottomLayer.opacity = botOp;
-        }
-        if (showDetRim) {
-            if (self->_detachedRimTopLayer) {
-                if (self->_detachedRimTopLayer.hidden != (topOp <= 0.002f)) self->_detachedRimTopLayer.hidden = (topOp <= 0.002f);
-                if (topDirty || fabsf(self->_detachedRimTopLayer.opacity - topOp) > 0.002f) self->_detachedRimTopLayer.opacity = topOp;
-            }
-            if (self->_detachedRimBottomLayer) {
-                if (self->_detachedRimBottomLayer.hidden != (botOp <= 0.002f)) self->_detachedRimBottomLayer.hidden = (botOp <= 0.002f);
-                if (botDirty || fabsf(self->_detachedRimBottomLayer.opacity - botOp) > 0.002f) self->_detachedRimBottomLayer.opacity = botOp;
-            }
-        }
-        self->_lastTopRimOpacity = topOp;
-        self->_lastBotRimOpacity = botOp;
-    } else {
-        self->_lastTopRimOpacity = 0.0;
-        self->_lastBotRimOpacity = 0.0;
-    }
-
-    // Stroked-outline edge lift shadow on index 0 of UITabBar.layer (leaves interior transparent for CABackdropLayer)
+    BOOL prepare = exact && self->_nativeDockActive && tabBar.window != nil;
     BOOL supportsShadow = !matte && !siri && hasPlatter && !CGRectIsEmpty(self->_dockPlatterInBar);
     BOOL liftShadow = supportsShadow && optics.shadowOpacity > 0.002;
     if ((liftShadow || prepare) && supportsShadow) {
@@ -5603,6 +5426,11 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         }
         self->_feedDockSlots = nil;
         if (self->_nativeDockBar) {
+            if (!CATransform3DIsIdentity(self->_nativeDockBar.layer.transform)) {
+                CGFloat bx = (self->_feedBaseScaleX > 0.05) ? self->_feedBaseScaleX : 1.0;
+                CGFloat by = (self->_feedBaseScaleY > 0.05) ? self->_feedBaseScaleY : 1.0;
+                self->_nativeDockBar.layer.transform = CATransform3DMakeScale(bx, by, 1.0);
+            }
             if (self->_nativeDockBar.alpha != 1.0) self->_nativeDockBar.alpha = 1.0;
             self->_nativeDockBar.userInteractionEnabled = YES;
             self->_nativeDockBar.accessibilityElementsHidden = NO;
@@ -5636,8 +5464,8 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
             }
         }
         if (self->_detachedButton) {
-            if (!CGAffineTransformIsIdentity(self->_detachedButton.transform)) {
-                self->_detachedButton.transform = CGAffineTransformIdentity;
+            if (!CATransform3DIsIdentity(self->_detachedButton.layer.transform)) {
+                self->_detachedButton.layer.transform = CATransform3DIdentity;
             }
             [self->_detachedButton setFeedGlyphScale:1.0];
             if (self->_detachedButton.alpha != 1.0) self->_detachedButton.alpha = 1.0;
@@ -5950,16 +5778,52 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
                                  CGRectGetMidY(capsule) + (self->_feedHostCenterAtRest.y - pivot.y) * sy);
     CGFloat totalSX = self->_feedBaseScaleX * sx;
     CGFloat totalSY = self->_feedBaseScaleY * sy;
-    CGAffineTransform barTransform = (exact && fabs(totalSX - 1.0) <= 1e-9 && fabs(totalSY - 1.0) <= 1e-9)
-        ? CGAffineTransformIdentity
-        : CGAffineTransformMakeScale(totalSX, totalSY);
-    FQXSetViewGeometry(tabBar, barTransform, center, exact);
-    [self deformMaterialWithCapsule:capsule scaleY:sy];
+
+    // Apply 3D liquid glass warp directly to tabBar.layer.transform (centered on the platter)
+    // so the real Dock pill physically tilts, stretches, shears, and springs on both iOS 26 and iOS 27.3.
+    UIView *platter = FQXFindDockPlatter(tabBar);
+    CGFloat wLocal = (platter && CGRectGetWidth(platter.bounds) > 1.0)
+        ? CGRectGetWidth(platter.bounds)
+        : (CGRectGetWidth(self->_feedCapsuleAtRest) / MAX(0.05, self->_feedBaseScaleX));
+    CGFloat yScale = MAX(0.001, totalSY);
+    DKDockGlassWarp warp = DKDockGlassProject(self->_dockMotion.frame, wLocal, CGRectGetHeight(capsule), yScale);
+    FQXDockMatrix3D barMat = FQXComposeDockGlassMatrix3D(totalSX, totalSY,
+                                                         self->_dockPlatterMidOffsetX,
+                                                         self->_dockPlatterMidOffsetY,
+                                                         warp);
+    CATransform3D barTransform3D = FQXCATransform3DFromMatrix(barMat);
+    if (exact && fabs(totalSX - 1.0) <= 1e-9 && fabs(totalSY - 1.0) <= 1e-9 &&
+        fabs(warp.perspectiveX) <= 1e-9 && fabs(warp.shearY) <= 1e-9 &&
+        fabs(warp.scaleY - 1.0) <= 1e-9 && fabs(warp.offsetX) <= 1e-9 && fabs(warp.offsetY) <= 1e-9) {
+        barTransform3D = CATransform3DIdentity;
+    }
+    FQXSetViewGeometry3D(tabBar, barTransform3D, center, exact);
+
+    // Mirror the exact same projective 3D warp onto _feedContentOverlay around the live capsule center
+    // so all Dock icons and captions move in pixel lockstep with the real deformed glass capsule.
+    if (self->_feedContentOverlay && self->_bar) {
+        DKDockGlassWarp ovWarp = DKDockGlassProject(self->_dockMotion.frame,
+                                                    CGRectGetWidth(capsule),
+                                                    CGRectGetHeight(capsule),
+                                                    1.0);
+        CGFloat ovOffX = CGRectGetMidX(capsule) - CGRectGetMidX(self->_bar.bounds);
+        CGFloat ovOffY = CGRectGetMidY(capsule) - CGRectGetMidY(self->_bar.bounds);
+        CATransform3D ovXform = FQXCATransform3DFromMatrix(FQXComposeDockGlassMatrix3D(1.0, 1.0, ovOffX, ovOffY, ovWarp));
+        if (exact && fabs(ovWarp.perspectiveX) <= 1e-9 && fabs(ovWarp.shearY) <= 1e-9 &&
+            fabs(ovWarp.scaleY - 1.0) <= 1e-9 && fabs(ovWarp.offsetX) <= 1e-9 && fabs(ovWarp.offsetY) <= 1e-9) {
+            ovXform = CATransform3DIdentity;
+        }
+        if (exact ? !CATransform3DEqualToTransform(self->_feedContentOverlay.layer.transform, ovXform)
+                  : !FQXTransform3DNear(self->_feedContentOverlay.layer.transform, ovXform)) {
+            self->_feedContentOverlay.layer.transform = ovXform;
+        }
+    }
+    [self deformSelectionLensWithCapsule:capsule scaleY:sy];
 
     DKDisplayedDock pose = {
         self->_dockMotion.frame.progress,
         self->_dockMotion.frame.shellY,
-        (double)tabBar.bounds.size.width * (double)barTransform.a,
+        (double)tabBar.bounds.size.width * (double)totalSX,
         (double)center.y
     };
     if (!self->_hasDockPose || pose.width != self->_lastDockPose.width || pose.centerY != self->_lastDockPose.centerY ||
@@ -5985,10 +5849,13 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     if (hasDetached) {
         CGFloat safeScale = MAX(0.0001, cameraScale);
         CGFloat diameter = CGRectGetWidth(self->_feedDetachedAtRest) * safeScale;
-        CGAffineTransform camTransform = (exact && fabs(safeScale - 1.0) <= 1e-9)
-            ? CGAffineTransformIdentity
-            : CGAffineTransformMakeScale(safeScale, safeScale);
-        FQXSetViewGeometry(self->_detachedButton, camTransform, cameraCenter, exact);
+        CGFloat detScaleY = safeScale * (CGFloat)fmax(0.92, fmin(1.08, warp.scaleY));
+        CGFloat detShiftY = (CGFloat)(warp.offsetY * yScale * 0.55);
+        CGPoint detCenter = CGPointMake(cameraCenter.x, cameraCenter.y + detShiftY);
+        CATransform3D camTransform3D = (exact && fabs(safeScale - 1.0) <= 1e-9 && fabs(detScaleY - 1.0) <= 1e-9)
+            ? CATransform3DIdentity
+            : CATransform3DMakeScale(safeScale, detScaleY, 1.0);
+        FQXSetViewGeometry3D(self->_detachedButton, camTransform3D, detCenter, exact);
         CGFloat glyphRatio = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai)
             ? 1.0
             : MAX(0.5, MIN(1.35, iconScale / safeScale));
@@ -6139,21 +6006,11 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
                                       exact:exact];
         }
         [self applySiriaiSurface:shape exact:exact];
-        if (materialOnly && self->_dockMotion.frame.highlight <= 0.002 &&
-            fabs(self->_dockMotion.frame.strain) <= 0.002 &&
-            self->_lastTopRimOpacity <= 0.002 && self->_lastBotRimOpacity <= 0.002) {
-            return;
-        }
+        if (materialOnly) return;
         DKTikTokLiquidOptics edges = {0};
-        double tension = self->_dockMotion.frame.strain + 10.0 * self->_feedOvertravel;
-        edges.rimOpacity = fmin(0.28, 0.25 * fabs(tension)) * shape.glassAlpha;
-        edges.topEdgeSheen = 0.6 + 0.35 * tanh(2.0 * tension);
-        edges.bottomEdgeSheen = 1.2 - edges.topEdgeSheen;
-        edges.cornerSoftness = 1.0;
         edges.shadowRadius = 7.0;
         edges.shadowOffsetY = 2.0;
         [self applyDockOptics:edges lightPage:lightPage glassAlpha:(CGFloat)shape.glassAlpha exact:exact];
-        if (materialOnly) return;
 
         CGRect liveCapsule = self->_dockRenderedPlatterRectInBar;
         CGPoint liveTarget = CGPointMake(CGRectGetMidX(liveCapsule), CGRectGetMidY(liveCapsule));
@@ -6284,7 +6141,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
 }
 
 - (void)startFeedDisplayLink {
-    if (!self->_nativeDockActive) return;
+    if (!self->_nativeDockActive || !FQXViewVisibleToWindow(self->_bar)) return;
     [self prepareFeedDisplayLink];
     if (self->_feedDisplayLink.paused) {
         self->_feedLastFrame = 0.0;
@@ -6385,7 +6242,8 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
 }
 
 - (void)advanceFeedSpring:(CADisplayLink *)link {
-    if (link != self->_feedDisplayLink || ![self usesFeedMotion] || !self->_nativeDockActive || !self->_nativeDockBar.window) {
+    if (link != self->_feedDisplayLink || ![self usesFeedMotion] || !self->_nativeDockActive ||
+        !FQXViewVisibleToWindow(self->_bar)) {
         [self finishFeedMotion];
         return;
     }
@@ -6738,7 +6596,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
                         label.font = [UIFont systemFontOfSize:fontSize weight:label.highlighted ? UIFontWeightSemibold : UIFontWeightMedium];
                 }
             } else {
-                CGFloat scale = tabBar.transform.d;
+                CGFloat scale = (tabBar.layer.transform.m22 > 0.05) ? tabBar.layer.transform.m22 : 1.0;
                 BOOL captions = self->_dockIconOverlay != nil;
                 BOOL compact = [objc_getAssociatedObject(self->_proxy, &FQXDockCompactKey) boolValue];
                 CGFloat fontSize = (captions ? 10.5 : 15.5) * scale;
@@ -6761,7 +6619,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
                 [bar insertSubview:titles aboveSubview:tabBar];
             UIStackView *icons = self->_dockIconOverlay;
             if (icons) {
-                CGFloat scale = tabBar.transform.d;
+                CGFloat scale = (tabBar.layer.transform.m22 > 0.05) ? tabBar.layer.transform.m22 : 1.0;
                 BOOL compact = [objc_getAssociatedObject(self->_proxy, &FQXDockCompactKey) boolValue];
                 CGRect track = CGRectInset(platter, 4.0 * scale, 0.0);
                 CGFloat iconH = (compact ? 23.6 : 22.0) * scale;
@@ -7470,12 +7328,15 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         return;
     }
 
-    if (!CGAffineTransformIsIdentity(tabBar.transform)) {
-        tabBar.transform = CGAffineTransformIdentity;
+    if (!CATransform3DIsIdentity(tabBar.layer.transform)) {
+        tabBar.layer.transform = CATransform3DIdentity;
+    }
+    if (self->_feedContentOverlay && !CATransform3DIsIdentity(self->_feedContentOverlay.layer.transform)) {
+        self->_feedContentOverlay.layer.transform = CATransform3DIdentity;
     }
     if (self->_detachedButton) {
-        if (!CGAffineTransformIsIdentity(self->_detachedButton.transform)) {
-            self->_detachedButton.transform = CGAffineTransformIdentity;
+        if (!CATransform3DIsIdentity(self->_detachedButton.layer.transform)) {
+            self->_detachedButton.layer.transform = CATransform3DIdentity;
         }
         [self->_detachedButton setFeedGlyphScale:1.0];
     }
@@ -7594,9 +7455,9 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         if (fabs(tabBar.center.x - center.x) > 0.25 || fabs(tabBar.center.y - center.y) > 0.25) {
             tabBar.center = center;
         }
-        CGAffineTransform xform = CGAffineTransformMakeScale(scaleX, finalScale);
-        if (!CGAffineTransformEqualToTransform(tabBar.transform, xform)) {
-            tabBar.transform = xform;
+        CATransform3D xform3D = CATransform3DMakeScale(scaleX, finalScale, 1.0);
+        if (!CATransform3DEqualToTransform(tabBar.layer.transform, xform3D)) {
+            tabBar.layer.transform = xform3D;
         }
 
         CGRect circleFrame = CGRectMake(circleMinX,
@@ -7649,9 +7510,9 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         if (fabs(tabBar.center.x - center.x) > 0.25 || fabs(tabBar.center.y - center.y) > 0.25) {
             tabBar.center = center;
         }
-        CGAffineTransform xform = CGAffineTransformMakeScale(scaleX, finalScale);
-        if (!CGAffineTransformEqualToTransform(tabBar.transform, xform)) {
-            tabBar.transform = xform;
+        CATransform3D xform3D = CATransform3DMakeScale(scaleX, finalScale, 1.0);
+        if (!CATransform3DEqualToTransform(tabBar.layer.transform, xform3D)) {
+            tabBar.layer.transform = xform3D;
         }
         if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
             self->_dockRenderedPlatterRectInBar = [platter convertRect:platter.bounds toView:bar];
@@ -7945,9 +7806,20 @@ static const char FQXDockTouchBeganKey = 0;
     }
     [self setLegacyDockOverlay:overlay];
 
+    BOOL hostVisible = FQXViewVisibleToWindow(proxy);
     BOOL hiddenProxy = proxy.hidden || CGRectGetWidth(proxy.frame) < 60.0 || CGRectGetHeight(proxy.frame) < 30.0;
     BOOL circle = overlay.hidden || proxy.contentView.hidden;
-    if (circle || hiddenProxy || buttons.count < 2 || !FQXGlassEnabled() || [self usesNativeSegmentedSelector]) {
+    if (!hostVisible || circle || hiddenProxy || buttons.count < 2 || !FQXGlassEnabled() || [self usesNativeSegmentedSelector]) {
+        if (!hostVisible) {
+            // When SSTabBar or any ancestor has alpha<=0 or hidden==YES, repair162's LXupdate
+            // invokes LXrestore -> teardown on the same pass. Never allocate _nativeDockBar or
+            // dirty proxy/bar layout while invisible, breaking the 250Hz teardown/rebuild freeze loop.
+            [self pauseFeedDisplayLink];
+            if (self->_nativeDockActive) {
+                [self setNativeDockVisible:NO restoreProxy:YES];
+            }
+            return;
+        }
         [self setNativeDockVisible:NO restoreProxy:YES];
         FQXApplyDockProxyMaterial(bar, proxy, lens);
         if ([native isKindOfClass:UISegmentedControl.class]) {
@@ -16107,7 +15979,8 @@ static BOOL FQXDramaIsForbiddenDropView(UIView *v,
         [cn containsString:@"Error"] ||
         [cn containsString:@"Completion"] ||
         [cn containsString:@"FastPlay"] ||
-        [cn containsString:@"Tips"] ||
+        [cn containsString:@"BottomTips"] ||
+        [cn containsString:@"PlayTips"] ||
         [cn containsString:@"BookCard"]) {
         return YES;
     }
@@ -16130,22 +16003,38 @@ static void FQXCollectDramaTitleRowCompanionsDepth(UIView *node,
                                                    CGFloat titleMaxY,
                                                    CGFloat ctrlW,
                                                    NSMutableArray<UIView *> *dropCandidates) {
-    if (!node || depth > 3) return;
+    if (!node || depth > 6) return;
     for (UIView *sub in node.subviews) {
         if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
         if (sub.hidden || sub.alpha <= 0.01) continue;
-        if (FQXDramaIsForbiddenDropView(sub, control, baseInfo, descLabel, railView, aboveProg, bookCard, tagTargets)) continue;
-        if ([titleLabel isDescendantOfView:sub]) {
+        if (sub == railView || sub == aboveProg || sub == bookCard || sub == descLabel) continue;
+        BOOL isTagTarget = NO;
+        BOOL containsTagTarget = NO;
+        for (UIView *tv in tagTargets) {
+            if (sub == tv || [sub isDescendantOfView:tv]) { isTagTarget = YES; break; }
+            if ([tv isDescendantOfView:sub]) { containsTagTarget = YES; }
+        }
+        if (isTagTarget) continue;
+        // Always recurse into containers that wrap titleLabel/descLabel/tagTargets (such as
+        // _leftContainerView) BEFORE applying leaf forbidden checks so left-side title badges
+        // ("上新") and trailing chevrons (">") inside shared containers are never pruned.
+        BOOL containsCore = [titleLabel isDescendantOfView:sub] ||
+                            (descLabel && [descLabel isDescendantOfView:sub]) ||
+                            (railView && [railView isDescendantOfView:sub]) ||
+                            (aboveProg && [aboveProg isDescendantOfView:sub]) ||
+                            containsTagTarget;
+        if (containsCore) {
             FQXCollectDramaTitleRowCompanionsDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
                                                    railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
             continue;
         }
+        if (FQXDramaIsForbiddenDropView(sub, control, baseInfo, descLabel, railView, aboveProg, bookCard, tagTargets)) continue;
         CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
         if (FQXDramaViewIsTitleRowCompanion(CGRectGetMinX(sr), CGRectGetMinY(sr),
                                             CGRectGetWidth(sr), CGRectGetHeight(sr),
                                             titleMinY, titleMaxY, ctrlW)) {
             [dropCandidates addObject:sub];
-        } else if (CGRectGetMaxY(sr) >= titleMinY - 16.0 && CGRectGetMinY(sr) <= titleMaxY + 16.0) {
+        } else if (CGRectGetMaxY(sr) >= titleMinY - 18.0 && CGRectGetMinY(sr) <= titleMaxY + 18.0) {
             FQXCollectDramaTitleRowCompanionsDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
                                                    railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
         }
@@ -16470,7 +16359,9 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 UIView *companionHosts[2] = { titleRow.superview, (leftContainer && leftContainer != titleRow.superview) ? leftContainer : nil };
                 const char *companionIvars[] = {
                     "_arrowImageView", "_tagImageView", "_badgeView", "_prefixBadgeView",
-                    "_titleTagView", "_tagLabel", "_newTagView", "_hotTagView"
+                    "_titleTagView", "_tagLabel", "_newTagView", "_hotTagView",
+                    "_newBadgeView", "_badgeLabel", "_tagBadgeView", "_leftTagView",
+                    "_statusTagView", "_cornerMarkView", "_titlePrefixView"
                 };
                 for (int hi = 0; hi < 2; ++hi) {
                     UIView *host = companionHosts[hi];
@@ -16494,14 +16385,10 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 }
 
                 // (b) Structural same-row companions ("上新" pill, trailing ">" chevron, icons)
-                if (titleRow.superview && titleRow.superview != control) {
-                    FQXCollectDramaTitleRowCompanionsDepth(titleRow.superview, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
-                                                           railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
-                }
-                if (scanRoot && scanRoot != titleRow.superview) {
-                    FQXCollectDramaTitleRowCompanionsDepth(scanRoot, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
-                                                           railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
-                }
+                // Scan from control down to depth 6 (mirroring AboveLeftStack) so title-row badges
+                // in sibling containers or deeper wrappers never remain stranded above the dropped title.
+                FQXCollectDramaTitleRowCompanionsDepth(control, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
+                                                       railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
 
                 // (c) Above-title left stack ("原著《...》 >" RcmdReason, "弹" Danmaku, AboveLeftContainer)
                 FQXCollectDramaAboveLeftStackDepth(control, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
@@ -31588,6 +31475,7 @@ static void HookWindowAddSubviewForShare(UIWindow *window, SEL cmd, UIView *subv
     if (OrigWindowAddSubviewForShare) OrigWindowAddSubviewForShare(window, cmd, subview);
     if (!window || !subview) return;
     FQXInspectWindowAddedSubviewForAudioCoin(subview);
+    FQXInspectWindowAddedSubviewForBookstorePromoPopup(subview);
     NSString *winName = NSStringFromClass(window.class) ?: @"";
     if ([winName containsString:@"Keyboard"] || [winName containsString:@"Effects"]) return;
     FQXScheduleCandidateShareInspection(subview);
@@ -33361,6 +33249,7 @@ void FQXInstallMotionAndAudioHooks(void) {
                             (IMP)HookWindowSendEventForFeedMotion, (IMP *)&OrigWindowSendEventForFeedMotion);
         HOOK_INST("SSTabBar", "pointInside:withEvent:", "B40@0:8{CGPoint=dd}16@32", OrigSSTabBarPointInside, HookSSTabBarPointInside);
         HOOK_INST("SSTabBar", "hitTest:withEvent:", "@40@0:8{CGPoint=dd}16@32", OrigSSTabBarHitTest, HookSSTabBarHitTest);
+        HOOK_INST("SSTabBar", "setAlpha:", "v24@0:8d16", OrigSSTabBarSetAlpha, HookSSTabBarSetAlpha);
         HOOK_INST("SSTabBarController", "impactFeedback", "v16@0:8", OrigBottomImpactFeedback, HookBottomImpactFeedback);
         FQXInstallDockHapticSuppressionHooks();
         HOOK_INST("SSTabBarController", "preferredScreenEdgesDeferringSystemGestures", "Q16@0:8", OrigTabBarControllerDeferEdges, HookTabBarControllerDeferEdges);

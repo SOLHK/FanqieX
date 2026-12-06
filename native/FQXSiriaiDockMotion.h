@@ -2133,4 +2133,53 @@ static inline FQXFeedSlotVisualLayout FQXProjectFeedSlotVisuals(double iconScale
     return out;
 }
 
+/* --- Exact 4x4 projective transform composing (scaleX, scaleY) with DKDockGlassWarp ---
+   Pivots the 3D liquid glass deformation around (pivotOffsetX, pivotOffsetY) relative to
+   the target layer's center (default anchorPoint = (0.5, 0.5)) with zero perspective drift,
+   so tabBar.layer.transform deforms the real UITabBar glass capsule directly on iOS 26/27.3
+   and _feedContentOverlay.layer.transform stays in exact sub-pixel lockstep. */
+typedef struct {
+    double m11, m12, m13, m14;
+    double m21, m22, m23, m24;
+    double m31, m32, m33, m34;
+    double m41, m42, m43, m44;
+} FQXDockMatrix3D;
+
+static inline FQXDockMatrix3D FQXComposeDockGlassMatrix3D(double totalSX,
+                                                          double totalSY,
+                                                          double pivotOffsetX,
+                                                          double pivotOffsetY,
+                                                          DKDockGlassWarp warp) {
+    FQXDockMatrix3D m = {
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1
+    };
+    double sx = (isfinite(totalSX) && fabs(totalSX) > 1e-6) ? totalSX : 1.0;
+    double sy = (isfinite(totalSY) && fabs(totalSY) > 1e-6) ? totalSY : 1.0;
+    double ox = isfinite(pivotOffsetX) ? pivotOffsetX : 0.0;
+    double oy = isfinite(pivotOffsetY) ? pivotOffsetY : 0.0;
+    double pX = isfinite(warp.perspectiveX) ? warp.perspectiveX : 0.0;
+    double tX = isfinite(warp.offsetX) ? warp.offsetX : 0.0;
+    double wSY = (isfinite(warp.scaleY) && warp.scaleY > 0.25 && warp.scaleY < 2.5) ? warp.scaleY : 1.0;
+    double shY = isfinite(warp.shearY) ? warp.shearY : 0.0;
+    double tY = isfinite(warp.offsetY) ? warp.offsetY : 0.0;
+
+    /* Guard perspective denominator m44 = 1 - pX * ox strictly positive */
+    double pOx = pX * ox;
+    if (pOx > 0.15) pOx = 0.15;
+    if (pOx < -0.15) pOx = -0.15;
+
+    double effShear = shY + oy * pX;
+    m.m11 = sx * (1.0 + pOx);
+    m.m12 = sy * effShear;
+    m.m14 = pX;
+    m.m22 = sy * wSY;
+    m.m41 = sx * (tX - ox * pOx);
+    m.m42 = sy * (tY + oy * (1.0 - wSY) - ox * effShear);
+    m.m44 = 1.0 - pOx;
+    return m;
+}
+
 #endif

@@ -550,6 +550,38 @@ static void test_drama_info_alignment_and_progress_dock_spacing(void) {
     assert(fabs(FQXProgressDockPageTop(810.0, 44.0, 10.0, 0.0, 0.0) - 756.0) < 1e-6);
 }
 
+static void test_bookstore_promo_popup_classification_policy(void) {
+    /* Must block IMC operation / joint-activity / LuckyCat / Bookstore promo popups */
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcOperationMessage") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcActivityPopupView") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSBookStoreActivityPopupView") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSBookMallOperationDialog") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSLuckyCatPopupManager") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("BDNovelPopupWebViewController") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSInsertScreenRecommendService") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSWelfareResourceHandler") == 1);
+
+    /* Must NEVER block security verification, login, teenager mode, system alerts, reader, settings, or FanqieX */
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("BDTuringCaptchaDialog") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSSecurityVerifyPopupView") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSPassportLoginPopup") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSTeenagerModeDialog") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSPrivacyAgreementDialog") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("UIAlertController") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("FQXSettingsSheetController") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSBookStoreNewViewController") == 1);
+
+    assert(FQXClassNameIsBookstorePromoPopupClass("BDTuringCaptchaDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSSecurityVerifyPopupView") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSPassportLoginPopup") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSTeenagerModeDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSPrivacyAgreementDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSReaderSettingDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("UIAlertController") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcMessageService") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcAdOperationMessage") == 0);
+}
+
 int main(void) {
     test_drama_top_capsule_alignment();
     test_sheet_blur_policy();
@@ -559,6 +591,7 @@ int main(void) {
     test_pinch_pure_clean_session_and_745_gates();
     test_audiobook_sheets_and_video_palette_policy();
     test_drama_info_alignment_and_progress_dock_spacing();
+    test_bookstore_promo_popup_classification_policy();
     puts("Layout and sheet policy: concentric capsule, hardware sheet blur, strip compaction & visible pager passed.");
     return 0;
 }
