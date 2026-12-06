@@ -52,6 +52,8 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.DramaHeaderButtonScale.1": @100,
         @"FanqieX.DramaPlaybackOptionsMaterial.1": @0,
         @"FanqieX.DramaPlaybackOptionsBlur.1": @0,
+        @"FanqieX.DramaEpisodeSheetMaterial.1": @0,
+        @"FanqieX.DramaEpisodeSheetBlur.1": @0,
         @"FanqieX.ShareMaterialStyle.1": @1,
         @"FanqieX.ShareBlur.1": @0,
         @"FanqieX.DramaAlbumTitleLines.1": @0,
@@ -96,6 +98,9 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.DramaHideEpisodeAdaptations.1": @NO,
         @"FanqieX.DramaHideEpisodeSameSeries.1": @NO,
         @"FanqieX.DramaHideEpisodeRecommend.1": @NO,
+        @"FanqieX.DramaHideDetailBackButton.1": @NO,
+        @"FanqieX.DramaHideDetailMoreButton.1": @NO,
+        @"FanqieX.DramaDetailTopButtonsKeepTap.1": @NO,
         @"FanqieX.DramaUnlockDanmaku.1": @YES,
         @"FanqieX.DramaShowDanmakuButton.1": @YES,
         CommentMaterialStyle: @0,
@@ -107,6 +112,7 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.DramaFollowBottomWidth.1": @NO,
         @"FanqieX.FullscreenFill.1": @NO,
         @"FanqieX.MineBenefitsCard.1": @YES,
+        @"FanqieX.MineRedDots.1": @YES,
         @"FanqieX.MineRecommendations.1": @YES,
         @"FanqieX.MineContinueDrama.1": @YES,
         @"FanqieX.MineQuickIconsOnly.1": @NO,
@@ -205,6 +211,8 @@ static id ValidSetting(NSString *key, id value, NSDictionary<NSString *, id> *de
         [key isEqualToString:@"FanqieX.AudioSheetBlur.1"] ||
         [key isEqualToString:@"FanqieX.DramaHeaderBlur.1"] ||
         [key isEqualToString:@"FanqieX.DramaPlaybackOptionsBlur.1"] ||
+        [key isEqualToString:@"FanqieX.DramaEpisodeSheetMaterial.1"] ||
+        [key isEqualToString:@"FanqieX.DramaEpisodeSheetBlur.1"] ||
         [key isEqualToString:@"FanqieX.ShareMaterialStyle.1"] ||
         [key isEqualToString:@"FanqieX.ShareBlur.1"] ||
         [key isEqualToString:@"FanqieX.DramaAlbumTitleLines.1"] ||
@@ -222,7 +230,8 @@ static id ValidSetting(NSString *key, id value, NSDictionary<NSString *, id> *de
         if ([key isEqualToString:@"FanqieX.DockMaterial.1"]) maximum = 5;
         if ([key isEqualToString:CommentMaterialStyle] ||
             [key isEqualToString:@"FanqieX.ShareMaterialStyle.1"] ||
-            [key isEqualToString:@"FanqieX.AudioSheetMaterial.1"]) {
+            [key isEqualToString:@"FanqieX.AudioSheetMaterial.1"] ||
+            [key isEqualToString:@"FanqieX.DramaEpisodeSheetMaterial.1"]) {
             maximum = 4;
             if (number == 3) return @0;
         }
@@ -232,6 +241,7 @@ static id ValidSetting(NSString *key, id value, NSDictionary<NSString *, id> *de
             [key isEqualToString:@"FanqieX.AudioSheetBlur.1"] ||
             [key isEqualToString:@"FanqieX.DramaHeaderBlur.1"] ||
             [key isEqualToString:@"FanqieX.DramaPlaybackOptionsBlur.1"] ||
+            [key isEqualToString:@"FanqieX.DramaEpisodeSheetBlur.1"] ||
             [key isEqualToString:@"FanqieX.ShareBlur.1"]) maximum = 100;
         return number >= 0 && number <= maximum && number == trunc(number) ? @((NSInteger)number) : nil;
     }

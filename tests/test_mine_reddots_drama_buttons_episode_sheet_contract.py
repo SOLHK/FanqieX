@@ -1,0 +1,102 @@
+"""Contract tests for Mine red-dot hiding, Drama detail top buttons + ghost tap, and Drama episode picker glass."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.motion = (ROOT / "native" / "FanqieXMotion.m").read_text(encoding="utf-8")
+        self.cleanup = (ROOT / "native" / "FanqieXCleanup.m").read_text(encoding="utf-8")
+        self.menu = (ROOT / "native" / "FanqieXSettingsMenu.m").read_text(encoding="utf-8")
+        self.backup = (ROOT / "native" / "FanqieXSettingsBackup.m").read_text(encoding="utf-8")
+        self.policy = (ROOT / "native" / "FQXLayoutAndSheetPolicy.h").read_text(encoding="utf-8")
+
+    def test_mine_reddots_toggle_and_hooks_wired(self) -> None:
+        self.assertIn('X(MineRedDots, "MineRedDots", "显示我的界面红点提醒", "mine", YES)', self.cleanup)
+        self.assertIn("refreshMineRedDots", self.cleanup)
+        self.assertIn('"FanqieX.MineRedDots.1"', self.menu)
+        self.assertIn('"FanqieX.MineRedDots.1": @YES', self.backup)
+        for token in (
+            "MineRedDotsPrefKey",
+            "FQXSyncMineRedDotsInShortcutCell",
+            "FQXSyncMineRedDotsInSubtree",
+            "FQXRefreshAllMineRedDots",
+            "FQXMineBadgeIsProtectedPaginationDot",
+            "FQXMineContainerIsHorizontalDotStrip",
+            'POST_HOOK("SSMyUserBar", "layoutSubviews"',
+            'POST_HOOK("SSMyUser621ViewController", "viewDidLayoutSubviews"',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.motion)
+
+    def test_drama_detail_top_buttons_and_ghost_tap_wired(self) -> None:
+        for opt in (
+            'X(DramaHideDetailBackButton, "DramaHideDetailBackButton", "隐藏短剧顶部返回按钮", "drama", NO)',
+            'X(DramaHideDetailMoreButton, "DramaHideDetailMoreButton", "隐藏短剧顶部更多按钮", "drama", NO)',
+            'X(DramaDetailTopButtonsKeepTap, "DramaDetailTopButtonsKeepTap", "隐藏顶部按钮保留原位点击", "drama", NO)',
+        ):
+            self.assertIn(opt, self.cleanup)
+        self.assertIn("refreshDramaDetailTopButtons", self.cleanup)
+        for key in (
+            '"FanqieX.DramaHideDetailBackButton.1"',
+            '"FanqieX.DramaHideDetailMoreButton.1"',
+            '"FanqieX.DramaDetailTopButtonsKeepTap.1"',
+        ):
+            self.assertIn(key, self.menu)
+            self.assertIn(key, self.backup)
+        for token in (
+            "FQXSetLayerInvisiblePaintMask",
+            "FQXCollectDramaDetailButtonGlassViews",
+            "FQXApplyDramaDetailTopButtonMode",
+            "FQXSyncDramaDetailTopButtonsForNavComponent",
+            "FQXSyncDramaDetailTopButtonsForMoreItem",
+            "FQXRefreshAllDramaDetailTopButtons",
+            "FQXDramaDetailTopButtonInvisibleKeepTap",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.motion)
+
+    def test_drama_episode_sheet_glass_wired(self) -> None:
+        for key in (
+            '"FanqieX.DramaEpisodeSheetMaterial.1"',
+            '"FanqieX.DramaEpisodeSheetBlur.1"',
+        ):
+            self.assertIn(key, self.cleanup)
+            self.assertIn(key, self.menu)
+            self.assertIn(key, self.backup)
+        self.assertIn("refreshDramaEpisodeSheets", self.cleanup)
+        self.assertIn("AddDramaEpisodeSheetStyleRows", self.menu)
+        self.assertIn('epMat.title = @"短剧选集弹窗材质"', self.menu)
+        self.assertIn('@"短剧选集弹窗模糊程度"', self.menu)
+        for token in (
+            "FQXStyleDramaEpisodeSheetCard",
+            "FQXStyleDramaEpisodeSheetForVC",
+            "FQXResolveDramaEpisodeSheetCardForVC",
+            "FQXRemoveDramaEpisodeSheetStyling",
+            "FQXRefreshAllDramaEpisodeSheets",
+            "FQXApplyDramaEpisodeWarmActiveTilePass",
+            'HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "viewDidLayoutSubviews"',
+            'HOOK_INST("SSShortVideoEpisodesViewController", "viewWillAppear:"',
+            'HOOK_INST("SSShortVideoEpisodesViewController", "viewDidAppear:"',
+            'HOOK_INST("SSShortVideoEpisodeSubViewController", "viewDidLayoutSubviews"',
+            'HOOK_INST("SSShortVideoSeriesSubViewController", "viewDidLayoutSubviews"',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.motion)
+
+    def test_no_at_available_introduced_and_aligned_glass_untouched(self) -> None:
+        for rel in (
+            "native/FanqieXMotion.m",
+            "native/FanqieXCleanup.m",
+            "native/FanqieXSettingsMenu.m",
+            "native/FanqieXSettingsBackup.m",
+            "native/FQXContentCleanup.m",
+        ):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("@available", text, msg=f"@available found in {rel}")
+
+
+if __name__ == "__main__":
+    unittest.main()

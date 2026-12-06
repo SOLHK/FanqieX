@@ -85,6 +85,8 @@ static NSString *const AudioSheetMaterialKey = @"FanqieX.AudioSheetMaterial.1";
 static NSString *const AudioSheetBlurKey = @"FanqieX.AudioSheetBlur.1";
 static NSString *const DramaPlaybackOptionsMaterialKey = @"FanqieX.DramaPlaybackOptionsMaterial.1";
 static NSString *const DramaPlaybackOptionsBlurKey = @"FanqieX.DramaPlaybackOptionsBlur.1";
+static NSString *const DramaEpisodeSheetMaterialKey = @"FanqieX.DramaEpisodeSheetMaterial.1";
+static NSString *const DramaEpisodeSheetBlurKey = @"FanqieX.DramaEpisodeSheetBlur.1";
 static NSString *const DramaHeaderButtonScaleKey = @"FanqieX.DramaHeaderButtonScale.1";
 static const char BlurSliderKey;
 static NSString *const BottomIconsOnlyLegacyKey = @"FanqieX.BottomIconsOnly.1";
@@ -604,6 +606,25 @@ static void AddPlaybackOptionsStyleRows(FQXSettingsMenu *menu, NSString *route, 
                  @"短剧 长按面板 播放选项 模糊程度 额外模糊 液态玻璃 模糊玻璃 高斯模糊");
 }
 
+static void AddDramaEpisodeSheetStyleRows(FQXSettingsMenu *menu, NSString *route, BOOL hiddenFromSearch) {
+    FQXSettingRow *epMat = [FQXSettingRow new];
+    epMat.title = @"短剧选集弹窗材质";
+    epMat.path = route;
+    epMat.hiddenFromSearch = hiddenFromSearch;
+    epMat.keywords = @"短剧 漫剧 选集 选集弹窗 选集面板 剧集 集数 目录 半屏 液态玻璃 清透玻璃 模糊玻璃 高斯模糊 原版默认 材质 玻璃";
+    epMat.popoverKey = DramaEpisodeSheetMaterialKey;
+    epMat.popoverOptions = @[@"原版默认", @"液态玻璃", @"模糊玻璃", @"高斯模糊"];
+    epMat.popoverValues = @[@0, @1, @4, @2];
+    epMat.height = 52;
+    [menu.catalog addObject:epMat];
+    AddBlurRowEx(menu,
+                 route,
+                 @"短剧选集弹窗模糊程度",
+                 DramaEpisodeSheetBlurKey,
+                 hiddenFromSearch,
+                 @"短剧 漫剧 选集 选集弹窗 选集面板 模糊程度 模糊强度 额外模糊 液态玻璃 模糊玻璃 高斯模糊");
+}
+
 static void AddScaleSliderRow(FQXSettingsMenu *menu,
                               NSString *route,
                               NSString *title,
@@ -925,6 +946,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     AddShareStyleRows(menu, @"外观/玻璃效果", NO, YES);
     AddAudioSheetStyleRows(menu, @"外观/玻璃效果", YES);
     AddPlaybackOptionsStyleRows(menu, @"外观/玻璃效果", YES);
+    AddDramaEpisodeSheetStyleRows(menu, @"外观/玻璃效果", YES);
     AddShareStyleRows(menu, @"阅读/阅读设置", YES, NO);
     // Keep Short Drama top-bar & button appearance controls directly on the top-level "短剧" page for instant access.
     AddDramaTopStyleRows(menu, @"短剧", NO);
@@ -932,6 +954,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     AddScaleSliderRow(menu, @"短剧", @"顶部按钮大小", DramaHeaderButtonScaleKey, 70, 130, 100, NO, topSizeKeywords);
     AddBlurRow(menu, @"短剧", @"短剧顶部按钮模糊程度", @"FanqieX.DramaHeaderBlur.1");
     AddPlaybackOptionsStyleRows(menu, @"短剧", NO);
+    AddDramaEpisodeSheetStyleRows(menu, @"短剧", NO);
     AddShareStyleRows(menu, @"短剧/播放设置", YES, YES);
     AddBlurRow(menu, @"阅读/智能朗读", @"听书按钮模糊程度", @"FanqieX.AudioButtonBlur.1");
     AddAudioSheetStyleRows(menu, @"阅读/智能朗读", NO);
@@ -990,7 +1013,9 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             row.path = @"书架净化/筛选栏标签";
         if ([option[@"key"] hasPrefix:@"FanqieX.ShelfFavorites"])
             row.path = @"书架净化/收藏页";
-        if ([@[@"FanqieX.DramaHideFullscreenButton.1", @"FanqieX.DramaHideTitleEntry.1", @"FanqieX.DramaHideSeriesTag.1",
+        if ([@[@"FanqieX.DramaHideFullscreenButton.1", @"FanqieX.DramaHideDetailBackButton.1",
+               @"FanqieX.DramaHideDetailMoreButton.1", @"FanqieX.DramaDetailTopButtonsKeepTap.1",
+               @"FanqieX.DramaHideTitleEntry.1", @"FanqieX.DramaHideSeriesTag.1",
                @"FanqieX.DramaHideTitleBadge.1", @"FanqieX.DramaHideGenreTags.1",
                @"FanqieX.DramaHideEpisodeAdaptations.1", @"FanqieX.DramaHideEpisodeSameSeries.1", @"FanqieX.DramaHideEpisodeRecommend.1",
                @"FanqieX.DramaShowDanmakuButton.1"] containsObject:option[@"key"]])
@@ -1004,12 +1029,16 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             @"FanqieX.MineSearchBar.1":@"搜索框 搜索栏 我的顶部 搜索 移除",
             @"FanqieX.MineNightButton.1":@"夜间 月亮 深色模式 日夜间 我的顶部 右上角 移除",
             @"FanqieX.MineShortcutCard.1":@"快捷功能 订单 历史 消息 创作 签到 快捷入口 卡片 移除",
+            @"FanqieX.MineRedDots.1":@"我的 红点 提醒 角标 气泡 1张券 有奖 未读 消息红点 快捷功能 红点提醒 隐藏 关闭",
             @"FanqieX.DramaPinchPureClean.1":@"双指 双指张开 双指收缩 双指捏合 双指缩放 自动清屏 纯净清屏 手势 tiktok 抖音",
             @"FanqieX.DramaPinchHaptic.1":@"双指 双指张开 双指收缩 清屏 震动 振动 触感 反馈 haptic",
             @"FanqieX.DramaDoubleTapComment.1":@"短剧 双击 打开评论区 评论 关闭双击点赞 点赞 手势",
             @"FanqieX.DramaCommentNoVideoShift.1":@"短剧 评论区 画面不上移 视频不缩小 全屏 背景 透射 液态玻璃",
             @"FanqieX.DramaExitCollectAlert.1":@"短剧 退出 收藏 放入书架 是否放入书架 下次再说 弹窗 拦截 关闭",
             @"FanqieX.DramaHideFullscreenButton.1":@"短剧 漫剧 全屏观看 横屏播放 播放器 原位置 点击",
+            @"FanqieX.DramaHideDetailBackButton.1":@"短剧 漫剧 顶部 返回 返回按钮 左上角 箭头 隐藏 关闭 按钮",
+            @"FanqieX.DramaHideDetailMoreButton.1":@"短剧 漫剧 顶部 更多 更多按钮 三点 右上角 隐藏 关闭 按钮",
+            @"FanqieX.DramaDetailTopButtonsKeepTap.1":@"短剧 漫剧 顶部 返回 更多 按钮 隐藏 原位置 原位 点击 盲点 透明 不显示 可点击",
             @"FanqieX.DramaHideTitleEntry.1":@"短剧 漫剧 剧名 标题 箭头 详情 入口 左下角",
             @"FanqieX.DramaHideSeriesTag.1":@"短剧 漫剧 系列剧 追剧 共 万人在追 在追 标签 入口 横幅 隐藏 关闭",
             @"FanqieX.DramaHideTitleBadge.1":@"短剧 漫剧 上新 爆款 热播 新剧 独播 角标 徽标 标题 标签 隐藏 关闭",

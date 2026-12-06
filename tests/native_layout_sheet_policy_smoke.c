@@ -582,6 +582,66 @@ static void test_bookstore_promo_popup_classification_policy(void) {
     assert(FQXClassNameIsBookstorePromoPopupClass("SSImcAdOperationMessage") == 0);
 }
 
+static void test_mine_reddots_drama_top_buttons_and_episode_sheet_policy(void) {
+    /* 1. Mine warm red/orange reminder badge color detection */
+    assert(FQXColorIsMineWarmReminderBadge(1.0, 0.23, 0.19, 1.0) == 1);   /* #FF3B30 red dot */
+    assert(FQXColorIsMineWarmReminderBadge(0.98, 0.42, 0.20, 1.0) == 1);  /* orange promo pill ("1张券"/"有奖") */
+    assert(FQXColorIsMineWarmReminderBadge(0.96, 0.96, 0.96, 1.0) == 0);  /* light gray card */
+    assert(FQXColorIsMineWarmReminderBadge(0.20, 0.65, 0.35, 1.0) == 0);  /* green tag */
+    assert(FQXColorIsMineWarmReminderBadge(1.0, 0.23, 0.19, 0.10) == 0);  /* transparent */
+
+    /* Bottom-center pagination dots under 4-button Mine shortcut card MUST be protected */
+    assert(FQXMineBadgeIsProtectedPaginationDot(1, 0, 6.0, 6.0, 180.0, 86.0, 370.0, 104.0) == 1);
+    assert(FQXMineBadgeIsProtectedPaginationDot(0, 1, 6.0, 6.0, 180.0, 86.0, 370.0, 104.0) == 1);
+    assert(FQXMineBadgeIsProtectedPaginationDot(0, 0, 6.0, 6.0, 182.0, 86.0, 370.0, 104.0) == 1);
+    /* Top-right red dot inside a shortcut button is NOT protected pagination */
+    assert(FQXMineBadgeIsProtectedPaginationDot(0, 0, 8.0, 8.0, 265.0, 18.0, 370.0, 104.0) == 0);
+
+    /* Reminder view classification: hides shortcut extra badges & warm red dots, NEVER hides protected pagination */
+    assert(FQXMineBadgeIsReminderView(1, 0, 1, 0, 1, 1, 0) == 1);  /* "1张券" / "有奖" */
+    assert(FQXMineBadgeIsReminderView(1, 0, 1, 1, 0, 0, 0) == 1);  /* shortcut red dot */
+    assert(FQXMineBadgeIsReminderView(0, 0, 1, 1, 0, 0, 0) == 1);  /* top-bar red dot */
+    assert(FQXMineBadgeIsReminderView(0, 0, 1, 1, 0, 0, 1) == 0);  /* bottom pagination orange active dot! */
+    assert(FQXMineBadgeIsReminderView(0, 1, 0, 1, 0, 0, 1) == 0);  /* protected pagination even with cue */
+    assert(FQXMineBadgeIsReminderView(0, 0, 0, 0, 0, 0, 0) == 0);  /* ordinary neutral label/icon */
+
+    /* 2. Drama detail top < Back & ⋮ More button visibility + ghost-tap resolution */
+    assert(FQXResolveDramaDetailTopButtonMode(0, 0) == FQXDramaDetailTopButtonVisible);
+    assert(FQXResolveDramaDetailTopButtonMode(0, 1) == FQXDramaDetailTopButtonVisible);
+    assert(FQXResolveDramaDetailTopButtonMode(1, 0) == FQXDramaDetailTopButtonHiddenNoTap);
+    assert(FQXResolveDramaDetailTopButtonMode(1, 1) == FQXDramaDetailTopButtonInvisibleKeepTap);
+
+    /* 3. Drama episode picker sheet glass material & blur resolution */
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(0) == 0);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(1) == 1);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(2) == 2);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(3) == 0);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(4) == 4);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(99) == 0);
+
+    int effMat = -1, effBlur = -1;
+    /* Native default -> inactive */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 0, 1, 0, 0, &effMat, &effBlur) == 0);
+    assert(effMat == 0 && effBlur == 0);
+    /* Global glass disabled -> inactive */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(1, 1, 1, 0, 20, &effMat, &effBlur) == 0);
+    assert(effMat == 0 && effBlur == 0);
+    /* Clear Liquid Glass with glass available */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 1, 1, 0, 0, &effMat, &effBlur) == 1);
+    assert(effMat == 1 && effBlur == 0);
+    /* Frosted/Regular Glass with 25% extra blur */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 4, 1, 0, 25, &effMat, &effBlur) == 1);
+    assert(effMat == 4 && effBlur == 25);
+    /* Clear Glass falls back to Gaussian Blur when iOS 26 UIGlassEffect is unavailable */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 1, 0, 0, 0, &effMat, &effBlur) == 1);
+    assert(effMat == 2 && effBlur == 35);
+    /* Reduce Transparency clamps Gaussian to 100 and Clear Glass supplemental blur to 0 */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 2, 1, 1, 10, &effMat, &effBlur) == 1);
+    assert(effMat == 2 && effBlur == 100);
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 1, 1, 1, 50, &effMat, &effBlur) == 1);
+    assert(effMat == 1 && effBlur == 0);
+}
+
 int main(void) {
     test_drama_top_capsule_alignment();
     test_sheet_blur_policy();
@@ -592,6 +652,7 @@ int main(void) {
     test_audiobook_sheets_and_video_palette_policy();
     test_drama_info_alignment_and_progress_dock_spacing();
     test_bookstore_promo_popup_classification_policy();
+    test_mine_reddots_drama_top_buttons_and_episode_sheet_policy();
     puts("Layout and sheet policy: concentric capsule, hardware sheet blur, strip compaction & visible pager passed.");
     return 0;
 }

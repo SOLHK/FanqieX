@@ -33,6 +33,7 @@ extern void FQXRefreshReaderAndAudioPendants(void);
     X(MineSearchBar, "MineSearchBar", "显示我的顶部搜索框", "mine", YES) \
     X(MineNightButton, "MineNightButton", "显示我的顶部夜间按钮", "mine", YES) \
     X(MineShortcutCard, "MineShortcutCard", "显示我的快捷功能卡片", "mine", YES) \
+    X(MineRedDots, "MineRedDots", "显示我的界面红点提醒", "mine", YES) \
     X(MinePublish, "MinePublish", "显示我的页面发帖按钮", "mine", YES) \
     X(MineRecommendations, "MineRecommendations", "显示推荐内容", "mine", YES) \
     X(MineBenefits, "MineBenefitsCard", "显示金币与福利卡片", "mine", YES) \
@@ -93,6 +94,9 @@ extern void FQXRefreshReaderAndAudioPendants(void);
     X(DramaCommentNoVideoShift, "DramaCommentNoVideoShift", "打开评论区短剧画面不上移", "drama", NO) \
     X(DramaExitCollectAlert, "DramaExitCollectAlert", "隐藏短剧退出收藏弹窗", "drama", NO) \
     X(DramaHideFullscreenButton, "DramaHideFullscreenButton", "隐藏「全屏观看」按钮", "drama", NO) \
+    X(DramaHideDetailBackButton, "DramaHideDetailBackButton", "隐藏短剧顶部返回按钮", "drama", NO) \
+    X(DramaHideDetailMoreButton, "DramaHideDetailMoreButton", "隐藏短剧顶部更多按钮", "drama", NO) \
+    X(DramaDetailTopButtonsKeepTap, "DramaDetailTopButtonsKeepTap", "隐藏顶部按钮保留原位点击", "drama", NO) \
     X(DramaHideTitleEntry, "DramaHideTitleEntry", "隐藏短剧标题入口", "drama", NO) \
     X(DramaHideSeriesTag, "DramaHideSeriesTag", "隐藏短剧系列剧追剧标签", "drama", NO) \
     X(DramaHideTitleBadge, "DramaHideTitleBadge", "隐藏短剧标题角标（上新/爆款）", "drama", NO) \
@@ -148,6 +152,8 @@ static NSString *const ShareMaterialStyleKey = @"FanqieX.ShareMaterialStyle.1";
 static NSString *const ShareBlurKey = @"FanqieX.ShareBlur.1";
 static NSString *const DramaPlaybackOptionsMaterialKey = @"FanqieX.DramaPlaybackOptionsMaterial.1";
 static NSString *const DramaPlaybackOptionsBlurKey = @"FanqieX.DramaPlaybackOptionsBlur.1";
+static NSString *const DramaEpisodeSheetMaterialKey = @"FanqieX.DramaEpisodeSheetMaterial.1";
+static NSString *const DramaEpisodeSheetBlurKey = @"FanqieX.DramaEpisodeSheetBlur.1";
 
 static pthread_mutex_t FQXOptionCacheLock = PTHREAD_MUTEX_INITIALIZER;
 static NSMutableDictionary<NSString *, id> *FQXOptionCache = nil;
@@ -1584,7 +1590,7 @@ static NSArray *MineGlassPreferences(void) {
                             @"FanqieX.BottomDisplayMode.1",
                             @"FanqieX.BottomLengthScale.1", @"FanqieX.BottomHeightScale.1",
                             @"FanqieX.BottomButtonWidthScale.1", @"FanqieX.BottomIconPointSize.1",
-                            @"FanqieX.MineQuickIconsOnly.1", MineScanButtonKey, MineSearchBarKey, MineNightButtonKey, MineShortcutCardKey,
+                            @"FanqieX.MineQuickIconsOnly.1", MineScanButtonKey, MineSearchBarKey, MineNightButtonKey, MineShortcutCardKey, MineRedDotsKey,
                             MineRecommendationsKey, MineBenefitsKey, @"FanqieX.MineContinueDrama.1"]) {
         [values addObject:[defaults objectForKey:key] ?: NSNull.null];
     }
@@ -2431,6 +2437,12 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
     if ([key isEqualToString:MinePublishKey]) {
         SEL selector = sel_registerName("updatePublishBtnIfNeed");
         if (NativeUpdatePublish && LastMine) UpdatePublish(LastMine, selector);
+    } else if ([key isEqualToString:MineRedDotsKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshRedDotsSel = sel_registerName("refreshMineRedDots");
+        if ([dockMotion respondsToSelector:refreshRedDotsSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshRedDotsSel);
+        }
     } else if ([key isEqualToString:MineScanButtonKey] || [key isEqualToString:MineSearchBarKey] ||
                [key isEqualToString:MineNightButtonKey] || [key isEqualToString:MineShortcutCardKey]) {
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -2540,6 +2552,21 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
             if ([dockMotion respondsToSelector:refreshCommentSel]) {
                 ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshCommentSel);
             }
+        }
+    } else if ([key isEqualToString:DramaHideDetailBackButtonKey] ||
+               [key isEqualToString:DramaHideDetailMoreButtonKey] ||
+               [key isEqualToString:DramaDetailTopButtonsKeepTapKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshTopBtnsSel = sel_registerName("refreshDramaDetailTopButtons");
+        if ([dockMotion respondsToSelector:refreshTopBtnsSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshTopBtnsSel);
+        }
+    } else if ([key isEqualToString:DramaEpisodeSheetMaterialKey] ||
+               [key isEqualToString:DramaEpisodeSheetBlurKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshEpSheetSel = sel_registerName("refreshDramaEpisodeSheets");
+        if ([dockMotion respondsToSelector:refreshEpSheetSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshEpSheetSel);
         }
     } else if ([key isEqualToString:DramaPlaybackOptionsMaterialKey] ||
                [key isEqualToString:DramaPlaybackOptionsBlurKey]) {
@@ -2663,6 +2690,7 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         SEL refreshTopSel = sel_registerName("refreshDramaHeaderBlur");
         SEL refreshShareSel = sel_registerName("refreshShareGlass");
         SEL refreshOptsSel = sel_registerName("refreshDramaPlaybackOptions");
+        SEL refreshEpSheetSel = sel_registerName("refreshDramaEpisodeSheets");
         if ([dockMotion respondsToSelector:refreshDockSel]) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshDockSel);
         }
@@ -2674,6 +2702,9 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         }
         if ([dockMotion respondsToSelector:refreshOptsSel]) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshOptsSel);
+        }
+        if ([dockMotion respondsToSelector:refreshEpSheetSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshEpSheetSel);
         }
     } else if ([key isEqualToString:SpeechFloatKey]) {
         UIView *button = LastSpeechButton;

@@ -1138,4 +1138,100 @@ static inline int FQXClassNameIsBookstorePromoPopupClass(const char *clsName) {
     return hasModalKind ? 1 : 0;
 }
 
+/* Mine Page Red-Dot & Reminder Badge Classification:
+   Protects bottom-center pagination indicator dots (e.g. the 2-dot page control
+   under the 4-column shortcut card) while identifying red/orange notification dots
+   and promo reminder pills ("1张券", "有奖", unread counters) across Mine. */
+static inline int FQXColorIsMineWarmReminderBadge(double r, double g, double b, double a) {
+    if (!isfinite(r) || !isfinite(g) || !isfinite(b) || !isfinite(a)) return 0;
+    if (a < 0.45) return 0;
+    return (r >= 0.68 && (r - b) >= 0.28 && (r - g) >= 0.08 && g <= 0.72) ? 1 : 0;
+}
+
+static inline int FQXMineBadgeIsProtectedPaginationDot(int isPageControlOrIndicatorClass,
+                                                       int isHorizontalDotStrip,
+                                                       double width,
+                                                       double height,
+                                                       double midXInCard,
+                                                       double minYInCard,
+                                                       double cardWidth,
+                                                       double cardHeight) {
+    if (isPageControlOrIndicatorClass || isHorizontalDotStrip) return 1;
+    if (!isfinite(width) || !isfinite(height) ||
+        !isfinite(midXInCard) || !isfinite(minYInCard) ||
+        !isfinite(cardWidth) || !isfinite(cardHeight)) {
+        return 0;
+    }
+    if (cardWidth >= 160.0 && cardHeight >= 60.0) {
+        int inBottomCenterBand = (minYInCard >= cardHeight * 0.65 &&
+                                  fabs(midXInCard - cardWidth * 0.5) <= 48.0);
+        if (inBottomCenterBand && width <= 84.0 && height <= 18.0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static inline int FQXMineBadgeIsReminderView(int isShortcutCellExtraSubview,
+                                             int hasBadgeClassOrIvarCue,
+                                             int isWarmAccentColor,
+                                             int isSmallDotSize,
+                                             int isSmallPillBadgeSize,
+                                             int isShortBadgeText,
+                                             int isProtectedPagination) {
+    if (isProtectedPagination) return 0;
+    if (isShortcutCellExtraSubview && (isSmallDotSize || isSmallPillBadgeSize)) return 1;
+    if (hasBadgeClassOrIvarCue && (isSmallDotSize || isSmallPillBadgeSize)) return 1;
+    if (isWarmAccentColor && isSmallDotSize) return 1;
+    if (isWarmAccentColor && isSmallPillBadgeSize && isShortBadgeText) return 1;
+    return 0;
+}
+
+/* Short Drama Detail Top Navigation Buttons (< Back / ⋮ More) visibility & ghost-tap mode */
+typedef enum {
+    FQXDramaDetailTopButtonVisible = 0,
+    FQXDramaDetailTopButtonHiddenNoTap = 1,
+    FQXDramaDetailTopButtonInvisibleKeepTap = 2,
+} FQXDramaDetailTopButtonMode;
+
+static inline FQXDramaDetailTopButtonMode FQXResolveDramaDetailTopButtonMode(int hideButton,
+                                                                             int keepTapWhenHidden) {
+    if (!hideButton) return FQXDramaDetailTopButtonVisible;
+    return keepTapWhenHidden ? FQXDramaDetailTopButtonInvisibleKeepTap
+                             : FQXDramaDetailTopButtonHiddenNoTap;
+}
+
+/* Short Drama Episode Picker Sheet Material Policy:
+   0 = Native, 1 = Liquid Glass (Clear), 2 = Gaussian Blur, 4 = Frosted/Regular Glass */
+static inline int FQXNormalizeDramaEpisodeSheetMaterial(int rawMaterial) {
+    if (rawMaterial == 1 || rawMaterial == 2 || rawMaterial == 4) return rawMaterial;
+    return 0;
+}
+
+static inline int FQXResolveDramaEpisodeSheetSurfaceMode(int glassDisabled,
+                                                         int rawMaterial,
+                                                         int glassAvailable,
+                                                         int reduceTransparency,
+                                                         int userBlurPercent,
+                                                         int *outEffectiveMaterial,
+                                                         int *outEffectiveBlur) {
+    int mat = FQXNormalizeDramaEpisodeSheetMaterial(rawMaterial);
+    if (glassDisabled || mat == 0) {
+        if (outEffectiveMaterial) *outEffectiveMaterial = 0;
+        if (outEffectiveBlur) *outEffectiveBlur = 0;
+        return 0;
+    }
+    int effMat = mat;
+    if ((effMat == 1 || effMat == 4) && !glassAvailable) {
+        effMat = 2;
+    }
+    int wantsGaussian = (effMat == 2) ? 1 : 0;
+    int minBlur = wantsGaussian ? 35 : 0;
+    int effBlur = reduceTransparency ? (wantsGaussian ? 100 : 0)
+                                     : FQXSheetBlurPercent(FQXBlurPercent(userBlurPercent), minBlur);
+    if (outEffectiveMaterial) *outEffectiveMaterial = effMat;
+    if (outEffectiveBlur) *outEffectiveBlur = effBlur;
+    return 1;
+}
+
 #endif
