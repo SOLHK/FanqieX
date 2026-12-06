@@ -33,6 +33,7 @@ extern void FQXRefreshReaderAndAudioPendants(void);
     X(MineSearchBar, "MineSearchBar", "显示我的顶部搜索框", "mine", YES) \
     X(MineNightButton, "MineNightButton", "显示我的顶部夜间按钮", "mine", YES) \
     X(MineShortcutCard, "MineShortcutCard", "显示我的快捷功能卡片", "mine", YES) \
+    X(MineRedDots, "MineRedDots", "显示我的界面红点提醒", "mine", YES) \
     X(MinePublish, "MinePublish", "显示我的页面发帖按钮", "mine", YES) \
     X(MineRecommendations, "MineRecommendations", "显示推荐内容", "mine", YES) \
     X(MineBenefits, "MineBenefitsCard", "显示金币与福利卡片", "mine", YES) \
@@ -92,6 +93,11 @@ extern void FQXRefreshReaderAndAudioPendants(void);
     X(DramaDoubleTapComment, "DramaDoubleTapComment", "双击打开评论区（关闭双击点赞）", "drama", NO) \
     X(DramaCommentNoVideoShift, "DramaCommentNoVideoShift", "打开评论区短剧画面不上移", "drama", NO) \
     X(DramaExitCollectAlert, "DramaExitCollectAlert", "隐藏短剧退出收藏弹窗", "drama", NO) \
+    X(DramaHideFullscreenButton, "DramaHideFullscreenButton", "隐藏「全屏观看」按钮", "drama", NO) \
+    X(DramaHideDetailBackButton, "DramaHideDetailBackButton", "隐藏短剧顶部返回按钮", "drama", NO) \
+    X(DramaHideDetailMoreButton, "DramaHideDetailMoreButton", "隐藏短剧顶部更多按钮", "drama", NO) \
+    X(DramaDetailTopButtonsKeepTap, "DramaDetailTopButtonsKeepTap", "隐藏顶部按钮保留原位点击", "drama", NO) \
+    X(DramaHideTitleEntry, "DramaHideTitleEntry", "隐藏短剧标题入口", "drama", NO) \
     X(DramaHideSeriesTag, "DramaHideSeriesTag", "隐藏短剧系列剧追剧标签", "drama", NO) \
     X(DramaHideTitleBadge, "DramaHideTitleBadge", "隐藏短剧标题角标（上新/爆款）", "drama", NO) \
     X(DramaHideGenreTags, "DramaHideGenreTags", "隐藏短剧题材与季数标签", "drama", NO) \
@@ -103,9 +109,11 @@ extern void FQXRefreshReaderAndAudioPendants(void);
     X(DramaShowComment, "DramaShowComment", "显示评论按钮", "dramaActions", YES) \
     X(DramaShowLike, "DramaShowLike", "显示点赞按钮", "dramaActions", YES) \
     X(DramaShowShare, "DramaShowShare", "显示分享按钮", "dramaActions", YES) \
+    X(DramaActionProportionalScale, "DramaActionProportionalScale", "图标与数字跟随按钮等比例缩小", "dramaActions", YES) \
     X(DramaAutoplay, "DramaAutoplay", "关闭短剧进入自动播放", "drama", NO) \
     X(DramaUnlockDanmaku, "DramaUnlockDanmaku", "解锁短剧与漫剧弹幕功能", "drama", YES) \
     X(DramaShowDanmakuButton, "DramaShowDanmakuButton", "显示左下角弹幕按钮", "drama", YES) \
+    X(DramaShowProgressDot, "DramaShowProgressDot", "显示短剧进度条小白点", "drama", YES) \
     X(ReaderRatingInvite, "ReaderRatingInvite", "关闭阅读评价邀请", "readerFeatures", NO) \
     X(ExcerptWidgetGuide, "ExcerptWidgetGuide", "隐藏书摘小组件提醒", "readerFeatures", NO) \
     X(ContentWidgetGuide, "ContentWidgetGuide", "隐藏内容小组件提醒", "readerFeatures", NO) \
@@ -126,16 +134,32 @@ static NSString *const CommentMaterialStyleKey = @"FanqieX.CommentMaterialStyle.
 static NSString *const CommentAppearanceModeKey = @"FanqieX.CommentAppearanceMode.1";
 static NSString *const CommentComposerStyleKey = @"FanqieX.CommentComposerStyle.1";
 static NSString *const BottomDisplayModeKey = @"FanqieX.BottomDisplayMode.1";
+static NSString *const DockCollapseModeKey = @"FanqieX.DockCollapseMode.1";
+static NSString *const DockSiriaiHideLineKey = @"FanqieX.DockSiriaiHideLine.1";
 static NSString *const DockMaterialKey = @"FanqieX.DockMaterial.1";
+static NSString *const DockIconStyleKey = @"FanqieX.DockIconStyle.1";
+static NSString *const SelectionTintStyleKey = @"FanqieX.SelectionTintStyle.1";
+static NSString *const DockSelectionTintStyleKey = @"FanqieX.DockSelectionTintStyle.1";
+static NSString *const DramaTopSelectionTintStyleKey = @"FanqieX.DramaTopSelectionTintStyle.1";
+static NSString *const DramaButtonSurfaceStyleKey = @"FanqieX.DramaButtonSurfaceStyle.1";
 static NSString *const DockBlurKey = @"FanqieX.DockBlur.1";
 static NSString *const CommentBlurKey = @"FanqieX.CommentBlur.1";
 static NSString *const AudioButtonBlurKey = @"FanqieX.AudioButtonBlur.1";
+static NSString *const AudioMoreBlurKey = @"FanqieX.AudioMoreBlur.1";
+static NSString *const AudioSheetMaterialKey = @"FanqieX.AudioSheetMaterial.1";
+static NSString *const AudioSheetBlurKey = @"FanqieX.AudioSheetBlur.1";
 static NSString *const DramaHeaderBlurKey = @"FanqieX.DramaHeaderBlur.1";
 static NSString *const DramaHeaderButtonScaleKey = @"FanqieX.DramaHeaderButtonScale.1";
 static NSString *const ShareMaterialStyleKey = @"FanqieX.ShareMaterialStyle.1";
 static NSString *const ShareBlurKey = @"FanqieX.ShareBlur.1";
 static NSString *const DramaPlaybackOptionsMaterialKey = @"FanqieX.DramaPlaybackOptionsMaterial.1";
 static NSString *const DramaPlaybackOptionsBlurKey = @"FanqieX.DramaPlaybackOptionsBlur.1";
+static NSString *const DramaEpisodeSheetMaterialKey = @"FanqieX.DramaEpisodeSheetMaterial.1";
+static NSString *const DramaEpisodeSheetBlurKey = @"FanqieX.DramaEpisodeSheetBlur.1";
+static NSString *const DramaActionDiameterKey = @"FanqieX.DramaActionDiameter.1";
+static NSString *const DramaOutlinePointSizeKey = @"FanqieX.DramaOutlinePointSize.1";
+static NSString *const DramaActionScalePercentKey = @"FanqieX.DramaActionScalePercent.1";
+static NSString *const DramaOutlineScalePercentKey = @"FanqieX.DramaOutlineScalePercent.1";
 
 static pthread_mutex_t FQXOptionCacheLock = PTHREAD_MUTEX_INITIALIZER;
 static NSMutableDictionary<NSString *, id> *FQXOptionCache = nil;
@@ -284,28 +308,116 @@ static BOOL ShelfHidesAdaptationBanner(id banner) {
     return ![@"interactive_game" isEqual:HostObject(video, @selector(videoCategoryType))];
 }
 
+static BOOL ShelfModelIsRealBook(id model);
+
+static BOOL ShelfStringHasAdaptationHeading(NSString *s) {
+    if (![s isKindOfClass:NSString.class] || !s.length) return NO;
+    return [s containsString:@"你看过的小说上架改编剧了"] ||
+           [s containsString:@"上架改编剧了"] ||
+           [s containsString:@"看过的小说上架"] ||
+           [s containsString:@"看过的小说改编"];
+}
+
+static BOOL ShelfObjectHasAdaptationTitle(id obj, int depth) {
+    if (!obj || depth > 2 || ShelfModelIsRealBook(obj)) return NO;
+    int hasHeading = 0, hasAdaptedFrom = 0, hasVideoCue = 0;
+    for (NSString *prop in @[@"bannerTitle", @"title", @"mainTitle", @"subTitle", @"subtitle",
+                             @"desc", @"descText", @"tips", @"tipText", @"buttonTitle", @"tagText"]) {
+        id val = HostObject(obj, NSSelectorFromString(prop));
+        NSString *s = nil;
+        if ([val isKindOfClass:NSString.class]) s = (NSString *)val;
+        else if ([val isKindOfClass:NSAttributedString.class]) s = [(NSAttributedString *)val string];
+        if (!s.length) continue;
+        if (ShelfStringHasAdaptationHeading(s)) hasHeading = 1;
+        if ([s containsString:@"改编自《"] || [s containsString:@"改编自"]) hasAdaptedFrom = 1;
+        if ([s containsString:@"去观看"] || [s containsString:@"漫剧"] ||
+            [s containsString:@"短剧"] || [s containsString:@"播放"]) hasVideoCue = 1;
+        if (FQXShelfAdaptationTextMatches(hasHeading, hasAdaptedFrom, hasVideoCue)) return YES;
+    }
+    if (depth < 2) {
+        for (NSString *nested in @[@"payload", @"data", @"bannerData", @"bannerModel", @"model", @"chaseVideoData", @"videoData"]) {
+            id sub = HostObject(obj, NSSelectorFromString(nested));
+            if (sub && sub != obj && ShelfObjectHasAdaptationTitle(sub, depth + 1)) return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL ShelfHidesAdaptationBannerEx(id banner) {
+    if (!banner || Option(ShelfAdaptationCardKey, YES)) return NO;
+    if (ShelfModelIsRealBook(banner)) return NO;
+    NSString *clsName = NSStringFromClass([banner class]) ?: @"";
+    // Handle Swift module-prefixed SeriesOriginalBanner (e.g. DragonRead.SeriesOriginalBanner)
+    // and 7.4.5 bookshelf banner wrappers that objc_lookUpClass("SeriesOriginalBanner") misses.
+    if ([clsName containsString:@"SeriesOriginalBanner"] ||
+        [clsName containsString:@"AdaptationBanner"] ||
+        [clsName containsString:@"RelateVideoBanner"]) {
+        id payload = HostObject(banner, @selector(payload));
+        id titleObj = HostObject(payload, @selector(bannerTitle)) ?: HostObject(banner, @selector(bannerTitle));
+        if ([titleObj isKindOfClass:NSString.class] && [(NSString *)titleObj length] > 0) {
+            NSString *titleStr = (NSString *)titleObj;
+            if (ShelfStringHasAdaptationHeading(titleStr) || [titleStr containsString:@"改编自"]) return YES;
+            // Explicit non-adaptation card title on the same banner class: preserve it.
+            return NO;
+        }
+        return YES;
+    }
+    // Check 64-bit NSInteger chaseBookUpdateType in addition to 32-bit int.
+    SEL typeSel = sel_registerName("chaseBookUpdateType");
+    Class bCls = object_getClass(banner);
+    if (HostMethod(bCls, typeSel, "q16@0:8") &&
+        ((NSInteger (*)(id, SEL))objc_msgSend)(banner, typeSel) == 13) {
+        id video = HostObject(banner, @selector(videoData));
+        if (![@"interactive_game" isEqual:HostObject(video, @selector(videoCategoryType))]) return YES;
+    }
+    return ShelfObjectHasAdaptationTitle(banner, 0);
+}
+
+static BOOL ShelfBannerIsBlockedAdaptation(id banner) {
+    return ShelfHidesAdaptationBanner(banner) || ShelfHidesAdaptationBannerEx(banner);
+}
+
 static id (*NativeRelatedBanner)(id, SEL);
 static id RelatedBanner(id owner, SEL cmd) {
     id banner = NativeRelatedBanner(owner, cmd);
-    if (ShelfHidesAdaptationBanner(banner)) return nil;
+    if (ShelfHidesAdaptationBanner(banner) || ShelfHidesAdaptationBannerEx(banner)) {
+        FQXDiagRecordHook("SSBookShelfChaseBookModel", "bookEndRelateVideoBanner",
+                          ShelfAdaptationCardKey.UTF8String, "adaptation_banner", "blocked", 0.0);
+        return nil;
+    }
     return !Option(ShelfComicKey, YES) && IsMotionComicBanner(banner) ? nil : banner;
 }
 
 static id (*NativeShelfVideoBanner)(id, SEL);
 static id ShelfVideoBanner(id owner, SEL cmd) {
     id banner = NativeShelfVideoBanner(owner, cmd);
-    return ShelfHidesAdaptationBanner(banner) ? nil : banner;
+    if (ShelfHidesAdaptationBanner(banner) || ShelfHidesAdaptationBannerEx(banner)) {
+        FQXDiagRecordHook("SSBookShelfChaseBookModel", "unconsumedVideoBanner",
+                          ShelfAdaptationCardKey.UTF8String, "adaptation_banner", "blocked", 0.0);
+        return nil;
+    }
+    return banner;
 }
 
 static id (*NativeShelfIPBanner)(id, SEL);
 static id ShelfIPBanner(id owner, SEL cmd) {
     id banner = NativeShelfIPBanner(owner, cmd);
-    return ShelfHidesAdaptationBanner(banner) ? nil : banner;
+    if (ShelfHidesAdaptationBanner(banner) || ShelfHidesAdaptationBannerEx(banner)) {
+        FQXDiagRecordHook("SSBookShelfChaseBookModel", "unconsumedIpStableEntranceBanner",
+                          ShelfAdaptationCardKey.UTF8String, "adaptation_banner", "blocked", 0.0);
+        return nil;
+    }
+    return banner;
 }
 
 static BOOL (*NativeCanShowLegacyIPBanner)(id, SEL, id);
 static BOOL ShelfCanShowLegacyIPBanner(id owner, SEL cmd, id banner) {
-    return !ShelfHidesAdaptationBanner(banner) && NativeCanShowLegacyIPBanner(owner, cmd, banner);
+    if (ShelfHidesAdaptationBanner(banner) || ShelfHidesAdaptationBannerEx(banner)) {
+        FQXDiagRecordHook("SSBookShelfChaseBookModel", "canShowLegacyIpBanner:",
+                          ShelfAdaptationCardKey.UTF8String, "adaptation_banner", "blocked", 0.0);
+        return NO;
+    }
+    return NativeCanShowLegacyIPBanner(owner, cmd, banner);
 }
 
 static BOOL (*NativeHasUnconsumedBanner)(id, SEL);
@@ -315,7 +427,60 @@ static BOOL HasUnconsumedBanner(id owner, SEL cmd) {
     if (showComic && Option(ShelfAdaptationCardKey, YES)) return YES;
     SEL getter = sel_registerName("unconsumedVideoBanner");
     id banner = NativeShelfVideoBanner ? NativeShelfVideoBanner(owner, getter) : HostObject(owner, getter);
-    return !ShelfHidesAdaptationBanner(banner) && (showComic || !IsMotionComicBanner(banner));
+    return !ShelfHidesAdaptationBanner(banner) && !ShelfHidesAdaptationBannerEx(banner) &&
+        (showComic || !IsMotionComicBanner(banner));
+}
+
+static void InstallOptionalShelfBannerObjectHook(const char *clsName, const char *selName) {
+    Class cls = objc_lookUpClass(clsName);
+    SEL sel = sel_registerName(selName);
+    if (!HostMethod(cls, sel, "@16@0:8")) return;
+    __block IMP orig = NULL;
+    IMP hook = imp_implementationWithBlock(^id(id o) {
+        id res = ((id (*)(id, SEL))orig)(o, sel);
+        if (!res || Option(ShelfAdaptationCardKey, YES)) return res;
+        if ([res isKindOfClass:NSArray.class]) {
+            NSArray *arr = (NSArray *)res;
+            NSMutableArray *filtered = nil;
+            for (NSUInteger i = 0; i < arr.count; ++i) {
+                id item = arr[i];
+                if (ShelfBannerIsBlockedAdaptation(item)) {
+                    if (!filtered) {
+                        filtered = [NSMutableArray arrayWithCapacity:arr.count];
+                        for (NSUInteger j = 0; j < i; ++j) [filtered addObject:arr[j]];
+                    }
+                    FQXDiagRecordHook(clsName, selName, ShelfAdaptationCardKey.UTF8String,
+                                      "adaptation_banner_array", "blocked", 0.0);
+                } else if (filtered) {
+                    [filtered addObject:item];
+                }
+            }
+            return filtered ? [filtered copy] : res;
+        }
+        if (ShelfBannerIsBlockedAdaptation(res)) {
+            FQXDiagRecordHook(clsName, selName, ShelfAdaptationCardKey.UTF8String,
+                              "adaptation_banner", "blocked", 0.0);
+            return nil;
+        }
+        return res;
+    });
+    if (!FQXInstallOwnedHook(cls, sel, NO, "@16@0:8", hook, &orig)) imp_removeBlock(hook);
+}
+
+static void InstallOptionalShelfBannerBoolArgHook(const char *clsName, const char *selName) {
+    Class cls = objc_lookUpClass(clsName);
+    SEL sel = sel_registerName(selName);
+    if (!HostMethod(cls, sel, "B24@0:8@16")) return;
+    __block IMP orig = NULL;
+    IMP hook = imp_implementationWithBlock(^BOOL(id o, id banner) {
+        if (ShelfBannerIsBlockedAdaptation(banner)) {
+            FQXDiagRecordHook(clsName, selName, ShelfAdaptationCardKey.UTF8String,
+                              "adaptation_banner", "blocked", 0.0);
+            return NO;
+        }
+        return ((BOOL (*)(id, SEL, id))orig)(o, sel, banner);
+    });
+    if (!FQXInstallOwnedHook(cls, sel, NO, "B24@0:8@16", hook, &orig)) imp_removeBlock(hook);
 }
 
 static __weak UIViewController *LastShelf;
@@ -570,11 +735,17 @@ static char ShelfRecHiddenFlagKey;
 static char ShelfUtilityHiddenMapKey;
 static char ShelfUtilityNativeCountsKey;
 static char ShelfUtilityFilterStampKey;
+static char ShelfAdaptSectionsKey;
+static char ShelfAdaptHeaderSectionsKey;
+static char ShelfAdaptFooterSectionsKey;
+static char ShelfAdaptHiddenViewsKey;
+static char ShelfAdaptHiddenFlagKey;
 
 typedef NS_ENUM(NSInteger, FQXShelfUtilityKind) {
     FQXShelfUtilityNone = 0,
     FQXShelfUtilityLocalImport = 1,
     FQXShelfUtilityHistoryCard = 2,
+    FQXShelfUtilityAdaptationCard = 3,
 };
 
 static BOOL ShelfStringHasNonEmptyBookId(id obj) {
@@ -646,12 +817,139 @@ static FQXShelfUtilityKind ShelfUtilityKindForModel(id model) {
     return FQXShelfUtilityNone;
 }
 
+static void ShelfCollectAdaptationSignals(UIView *view, NSInteger depth, int *hasHeading, int *hasAdaptedFrom, int *hasVideoCue) {
+    if (![view isKindOfClass:UIView.class] || depth > 6) return;
+    if (*hasHeading || (*hasAdaptedFrom && *hasVideoCue)) return;
+    static Class baseBookCls = Nil, filterCls = Nil, subHeaderCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        baseBookCls = objc_lookUpClass("SSBookShelfBaseCell");
+        filterCls = objc_lookUpClass("SSBookShelfFilterHeaderView");
+        subHeaderCls = objc_lookUpClass("SS525BookShelfSubHeaderView");
+    });
+    if ((baseBookCls && [view isKindOfClass:baseBookCls]) ||
+        (filterCls && [view isKindOfClass:filterCls]) ||
+        (subHeaderCls && [view isKindOfClass:subHeaderCls])) {
+        return;
+    }
+    if (depth > 0 && [view isKindOfClass:UICollectionView.class]) return;
+    NSString *text = nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *label = (UILabel *)view;
+        text = label.text.length ? label.text : label.attributedText.string;
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *btn = (UIButton *)view;
+        text = [btn titleForState:UIControlStateNormal] ?: btn.titleLabel.text;
+    }
+    if (text.length) {
+        if (ShelfStringHasAdaptationHeading(text)) *hasHeading = 1;
+        if ([text containsString:@"改编自《"] || [text containsString:@"改编自"]) *hasAdaptedFrom = 1;
+        if ([text containsString:@"去观看"] || [text containsString:@"漫剧"] ||
+            [text containsString:@"短剧"] || [text containsString:@"播放"]) *hasVideoCue = 1;
+        if (FQXShelfAdaptationTextMatches(*hasHeading, *hasAdaptedFrom, *hasVideoCue)) return;
+    }
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class]) continue;
+        ShelfCollectAdaptationSignals(sub, depth + 1, hasHeading, hasAdaptedFrom, hasVideoCue);
+        if (FQXShelfAdaptationTextMatches(*hasHeading, *hasAdaptedFrom, *hasVideoCue)) return;
+    }
+}
+
+static BOOL ShelfViewIsAdaptationCard(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return NO;
+    static Class baseBookCls = Nil, funcCls = Nil, filterCls = Nil, subHeaderCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        baseBookCls = objc_lookUpClass("SSBookShelfBaseCell");
+        funcCls = objc_lookUpClass("SSBookShelfFunctionCell");
+        filterCls = objc_lookUpClass("SSBookShelfFilterHeaderView");
+        subHeaderCls = objc_lookUpClass("SS525BookShelfSubHeaderView");
+    });
+    if ((baseBookCls && [view isKindOfClass:baseBookCls]) ||
+        (funcCls && [view isKindOfClass:funcCls]) ||
+        (filterCls && [view isKindOfClass:filterCls]) ||
+        (subHeaderCls && [view isKindOfClass:subHeaderCls])) {
+        return NO;
+    }
+    id model = HostObject(view, sel_registerName("cellModel")) ?: HostObject(view, sel_registerName("model")) ?: HostObject(view, sel_registerName("bannerModel"));
+    if (ShelfModelIsRealBook(model)) return NO;
+    if (model && ShelfBannerIsBlockedAdaptation(model)) return YES;
+    NSString *clsName = NSStringFromClass([view class]) ?: @"";
+    if ([clsName containsString:@"SeriesOriginalBanner"]) return YES;
+    int hasHeading = 0, hasAdaptedFrom = 0, hasVideoCue = 0;
+    ShelfCollectAdaptationSignals(view, 0, &hasHeading, &hasAdaptedFrom, &hasVideoCue);
+    return FQXShelfAdaptationTextMatches(hasHeading, hasAdaptedFrom, hasVideoCue) != 0;
+}
+
+static void ShelfAdaptHideView(id controller, id viewObj, BOOL hide) {
+    if (![viewObj isKindOfClass:UIView.class]) return;
+    UIView *view = (UIView *)viewObj;
+    if (hide) {
+        if (!view.hidden) {
+            objc_setAssociatedObject(view, &ShelfAdaptHiddenFlagKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            view.hidden = YES;
+        }
+        if (controller) {
+            NSHashTable *views = objc_getAssociatedObject(controller, &ShelfAdaptHiddenViewsKey);
+            if (!views) {
+                views = [NSHashTable weakObjectsHashTable];
+                objc_setAssociatedObject(controller, &ShelfAdaptHiddenViewsKey, views, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            [views addObject:view];
+        }
+    } else if (objc_getAssociatedObject(view, &ShelfAdaptHiddenFlagKey)) {
+        if (view.hidden) view.hidden = NO;
+        objc_setAssociatedObject(view, &ShelfAdaptHiddenFlagKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void ShelfAdaptRestoreController(id controller) {
+    if (!controller) return;
+    objc_setAssociatedObject(controller, &ShelfAdaptSectionsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(controller, &ShelfAdaptHeaderSectionsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(controller, &ShelfAdaptFooterSectionsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSHashTable *views = objc_getAssociatedObject(controller, &ShelfAdaptHiddenViewsKey);
+    for (UIView *view in [views allObjects]) ShelfAdaptHideView(controller, view, NO);
+    objc_setAssociatedObject(controller, &ShelfAdaptHiddenViewsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static BOOL ShelfAdaptIsSectionHidden(id controller, NSInteger section) {
+    if (!controller || Option(ShelfAdaptationCardKey, YES)) return NO;
+    NSMutableSet *sections = objc_getAssociatedObject(controller, &ShelfAdaptSectionsKey);
+    return [sections containsObject:@(section)];
+}
+
+static BOOL ShelfAdaptIsHeaderHidden(id controller, NSInteger section) {
+    if (!controller || Option(ShelfAdaptationCardKey, YES)) return NO;
+    NSMutableSet *sections = objc_getAssociatedObject(controller, &ShelfAdaptHeaderSectionsKey);
+    return [sections containsObject:@(section)];
+}
+
+static BOOL ShelfAdaptIsFooterHidden(id controller, NSInteger section) {
+    if (!controller || Option(ShelfAdaptationCardKey, YES)) return NO;
+    NSMutableSet *sections = objc_getAssociatedObject(controller, &ShelfAdaptFooterSectionsKey);
+    return [sections containsObject:@(section)];
+}
+
+static void ShelfAdaptMarkKeyedSection(id controller, const void *key, NSInteger section) {
+    if (!controller) return;
+    NSMutableSet *sections = objc_getAssociatedObject(controller, key);
+    if (!sections) {
+        sections = [NSMutableSet set];
+        objc_setAssociatedObject(controller, key, sections, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [sections addObject:@(section)];
+}
+
 static FQXShelfUtilityKind ShelfUtilityKindForCell(id cell) {
     if (![cell isKindOfClass:UIView.class]) return FQXShelfUtilityNone;
     Class funcCls = objc_lookUpClass("SSBookShelfFunctionCell");
     if (funcCls && [cell isKindOfClass:funcCls]) return FQXShelfUtilityNone;
     id model = HostObject(cell, sel_registerName("cellModel")) ?: HostObject(cell, sel_registerName("model"));
     if (ShelfModelIsRealBook(model)) return FQXShelfUtilityNone;
+    if (!Option(ShelfAdaptationCardKey, YES) && ShelfViewIsAdaptationCard((UIView *)cell)) {
+        return FQXShelfUtilityAdaptationCard;
+    }
     FQXShelfUtilityKind modelKind = ShelfUtilityKindForModel(model);
     if (modelKind != FQXShelfUtilityNone) return modelKind;
     NSString *cellLower = NSStringFromClass([cell class]).lowercaseString ?: @"";
@@ -669,6 +967,7 @@ static FQXShelfUtilityKind ShelfUtilityKindForCell(id cell) {
 static BOOL ShelfShouldHideUtilityKind(FQXShelfUtilityKind kind) {
     if (kind == FQXShelfUtilityLocalImport) return !Option(ShelfImportKey, YES);
     if (kind == FQXShelfUtilityHistoryCard) return !Option(ShelfHistoryCardKey, YES);
+    if (kind == FQXShelfUtilityAdaptationCard) return !Option(ShelfAdaptationCardKey, YES);
     return NO;
 }
 
@@ -681,7 +980,9 @@ static void ShelfUtilityResetController(id controller) {
 
 static NSMutableIndexSet *ShelfUtilityHiddenSetForSection(id controller, NSInteger section, NSInteger nativeCount, BOOL create) {
     if (!controller || section < 0) return nil;
-    NSInteger stamp = (Option(ShelfImportKey, YES) ? 1 : 0) | (Option(ShelfHistoryCardKey, YES) ? 2 : 0);
+    NSInteger stamp = (Option(ShelfImportKey, YES) ? 1 : 0) |
+                      (Option(ShelfHistoryCardKey, YES) ? 2 : 0) |
+                      (Option(ShelfAdaptationCardKey, YES) ? 4 : 0);
     NSNumber *prevStamp = objc_getAssociatedObject(controller, &ShelfUtilityFilterStampKey);
     if (!prevStamp || prevStamp.integerValue != stamp) {
         ShelfUtilityResetController(controller);
@@ -715,7 +1016,7 @@ static NSMutableIndexSet *ShelfUtilityHiddenSetForSection(id controller, NSInteg
 
 static void ShelfUtilityPrepopulateBookSection(id controller, NSInteger section, NSInteger nativeCount) {
     if (!controller || nativeCount <= 0) return;
-    if (Option(ShelfImportKey, YES) && Option(ShelfHistoryCardKey, YES)) return;
+    if (Option(ShelfImportKey, YES) && Option(ShelfHistoryCardKey, YES) && Option(ShelfAdaptationCardKey, YES)) return;
     if (ShelfRecSectionType(controller, section) != 4) return;
     id vm = HostObject(controller, sel_registerName("viewModel"));
     id models = HostObject(vm, sel_registerName("showCellModels"));
@@ -725,14 +1026,17 @@ static void ShelfUtilityPrepopulateBookSection(id controller, NSInteger section,
     NSMutableIndexSet *set = ShelfUtilityHiddenSetForSection(controller, section, nativeCount, YES);
     for (NSUInteger i = 0; i < arr.count; ++i) {
         FQXShelfUtilityKind kind = ShelfUtilityKindForModel(arr[i]);
+        if (kind == FQXShelfUtilityNone && !Option(ShelfAdaptationCardKey, YES) && ShelfBannerIsBlockedAdaptation(arr[i])) {
+            kind = FQXShelfUtilityAdaptationCard;
+        }
         if (ShelfShouldHideUtilityKind(kind)) [set addIndex:i];
     }
 }
 
 static NSInteger ShelfUtilityNativeItemForVisibleItem(id controller, id collectionView, NSInteger section, NSInteger visibleItem) {
     if (visibleItem < 0) return visibleItem;
-    if (Option(ShelfImportKey, YES) && Option(ShelfHistoryCardKey, YES)) return visibleItem;
-    if (ShelfRecSectionType(controller, section) == 1) return visibleItem;
+    if (Option(ShelfImportKey, YES) && Option(ShelfHistoryCardKey, YES) && Option(ShelfAdaptationCardKey, YES)) return visibleItem;
+    if (ShelfRecSectionType(controller, section) == 1 && Option(ShelfAdaptationCardKey, YES)) return visibleItem;
     NSInteger nativeCount = NativeShelfNumberOfItems ? NativeShelfNumberOfItems(controller, @selector(collectionView:numberOfItemsInSection:), collectionView, section) : -1;
     NSMutableIndexSet *set = ShelfUtilityHiddenSetForSection(controller, section, nativeCount, NO);
     if (!set.count || nativeCount <= 0) return visibleItem;
@@ -862,7 +1166,8 @@ static void ShelfRecScheduleReload(id controller, id collectionView) {
             objc_setAssociatedObject(strongController, &ShelfRecReloadPendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         if (strongCV && strongController &&
-            (!Option(ShelfRecommendationsKey, YES) || !Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES))) {
+            (!Option(ShelfRecommendationsKey, YES) || !Option(ShelfImportKey, YES) ||
+             !Option(ShelfHistoryCardKey, YES) || !Option(ShelfAdaptationCardKey, YES))) {
             [strongCV reloadData];
         }
     });
@@ -875,8 +1180,11 @@ static NSInteger ShelfRecNumberOfSections(id self, SEL cmd, id collectionView) {
         ShelfRestoreColdStartMutedViews(self, NO);
     }
     objc_setAssociatedObject(self, &ShelfRecReloadPendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (Option(ShelfImportKey, YES) && Option(ShelfHistoryCardKey, YES)) {
+    if (Option(ShelfImportKey, YES) && Option(ShelfHistoryCardKey, YES) && Option(ShelfAdaptationCardKey, YES)) {
         ShelfUtilityResetController(self);
+    }
+    if (Option(ShelfAdaptationCardKey, YES)) {
+        ShelfAdaptRestoreController(self);
     }
     NSInteger count = NativeShelfNumberOfSections(self, cmd, collectionView);
     NSInteger bookSection = -1;
@@ -892,10 +1200,11 @@ static NSInteger ShelfRecNumberOfSections(id self, SEL cmd, id collectionView) {
 
 static NSInteger ShelfRecNumberOfItems(id self, SEL cmd, id collectionView, NSInteger section) {
     LastShelf = self;
-    if (ShelfRecIsSectionHidden(self, section)) return 0;
+    if (ShelfRecIsSectionHidden(self, section) || ShelfAdaptIsSectionHidden(self, section)) return 0;
     NSInteger nativeCount = NativeShelfNumberOfItems(self, cmd, collectionView, section);
-    if ((!Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES)) &&
-        ShelfRecSectionType(self, section) != 1 && nativeCount > 0) {
+    BOOL anyUtilityHidden = !Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES) || !Option(ShelfAdaptationCardKey, YES);
+    if (anyUtilityHidden && nativeCount > 0 &&
+        (ShelfRecSectionType(self, section) != 1 || !Option(ShelfAdaptationCardKey, YES))) {
         ShelfUtilityPrepopulateBookSection(self, section, nativeCount);
         NSMutableIndexSet *hiddenSet = ShelfUtilityHiddenSetForSection(self, section, nativeCount, YES);
         NSInteger hidden = (NSInteger)hiddenSet.count;
@@ -908,7 +1217,8 @@ static id (*NativeShelfCellForItem)(id, SEL, id, NSIndexPath *);
 static id ShelfRecCellForItem(id self, SEL cmd, id collectionView, NSIndexPath *indexPath) {
     LastShelf = self;
     NSIndexPath *queryIP = indexPath;
-    if (indexPath && (!Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES))) {
+    BOOL anyUtilityHidden = !Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES) || !Option(ShelfAdaptationCardKey, YES);
+    if (indexPath && anyUtilityHidden) {
         NSInteger mapped = ShelfUtilityNativeItemForVisibleItem(self, collectionView, indexPath.section, indexPath.item);
         if (mapped != indexPath.item) {
             queryIP = [NSIndexPath indexPathForItem:mapped inSection:indexPath.section];
@@ -935,6 +1245,25 @@ static id ShelfRecCellForItem(id self, SEL cmd, id collectionView, NSIndexPath *
 
     NSInteger section = queryIP.section;
     NSInteger stype = ShelfRecSectionType(self, section);
+    if (!Option(ShelfAdaptationCardKey, YES) && ShelfViewIsAdaptationCard((UIView *)cell)) {
+        NSInteger nativeCount = NativeShelfNumberOfItems ? NativeShelfNumberOfItems(self, @selector(collectionView:numberOfItemsInSection:), collectionView, section) : -1;
+        BOOL newlyAdded = NO;
+        if (stype != 1 && stype != 4 && nativeCount <= 1) {
+            newlyAdded = !ShelfAdaptIsSectionHidden(self, section);
+            ShelfAdaptMarkKeyedSection(self, &ShelfAdaptSectionsKey, section);
+        } else {
+            NSMutableIndexSet *hiddenSet = ShelfUtilityHiddenSetForSection(self, section, nativeCount, YES);
+            newlyAdded = (queryIP.item >= 0 && ![hiddenSet containsIndex:(NSUInteger)queryIP.item]);
+            if (newlyAdded) [hiddenSet addIndex:(NSUInteger)queryIP.item];
+        }
+        ShelfAdaptHideView(self, cell, YES);
+        FQXDiagRecordHook("SSBookShelfSubViewController", "collectionView:cellForItemAtIndexPath:",
+                          ShelfAdaptationCardKey.UTF8String, "adaptation_card_cell", "blocked", 0.0);
+        if (newlyAdded) ShelfRecScheduleReload(self, collectionView);
+        return cell;
+    } else {
+        ShelfAdaptHideView(self, cell, NO);
+    }
     if (stype != 1 && (!Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES))) {
         FQXShelfUtilityKind kind = ShelfUtilityKindForCell(cell);
         if (ShelfShouldHideUtilityKind(kind)) {
@@ -990,7 +1319,7 @@ static id ShelfRecCellForItem(id self, SEL cmd, id collectionView, NSIndexPath *
 static void (*NativeShelfDidSelectItem)(id, SEL, id, NSIndexPath *);
 static void ShelfRecDidSelectItem(id self, SEL cmd, id collectionView, NSIndexPath *indexPath) {
     NSIndexPath *mappedIP = indexPath;
-    if (indexPath && (!Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES))) {
+    if (indexPath && (!Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES) || !Option(ShelfAdaptationCardKey, YES))) {
         NSInteger mapped = ShelfUtilityNativeItemForVisibleItem(self, collectionView, indexPath.section, indexPath.item);
         if (mapped != indexPath.item) {
             mappedIP = [NSIndexPath indexPathForItem:mapped inSection:indexPath.section];
@@ -1008,11 +1337,24 @@ static id ShelfRecSupplementaryView(id self, SEL cmd, id collectionView, id kind
     } else if (objc_getAssociatedObject(view, &ShelfColdStartViewMutedKey)) {
         ShelfSetColdStartEmptyMuted(self, view, NO);
     }
+    NSInteger section = indexPath.section;
+    if (!Option(ShelfAdaptationCardKey, YES) && ShelfViewIsAdaptationCard((UIView *)view)) {
+        BOOL isFooter = [kind isKindOfClass:NSString.class] && [(NSString *)kind isEqualToString:UICollectionElementKindSectionFooter];
+        const void *secKey = isFooter ? &ShelfAdaptFooterSectionsKey : &ShelfAdaptHeaderSectionsKey;
+        BOOL already = isFooter ? ShelfAdaptIsFooterHidden(self, section) : ShelfAdaptIsHeaderHidden(self, section);
+        ShelfAdaptMarkKeyedSection(self, secKey, section);
+        ShelfAdaptHideView(self, view, YES);
+        FQXDiagRecordHook("SSBookShelfSubViewController", "collectionView:viewForSupplementaryElementOfKind:atIndexPath:",
+                          ShelfAdaptationCardKey.UTF8String, "adaptation_card_supplementary", "blocked", 0.0);
+        if (!already) ShelfRecScheduleReload(self, collectionView);
+        return view;
+    } else {
+        ShelfAdaptHideView(self, view, NO);
+    }
     if (Option(ShelfRecommendationsKey, YES)) {
         ShelfRecHideView(self, view, NO);
         return view;
     }
-    NSInteger section = indexPath.section;
     NSInteger stype = ShelfRecSectionType(self, section);
     NSString *clsName = NSStringFromClass([view class]).lowercaseString ?: @"";
     BOOL alreadyHidden = ShelfRecIsSectionHidden(self, section);
@@ -1036,9 +1378,11 @@ static id ShelfRecSupplementaryView(id self, SEL cmd, id collectionView, id kind
 
 static CGSize (*NativeShelfSizeForItem)(id, SEL, id, id, NSIndexPath *);
 static CGSize ShelfRecSizeForItem(id self, SEL cmd, id collectionView, id layout, NSIndexPath *indexPath) {
-    if (indexPath && ShelfRecIsSectionHidden(self, indexPath.section)) return CGSizeZero;
+    if (indexPath && (ShelfRecIsSectionHidden(self, indexPath.section) || ShelfAdaptIsSectionHidden(self, indexPath.section))) {
+        return CGSizeZero;
+    }
     NSIndexPath *queryIP = indexPath;
-    if (indexPath && (!Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES))) {
+    if (indexPath && (!Option(ShelfImportKey, YES) || !Option(ShelfHistoryCardKey, YES) || !Option(ShelfAdaptationCardKey, YES))) {
         NSInteger mapped = ShelfUtilityNativeItemForVisibleItem(self, collectionView, indexPath.section, indexPath.item);
         if (mapped != indexPath.item) {
             queryIP = [NSIndexPath indexPathForItem:mapped inSection:indexPath.section];
@@ -1049,19 +1393,23 @@ static CGSize ShelfRecSizeForItem(id self, SEL cmd, id collectionView, id layout
 
 static CGSize (*NativeShelfHeaderSize)(id, SEL, id, id, NSInteger);
 static CGSize ShelfRecHeaderSize(id self, SEL cmd, id collectionView, id layout, NSInteger section) {
-    if (ShelfRecIsSectionHidden(self, section)) return CGSizeZero;
+    if (ShelfRecIsSectionHidden(self, section) || ShelfAdaptIsSectionHidden(self, section) || ShelfAdaptIsHeaderHidden(self, section)) {
+        return CGSizeZero;
+    }
     return NativeShelfHeaderSize(self, cmd, collectionView, layout, section);
 }
 
 static CGSize (*NativeShelfFooterSize)(id, SEL, id, id, NSInteger);
 static CGSize ShelfRecFooterSize(id self, SEL cmd, id collectionView, id layout, NSInteger section) {
-    if (ShelfRecIsSectionHidden(self, section)) return CGSizeZero;
+    if (ShelfRecIsSectionHidden(self, section) || ShelfAdaptIsSectionHidden(self, section) || ShelfAdaptIsFooterHidden(self, section)) {
+        return CGSizeZero;
+    }
     return NativeShelfFooterSize(self, cmd, collectionView, layout, section);
 }
 
 static UIEdgeInsets (*NativeShelfInsetForSection)(id, SEL, id, id, NSInteger);
 static UIEdgeInsets ShelfRecInsetForSection(id self, SEL cmd, id collectionView, id layout, NSInteger section) {
-    if (ShelfRecIsSectionHidden(self, section)) return UIEdgeInsetsZero;
+    if (ShelfRecIsSectionHidden(self, section) || ShelfAdaptIsSectionHidden(self, section)) return UIEdgeInsetsZero;
     return NativeShelfInsetForSection(self, cmd, collectionView, layout, section);
 }
 
@@ -1248,7 +1596,7 @@ static NSArray *MineGlassPreferences(void) {
                             @"FanqieX.BottomDisplayMode.1",
                             @"FanqieX.BottomLengthScale.1", @"FanqieX.BottomHeightScale.1",
                             @"FanqieX.BottomButtonWidthScale.1", @"FanqieX.BottomIconPointSize.1",
-                            @"FanqieX.MineQuickIconsOnly.1", MineScanButtonKey, MineSearchBarKey, MineNightButtonKey, MineShortcutCardKey,
+                            @"FanqieX.MineQuickIconsOnly.1", MineScanButtonKey, MineSearchBarKey, MineNightButtonKey, MineShortcutCardKey, MineRedDotsKey,
                             MineRecommendationsKey, MineBenefitsKey, @"FanqieX.MineContinueDrama.1"]) {
         [values addObject:[defaults objectForKey:key] ?: NSNull.null];
     }
@@ -1332,8 +1680,31 @@ static void MineDidAppear(id owner, SEL cmd, BOOL animated) {
 
 static char DramaActionRequestedHiddenKey;
 static char DramaRailAppliedShiftKey;
+static char DramaRailSavedSpacingKey;
 static NSMutableDictionary<NSString *, NSHashTable<UIView *> *> *DramaActionOwners;
 static NSMutableSet<NSString *> *DramaRailHookedContainers;
+
+static FQXDramaActionScalePlan CurrentDramaActionScalePlan(void) {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    id diaPctObj = [ud objectForKey:DramaActionScalePercentKey];
+    double rawDia = (double)FQXDramaActionDiameterDefault;
+    if ([diaPctObj respondsToSelector:@selector(doubleValue)]) {
+        rawDia = FQXDramaActionDiameterFromPercent([diaPctObj doubleValue]);
+    } else {
+        id diaObj = [ud objectForKey:DramaActionDiameterKey];
+        if ([diaObj respondsToSelector:@selector(doubleValue)]) rawDia = [diaObj doubleValue];
+    }
+    id outPctObj = [ud objectForKey:DramaOutlineScalePercentKey];
+    double rawOut = (double)FQXDramaOutlinePointDefault;
+    if ([outPctObj respondsToSelector:@selector(doubleValue)]) {
+        rawOut = FQXDramaOutlinePointFromPercent([outPctObj doubleValue]);
+    } else {
+        id outObj = [ud objectForKey:DramaOutlinePointSizeKey];
+        if ([outObj respondsToSelector:@selector(doubleValue)]) rawOut = [outObj doubleValue];
+    }
+    int prop = Option(DramaActionProportionalScaleKey, YES) ? 1 : 0;
+    return FQXComputeDramaActionScalePlan(rawDia, rawOut, prop);
+}
 
 static BOOL IsDramaRightActionView(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return NO;
@@ -1398,8 +1769,10 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
         [slotActions addObject:act];
     }
     if (allSlots.count < 2) return;
+    FQXDramaActionScalePlan scalePlan = CurrentDramaActionScalePlan();
 
     if ([container isKindOfClass:UIStackView.class]) {
+        UIStackView *stack = (UIStackView *)container;
         BOOL stackChanged = NO;
         for (NSUInteger i = 0; i < allSlots.count; ++i) {
             UIView *slot = allSlots[i];
@@ -1411,6 +1784,25 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
                     stackChanged = YES;
                 }
             }
+        }
+        NSNumber *savedSp = objc_getAssociatedObject(stack, &DramaRailSavedSpacingKey);
+        if (scalePlan.railPitchCompactFactor < 0.999) {
+            CGFloat origSp = savedSp ? (CGFloat)savedSp.doubleValue : stack.spacing;
+            if (!savedSp) {
+                objc_setAssociatedObject(stack, &DramaRailSavedSpacingKey, @(origSp), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            CGFloat desiredSp = round(origSp * (CGFloat)scalePlan.railPitchCompactFactor * 2.0) * 0.5;
+            if (fabs(stack.spacing - desiredSp) > 0.25) {
+                stack.spacing = desiredSp;
+                stackChanged = YES;
+            }
+        } else if (savedSp) {
+            CGFloat origSp = (CGFloat)savedSp.doubleValue;
+            if (fabs(stack.spacing - origSp) > 0.25) {
+                stack.spacing = origSp;
+                stackChanged = YES;
+            }
+            objc_setAssociatedObject(stack, &DramaRailSavedSpacingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         if (stackChanged) [container setNeedsLayout];
         return;
@@ -1440,7 +1832,8 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
         }
     }
 
-    if (visibleSlots.count == 0 || visibleSlots.count == sortedSlots.count) {
+    BOOL needCompact = (scalePlan.railPitchCompactFactor < 0.999 && visibleSlots.count >= 2);
+    if (visibleSlots.count == 0 || (visibleSlots.count == sortedSlots.count && !needCompact)) {
         for (UIView *slot in sortedSlots) {
             if (objc_getAssociatedObject(slot, &DramaRailAppliedShiftKey)) {
                 if (!CGAffineTransformIsIdentity(slot.transform)) {
@@ -1463,12 +1856,21 @@ static void ReflowDramaRightInteractionRail(UIView *container) {
             objc_setAssociatedObject(slot, &DramaRailAppliedShiftKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
+    CGFloat pullStep = 0.0;
+    if (needCompact && n > 1) {
+        CGFloat firstBottom = sortedSlots.firstObject.center.y + CGRectGetHeight(sortedSlots.firstObject.bounds) * 0.5;
+        CGFloat lastBottom = sortedSlots.lastObject.center.y + CGRectGetHeight(sortedSlots.lastObject.bounds) * 0.5;
+        CGFloat naturalPitch = (lastBottom - firstBottom) / (CGFloat)(n - 1);
+        CGFloat minSafePitch = fmax(34.0, (CGFloat)scalePlan.diameter + 16.0);
+        CGFloat desiredPitch = fmax(minSafePitch, naturalPitch * (CGFloat)scalePlan.railPitchCompactFactor);
+        pullStep = fmax(0.0, naturalPitch - desiredPitch);
+    }
     for (NSUInteger i = 0; i < k; ++i) {
         UIView *vis = visibleSlots[i];
         UIView *targetSlot = sortedSlots[(n - k) + i];
         CGFloat targetBottom = targetSlot.center.y + CGRectGetHeight(targetSlot.bounds) * 0.5;
         CGFloat ownBottom = vis.center.y + CGRectGetHeight(vis.bounds) * 0.5;
-        CGFloat dy = targetBottom - ownBottom;
+        CGFloat dy = (targetBottom - ownBottom) + (CGFloat)((k - 1) - i) * pullStep;
         CGAffineTransform desired = fabs(dy) > 0.5
             ? CGAffineTransformMakeTranslation(0.0, dy)
             : CGAffineTransformIdentity;
@@ -1490,11 +1892,31 @@ static void EnsureDramaRailContainerHooked(UIView *container) {
     SEL layoutSel = @selector(layoutSubviews);
     __block void (*origLayout)(id, SEL) = NULL;
     IMP hookLayout = imp_implementationWithBlock(^(UIView *selfView) {
+        for (UIView *sub in selfView.subviews) {
+            if (objc_getAssociatedObject(sub, &DramaRailAppliedShiftKey) && !CGAffineTransformIsIdentity(sub.transform)) {
+                sub.transform = CGAffineTransformIdentity;
+            }
+        }
         if (origLayout) origLayout(selfView, layoutSel);
         ReflowDramaRightInteractionRail(selfView);
     });
     if (!FQXInstallOwnedHook(cls, layoutSel, NO, "v16@0:8", hookLayout, (IMP *)&origLayout)) {
         imp_removeBlock(hookLayout);
+    }
+}
+
+static void ReflowAllDramaRightInteractionRails(void) {
+    if (!DramaActionOwners.count) return;
+    NSMutableSet<UIView *> *roots = [NSMutableSet set];
+    for (NSHashTable<UIView *> *table in DramaActionOwners.allValues) {
+        for (UIView *view in table.allObjects) {
+            UIView *railRoot = FindDramaRailRootForAction(view);
+            if (railRoot) [roots addObject:railRoot];
+        }
+    }
+    for (UIView *railRoot in roots) {
+        EnsureDramaRailContainerHooked(railRoot);
+        ReflowDramaRightInteractionRail(railRoot);
     }
 }
 
@@ -1556,6 +1978,10 @@ static void InstallDramaActionVisibility(NSString *className, NSString *key) {
             [owners addObject:view];
             if (originalMoveWin) originalMoveWin(view, moveWinSel);
             if (view.window) ReflowDramaRightInteractionRailForAction(view);
+            Class style = objc_lookUpClass("FQXDramaActionStyle");
+            SEL update = sel_registerName("refreshOwner:");
+            if ([style respondsToSelector:update])
+                ((void (*)(id, SEL, id))objc_msgSend)(style, update, view);
         });
         if (!FQXInstallOwnedHook(cls, moveWinSel, NO, "v16@0:8", moveWinView, (IMP *)&originalMoveWin)) {
             imp_removeBlock(moveWinView);
@@ -1950,6 +2376,24 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         FQXInstallOwnedHook(chaseModel, sel_registerName("canShowLegacyIpBanner:"), NO, "B24@0:8@16",
                             (IMP)ShelfCanShowLegacyIPBanner, (IMP *)&NativeCanShowLegacyIPBanner);
         REPLACE(NativeHasUnconsumedBanner, "SSBookShelfChaseBookModel", "hasUnconsumedVideoBanner", "B16@0:8", HasUnconsumedBanner);
+        for (const char **s = (const char *[]){"bannerModel", "currentBanner", "activeBanner", "topBanner", "ipBanner",
+                                               "seriesOriginalBanner", "chaseBookBanner", "videoBanner", "displayBanner",
+                                               "validBanner", "bannerList", "banners", "validBanners", "bannerModels",
+                                               "selectSameIpBanner", NULL}; *s; ++s) {
+            InstallOptionalShelfBannerObjectHook("SSBookShelfChaseBookModel", *s);
+        }
+        InstallOptionalShelfBannerBoolArgHook("SSBookShelfChaseBookModel", "canShowIpBanner:");
+        InstallOptionalShelfBannerBoolArgHook("SSBookShelfChaseBookModel", "canShowBanner:");
+        // Fanqie 7.4.7: SSBookShelfChaseBookManager hosts canShowIpBanner: and adaptation banner getters.
+        InstallOptionalShelfBannerBoolArgHook("SSBookShelfChaseBookManager", "canShowIpBanner:");
+        for (const char **s = (const char *[]){"unconsumedVideoBanner", "unconsumedIpStableEntranceBanner",
+                                               "bookEndRelateVideoBanner", "sameIpBannerCandidates", NULL}; *s; ++s) {
+            InstallOptionalShelfBannerObjectHook("SSBookShelfChaseBookManager", *s);
+        }
+        for (const char **s = (const char *[]){"chaseBookBannerModel", "topBannerModel", "bannerModel", "bookshelfBannerModel",
+                                               "seriesOriginalBannerModel", "ipBannerModel", "bannerModels", "banners", NULL}; *s; ++s) {
+            InstallOptionalShelfBannerObjectHook("SSBookShelfViewModel", *s);
+        }
         REPLACE(NativeShelfShouldShowNotify, "SSBookShelfViewModel", "shouldShowNotify", "B16@0:8", ShelfShouldShowNotify);
         REPLACE(NativeHideDoubleColumnRecommend, "SSBookShelfSubVCOpenParams", "hideDoubleColumnRecommend", "B16@0:8", HideDoubleColumnRecommend);
         REPLACE(NativeDoubleColumnRequestData, "SSBookShelfDoubleColumn", "requestDataIfEnabled", "v16@0:8", DoubleColumnRequestData);
@@ -2073,6 +2517,12 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
     if ([key isEqualToString:MinePublishKey]) {
         SEL selector = sel_registerName("updatePublishBtnIfNeed");
         if (NativeUpdatePublish && LastMine) UpdatePublish(LastMine, selector);
+    } else if ([key isEqualToString:MineRedDotsKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshRedDotsSel = sel_registerName("refreshMineRedDots");
+        if ([dockMotion respondsToSelector:refreshRedDotsSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshRedDotsSel);
+        }
     } else if ([key isEqualToString:MineScanButtonKey] || [key isEqualToString:MineSearchBarKey] ||
                [key isEqualToString:MineNightButtonKey] || [key isEqualToString:MineShortcutCardKey]) {
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -2133,10 +2583,24 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
             EnsureDramaRailContainerHooked(railRoot);
             ReflowDramaRightInteractionRail(railRoot);
         }
-    } else if ([key isEqualToString:DramaOutlineActionsKey]) {
+    } else if ([key isEqualToString:DramaOutlineActionsKey] ||
+               [key hasPrefix:@"FanqieX.DramaNaloia"] ||
+               [key isEqualToString:DramaActionDiameterKey] ||
+               [key isEqualToString:DramaOutlinePointSizeKey] ||
+               [key isEqualToString:DramaActionScalePercentKey] ||
+               [key isEqualToString:DramaOutlineScalePercentKey] ||
+               [key isEqualToString:DramaActionProportionalScaleKey]) {
         Class style = objc_lookUpClass("FQXDramaActionStyle");
         SEL refresh = sel_registerName("refresh");
         if ([style respondsToSelector:refresh]) ((void (*)(id, SEL))objc_msgSend)(style, refresh);
+        Class motion = objc_lookUpClass("FQXDockMotion");
+        SEL scaleSel = sel_registerName("refreshDramaActionScale");
+        if ([motion respondsToSelector:scaleSel]) ((void (*)(id, SEL))objc_msgSend)(motion, scaleSel);
+        ReflowAllDramaRightInteractionRails();
+    } else if ([key isEqualToString:DramaShowProgressDotKey]) {
+        Class motion = objc_lookUpClass("FQXDockMotion");
+        SEL dotSel = sel_registerName("refreshDramaProgressDot");
+        if ([motion respondsToSelector:dotSel]) ((void (*)(id, SEL))objc_msgSend)(motion, dotSel);
     } else if ([key isEqualToString:DramaPinchPureCleanKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refreshPinchSel = sel_registerName("refreshDramaPinchClean");
@@ -2144,6 +2608,8 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshPinchSel);
         }
     } else if ([key isEqualToString:@"FanqieX.DramaAlbumTitleLines.1"] ||
+               [key isEqualToString:DramaHideFullscreenButtonKey] ||
+               [key isEqualToString:DramaHideTitleEntryKey] ||
                [key isEqualToString:DramaHideSeriesTagKey] ||
                [key isEqualToString:DramaHideTitleBadgeKey] ||
                [key isEqualToString:DramaHideGenreTagsKey] ||
@@ -2162,11 +2628,39 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         SEL refresh = sel_registerName("refreshDramaHeaderBlur");
         if ([motion respondsToSelector:refresh]) ((void (*)(id, SEL))objc_msgSend)(motion, refresh);
     } else if ([key isEqualToString:ShareMaterialStyleKey] ||
-               [key isEqualToString:ShareBlurKey]) {
+               [key isEqualToString:ShareBlurKey] ||
+               [key isEqualToString:AudioMoreBlurKey] ||
+               [key isEqualToString:AudioSheetMaterialKey] ||
+               [key isEqualToString:AudioSheetBlurKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refreshShareSel = sel_registerName("refreshShareGlass");
         if ([dockMotion respondsToSelector:refreshShareSel]) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshShareSel);
+        }
+        SEL refreshAudioSheetsSel = sel_registerName("refreshAudioSheets");
+        if ([dockMotion respondsToSelector:refreshAudioSheetsSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshAudioSheetsSel);
+        }
+        if ([key isEqualToString:AudioSheetMaterialKey] || [key isEqualToString:AudioSheetBlurKey]) {
+            SEL refreshCommentSel = sel_registerName("refreshCommentGlass");
+            if ([dockMotion respondsToSelector:refreshCommentSel]) {
+                ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshCommentSel);
+            }
+        }
+    } else if ([key isEqualToString:DramaHideDetailBackButtonKey] ||
+               [key isEqualToString:DramaHideDetailMoreButtonKey] ||
+               [key isEqualToString:DramaDetailTopButtonsKeepTapKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshTopBtnsSel = sel_registerName("refreshDramaDetailTopButtons");
+        if ([dockMotion respondsToSelector:refreshTopBtnsSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshTopBtnsSel);
+        }
+    } else if ([key isEqualToString:DramaEpisodeSheetMaterialKey] ||
+               [key isEqualToString:DramaEpisodeSheetBlurKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshEpSheetSel = sel_registerName("refreshDramaEpisodeSheets");
+        if ([dockMotion respondsToSelector:refreshEpSheetSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshEpSheetSel);
         }
     } else if ([key isEqualToString:DramaPlaybackOptionsMaterialKey] ||
                [key isEqualToString:DramaPlaybackOptionsBlurKey]) {
@@ -2191,6 +2685,13 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         if ([dockMotion respondsToSelector:refreshCommentSel]) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshCommentSel);
         }
+    } else if ([key isEqualToString:DockCollapseModeKey] ||
+               [key isEqualToString:DockSiriaiHideLineKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshModeSel = sel_registerName("refreshDockCollapseMode");
+        if ([dockMotion respondsToSelector:refreshModeSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshModeSel);
+        }
     } else if ([key isEqualToString:BottomDisplayModeKey] ||
                [key isEqualToString:@"FanqieX.BottomDramaCompactPosition.1"] ||
                [key isEqualToString:DockDetachedEnabledKey] ||
@@ -2205,10 +2706,28 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         if ([dockMotion respondsToSelector:refreshDockSel]) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshDockSel);
         }
-    } else if ([key isEqualToString:DockMaterialKey] || [key isEqualToString:DockBlurKey]) {
+    } else if ([key isEqualToString:DockMaterialKey] ||
+               [key isEqualToString:DockIconStyleKey] ||
+               [key isEqualToString:DockBlurKey] ||
+               [key isEqualToString:DockSelectionTintStyleKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refresh = sel_registerName("refreshDockMaterial");
         if ([dockMotion respondsToSelector:refresh]) ((void (*)(id, SEL))objc_msgSend)(dockMotion, refresh);
+    } else if ([key isEqualToString:DramaTopSelectionTintStyleKey] ||
+               [key isEqualToString:DramaButtonSurfaceStyleKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshTopSel = sel_registerName("refreshDramaHeaderBlur");
+        SEL refreshDramaSel = sel_registerName("refreshDramaControls");
+        if ([dockMotion respondsToSelector:refreshTopSel]) ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshTopSel);
+        if ([dockMotion respondsToSelector:refreshDramaSel]) ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshDramaSel);
+    } else if ([key isEqualToString:SelectionTintStyleKey]) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshDockSel = sel_registerName("refreshDockMaterial");
+        SEL refreshTopSel = sel_registerName("refreshDramaHeaderBlur");
+        SEL refreshDramaSel = sel_registerName("refreshDramaControls");
+        if ([dockMotion respondsToSelector:refreshDockSel]) ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshDockSel);
+        if ([dockMotion respondsToSelector:refreshTopSel]) ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshTopSel);
+        if ([dockMotion respondsToSelector:refreshDramaSel]) ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshDramaSel);
     } else if ([key isEqualToString:ReaderHotCommentBadgeKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refresh = sel_registerName("refreshReaderHotCommentBadge");
@@ -2265,6 +2784,7 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         SEL refreshTopSel = sel_registerName("refreshDramaHeaderBlur");
         SEL refreshShareSel = sel_registerName("refreshShareGlass");
         SEL refreshOptsSel = sel_registerName("refreshDramaPlaybackOptions");
+        SEL refreshEpSheetSel = sel_registerName("refreshDramaEpisodeSheets");
         if ([dockMotion respondsToSelector:refreshDockSel]) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshDockSel);
         }
@@ -2276,6 +2796,9 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         }
         if ([dockMotion respondsToSelector:refreshOptsSel]) {
             ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshOptsSel);
+        }
+        if ([dockMotion respondsToSelector:refreshEpSheetSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshEpSheetSel);
         }
     } else if ([key isEqualToString:SpeechFloatKey]) {
         UIView *button = LastSpeechButton;
@@ -2291,8 +2814,17 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
                [key isEqualToString:ShelfRecommendationsKey]) {
         UIViewController *shelf = LastShelf;
         BOOL utilityChanged = [key isEqualToString:ShelfImportKey] || [key isEqualToString:ShelfHistoryCardKey];
-        if (utilityChanged)
+        if (utilityChanged || [key isEqualToString:ShelfAdaptationCardKey]) {
             ShelfUtilityResetController(shelf);
+            ShelfAdaptRestoreController(shelf);
+        }
+        if ([key isEqualToString:ShelfAdaptationCardKey]) {
+            Class dockMotion = objc_lookUpClass("FQXDockMotion");
+            SEL refreshHeaderSel = sel_registerName("refreshShelfHeaderControls");
+            if ([dockMotion respondsToSelector:refreshHeaderSel]) {
+                ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshHeaderSel);
+            }
+        }
         if (utilityChanged || [key isEqualToString:ShelfAdaptationCardKey]) {
             id vm = HostObject(shelf, sel_registerName("viewModel"));
             SEL rebuild = sel_registerName("rebuildShelfPipeline:");

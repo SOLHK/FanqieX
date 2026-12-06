@@ -1,4 +1,5 @@
 #import "FanqieXDetachedDock.h"
+#import "FQXLayoutAndSheetPolicy.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -231,6 +232,7 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
 @interface FQXDetachedDockButtonView ()
 @property(nonatomic, strong, readwrite) FQXDetachedCircleGlassView *internalGlassView;
 @property(nonatomic, strong, readwrite) UIView *selectionLens;
+@property(nonatomic, strong) UIImageView *videoSelectedPillView;
 @property(nonatomic, strong) UIView *contentScaleHost;
 @property(nonatomic, strong) UIImageView *iconView;
 @property(nonatomic, strong) UIView *unreadDot;
@@ -239,6 +241,10 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
 @property(nonatomic, strong, nullable) UIImage *selectedImage;
 @property(nonatomic, readwrite, getter=isModuleSelected) BOOL moduleSelected;
 @property(nonatomic) NSInteger appliedGlassStamp;
+@property(nonatomic) NSInteger surfaceStyle;
+@property(nonatomic) NSInteger selectionTintStyle;
+@property(nonatomic) BOOL lastVideoPillTranslucent;
+@property(nonatomic) CGSize lastVideoPillSize;
 @end
 
 @implementation FQXDetachedDockButtonView
@@ -255,6 +261,7 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
         self.clipsToBounds = NO;
         self.userInteractionEnabled = YES;
         _appliedGlassStamp = NSIntegerMin;
+        _feedGlyphScale = 1.0;
 
         FQXDetachedCircleGlassView *glass = [[FQXDetachedCircleGlassView alloc] initWithEffect:nil];
         glass.frame = self.bounds;
@@ -274,6 +281,14 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
         lens.alpha = 0.0;
         [glass.contentView addSubview:lens];
         _selectionLens = lens;
+
+        UIImageView *videoPill = [[UIImageView alloc] initWithFrame:lens.bounds];
+        videoPill.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        videoPill.contentMode = UIViewContentModeScaleToFill;
+        videoPill.userInteractionEnabled = NO;
+        videoPill.hidden = YES;
+        [lens addSubview:videoPill];
+        _videoSelectedPillView = videoPill;
 
         UIView *scaleHost = [[UIView alloc] initWithFrame:glass.contentView.bounds];
         scaleHost.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -346,11 +361,22 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
 
     CGRect contentBounds = self.internalGlassView.contentView.bounds;
     if (CGRectIsEmpty(contentBounds)) contentBounds = bounds;
+    if (self.surfaceStyle != 0) {
+        CGFloat r = MIN(CGRectGetWidth(contentBounds), CGRectGetHeight(contentBounds)) * 0.5;
+        self.internalGlassView.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+        if (fabs(self.internalGlassView.contentView.layer.cornerRadius - r) > 0.25) {
+            self.internalGlassView.contentView.layer.cornerRadius = r;
+        }
+        self.internalGlassView.contentView.clipsToBounds = YES;
+    }
     CGRect lensRect = CGRectInset(contentBounds, 4.0, 4.0);
     if (CGRectGetWidth(lensRect) > 4.0 && CGRectGetHeight(lensRect) > 4.0) {
         self.selectionLens.bounds = CGRectMake(0.0, 0.0, CGRectGetWidth(lensRect), CGRectGetHeight(lensRect));
         self.selectionLens.center = CGPointMake(CGRectGetMidX(contentBounds), CGRectGetMidY(contentBounds));
         self.selectionLens.layer.cornerRadius = MIN(CGRectGetWidth(lensRect), CGRectGetHeight(lensRect)) * 0.5;
+        if (self.selectionTintStyle != 0) {
+            [self syncVideoSelectedPillImageForSize:lensRect.size];
+        }
     }
     self.contentScaleHost.bounds = contentBounds;
     self.contentScaleHost.center = CGPointMake(CGRectGetMidX(contentBounds), CGRectGetMidY(contentBounds));
@@ -407,6 +433,72 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
     } completion:nil];
 }
 
+- (void)syncVideoSelectedPillImageForSize:(CGSize)size {
+    if (!self.videoSelectedPillView || size.width < 6.0 || size.height < 6.0) return;
+    BOOL translucent = (self.selectionTintStyle == FQXSelectionTintStyleRoseMistGlass);
+    if (self.videoSelectedPillView.image &&
+        self.lastVideoPillTranslucent == translucent &&
+        fabs(self.lastVideoPillSize.width - size.width) < 0.5 &&
+        fabs(self.lastVideoPillSize.height - size.height) < 0.5) {
+        return;
+    }
+    Class motionCls = objc_lookUpClass("FQXDockMotion");
+    SEL imgSel = sel_registerName("videoSelectedPillImageForSize:translucentGlass:");
+    if (motionCls && [motionCls respondsToSelector:imgSel]) {
+        UIImage *img = ((UIImage *(*)(id, SEL, CGSize, BOOL))objc_msgSend)(motionCls, imgSel, size, translucent);
+        if (img) {
+            self.videoSelectedPillView.image = img;
+            self.lastVideoPillSize = size;
+            self.lastVideoPillTranslucent = translucent;
+        }
+    }
+}
+
+- (void)applySurfaceStyle:(NSInteger)surfaceStyle
+       selectionTintStyle:(NSInteger)selectionTintStyle {
+    self.surfaceStyle = surfaceStyle;
+    self.selectionTintStyle = selectionTintStyle;
+    if (surfaceStyle == 1) {
+        FQXRGBAColor fill = FQXVideoBaseSurfaceFillColor();
+        FQXRGBAColor border = FQXVideoBaseSurfaceBorderColor();
+        self.internalGlassView.effect = nil;
+        self.internalGlassView.backgroundColor = UIColor.clearColor;
+        self.internalGlassView.contentView.backgroundColor =
+            [UIColor colorWithRed:(CGFloat)fill.r green:(CGFloat)fill.g blue:(CGFloat)fill.b alpha:(CGFloat)fill.a];
+        self.internalGlassView.contentView.layer.borderWidth = 0.5;
+        self.internalGlassView.contentView.layer.borderColor =
+            [UIColor colorWithRed:(CGFloat)border.r green:(CGFloat)border.g blue:(CGFloat)border.b alpha:(CGFloat)border.a].CGColor;
+        CGFloat r = MIN(CGRectGetWidth(self.internalGlassView.contentView.bounds),
+                        CGRectGetHeight(self.internalGlassView.contentView.bounds)) * 0.5;
+        self.internalGlassView.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+        self.internalGlassView.contentView.layer.cornerRadius = r;
+        self.internalGlassView.contentView.clipsToBounds = YES;
+    } else if (surfaceStyle == 2) {
+        FQXRGBAColor border = FQXRoseMistGlassBaseBorderColor();
+        self.internalGlassView.backgroundColor = UIColor.clearColor;
+        self.internalGlassView.contentView.backgroundColor = UIColor.clearColor;
+        self.internalGlassView.contentView.layer.borderWidth = 0.5;
+        self.internalGlassView.contentView.layer.borderColor =
+            [UIColor colorWithRed:(CGFloat)border.r green:(CGFloat)border.g blue:(CGFloat)border.b alpha:(CGFloat)border.a].CGColor;
+        CGFloat r = MIN(CGRectGetWidth(self.internalGlassView.contentView.bounds),
+                        CGRectGetHeight(self.internalGlassView.contentView.bounds)) * 0.5;
+        self.internalGlassView.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+        self.internalGlassView.contentView.layer.cornerRadius = r;
+        self.internalGlassView.contentView.clipsToBounds = YES;
+    } else {
+        self.internalGlassView.contentView.layer.borderWidth = 0.0;
+        self.internalGlassView.contentView.layer.borderColor = NULL;
+        self.internalGlassView.contentView.backgroundColor = UIColor.clearColor;
+    }
+    if (selectionTintStyle != 0) {
+        self.selectionLens.backgroundColor = UIColor.clearColor;
+        self.videoSelectedPillView.hidden = NO;
+        [self syncVideoSelectedPillImageForSize:self.selectionLens.bounds.size];
+    } else {
+        self.videoSelectedPillView.hidden = YES;
+    }
+}
+
 - (void)applyGlassEffect:(UIVisualEffect *)effect
           interfaceStyle:(UIUserInterfaceStyle)style
           selectionColor:(UIColor *)selectionColor
@@ -415,7 +507,7 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
     if (self.internalGlassView.overrideUserInterfaceStyle != style) {
         self.internalGlassView.overrideUserInterfaceStyle = style;
     }
-    if (selectionColor && ![self.selectionLens.backgroundColor isEqual:selectionColor]) {
+    if (self.selectionTintStyle == 0 && selectionColor && ![self.selectionLens.backgroundColor isEqual:selectionColor]) {
         self.selectionLens.backgroundColor = selectionColor;
     }
     BOOL effectLost = (effect != nil && !self.internalGlassView.effect);
@@ -425,7 +517,9 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
         self.internalGlassView.backgroundColor = reduceTransparency
             ? [UIColor secondarySystemBackgroundColor]
             : UIColor.clearColor;
-        self.internalGlassView.contentView.backgroundColor = UIColor.clearColor;
+        if (self.surfaceStyle != 1) {
+            self.internalGlassView.contentView.backgroundColor = UIColor.clearColor;
+        }
         FQXApplyCapsuleCornerToGlass(self.internalGlassView);
     }
 }
@@ -454,6 +548,20 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
     }
 }
 
+- (void)setFeedGlyphScale:(CGFloat)feedGlyphScale {
+    CGFloat clamped = MAX(0.001, feedGlyphScale);
+    if (fabs(_feedGlyphScale - clamped) < 0.0005) return;
+    _feedGlyphScale = clamped;
+    if ([CATransaction disableActions]) {
+        self.contentScaleHost.transform = CGAffineTransformMakeScale(clamped, clamped);
+    } else {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        self.contentScaleHost.transform = CGAffineTransformMakeScale(clamped, clamped);
+        [CATransaction commit];
+    }
+}
+
 - (void)handleTouchDown {
     if (self.onTouchDiagnostic) {
         self.onTouchDiagnostic(@"touch_down", @{
@@ -462,13 +570,14 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
         });
     }
     if (UIAccessibilityIsReduceMotionEnabled()) return;
+    CGFloat base = self.feedGlyphScale > 0.0 ? self.feedGlyphScale : 1.0;
     [UIView animateWithDuration:0.14
                           delay:0.0
                         options:(UIViewAnimationOptionBeginFromCurrentState |
                                  UIViewAnimationOptionAllowUserInteraction |
                                  UIViewAnimationOptionCurveEaseOut)
                      animations:^{
-        self.contentScaleHost.transform = CGAffineTransformMakeScale(0.88, 0.88);
+        self.contentScaleHost.transform = CGAffineTransformMakeScale(0.88 * base, 0.88 * base);
         if (self.moduleSelected) {
             self.selectionLens.transform = CGAffineTransformMakeScale(0.92, 0.92);
         }
@@ -476,8 +585,9 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
 }
 
 - (void)animateReleaseBounce {
+    CGFloat base = self.feedGlyphScale > 0.0 ? self.feedGlyphScale : 1.0;
     if (UIAccessibilityIsReduceMotionEnabled()) {
-        self.contentScaleHost.transform = CGAffineTransformIdentity;
+        self.contentScaleHost.transform = CGAffineTransformMakeScale(base, base);
         return;
     }
     [UIView animateWithDuration:0.42
@@ -487,7 +597,7 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
                         options:(UIViewAnimationOptionBeginFromCurrentState |
                                  UIViewAnimationOptionAllowUserInteraction)
                      animations:^{
-        self.contentScaleHost.transform = CGAffineTransformIdentity;
+        self.contentScaleHost.transform = CGAffineTransformMakeScale(base, base);
         self.selectionLens.transform = self.moduleSelected
             ? CGAffineTransformIdentity
             : CGAffineTransformMakeScale(0.84, 0.84);

@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <UIKit/UIGestureRecognizerSubclass.h>
 #import <QuartzCore/QuartzCore.h>
 #import <pthread.h>
 #include <stdatomic.h>
@@ -10,11 +11,25 @@
 #import "FQXMineShortcutGeometry.h"
 #import "FanqieXDetachedDock.h"
 #import "FanqieXDiagnosticsHub.h"
+#import "FanqieXNaloia.h"
+#import "FQXSiriaiDockMotion.h"
+
+extern void FQXSyncAudioNavigationCoinUI(UIView *nav);
+extern void FQXInspectWindowAddedSubviewForAudioCoin(UIView *subview);
+extern void FQXInspectWindowAddedSubviewForBookstorePromoPopup(UIView *subview);
 
 static const char FQXK_DockSnapshotKey = 0;
 #define DockSnapshotKey ((const void *)&FQXK_DockSnapshotKey)
+static const char FQXK_FQXOwnedGlassElementKey = 0;
+#define FQXOwnedGlassElementKey ((const void *)&FQXK_FQXOwnedGlassElementKey)
 static const char FQXK_DockAnimatorKey = 0;
 #define DockAnimatorKey ((const void *)&FQXK_DockAnimatorKey)
+static const char FQXScrollZoomSnapshotKey = 0;
+static const char FQXScrollZoomVelocityKey = 0;
+static const char FQXScrollZoomSpringKey = 0;
+static const char FQXScrollZoomTrackingKey = 0;
+static const char FQXExpandedCaptionRectKey = 0;
+static const char FQXDockCompactKey = 0;
 static const char FQXK_TabInteractionKey = 0;
 #define TabInteractionKey ((const void *)&FQXK_TabInteractionKey)
 static const char FQXK_AudioGlassSurfaceKey = 0;
@@ -29,8 +44,6 @@ static const char FQXK_AudioPressWiredKey = 0;
 #define AudioPressWiredKey ((const void *)&FQXK_AudioPressWiredKey)
 static const char FQXK_AudioSavedHiddenKey = 0;
 #define AudioSavedHiddenKey ((const void *)&FQXK_AudioSavedHiddenKey)
-static const char FQXK_DramaSpacingPendingKey = 0;
-#define DramaSpacingPendingKey ((const void *)&FQXK_DramaSpacingPendingKey)
 static const char FQXK_FQXManualResItemKey = 0;
 #define FQXManualResItemKey ((const void *)&FQXK_FQXManualResItemKey)
 static const char FQXK_FQXQualityModelKey = 0;
@@ -101,11 +114,23 @@ static NSString *const CommentMaterialStylePrefKey = @"FanqieX.CommentMaterialSt
 static NSString *const CommentAppearanceModePrefKey = @"FanqieX.CommentAppearanceMode.1";
 static NSString *const CommentComposerStylePrefKey = @"FanqieX.CommentComposerStyle.1";
 static NSString *const BottomDisplayModePrefKey = @"FanqieX.BottomDisplayMode.1";
+static NSString *const DockCollapseModePrefKey = @"FanqieX.DockCollapseMode.1";
+static NSString *const DockSiriaiHideLinePrefKey = @"FanqieX.DockSiriaiHideLine.1";
+static NSString *const DockLegacyCompactPrefKey = @"FanqieX.BottomDramaCompact.1";
+static NSString *const DockLegacyScrollZoomPrefKey = @"FanqieX.DramaDockScrollZoom.1";
 static NSString *const DockMaterialPrefKey = @"FanqieX.DockMaterial.1";
+static NSString *const DockIconStylePrefKey = @"FanqieX.DockIconStyle.1";
+static NSString *const SelectionTintStylePrefKey = @"FanqieX.SelectionTintStyle.1";
+static NSString *const DockSelectionTintStylePrefKey = @"FanqieX.DockSelectionTintStyle.1";
+static NSString *const DramaTopSelectionTintStylePrefKey = @"FanqieX.DramaTopSelectionTintStyle.1";
+static NSString *const DramaButtonSurfaceStylePrefKey = @"FanqieX.DramaButtonSurfaceStyle.1";
 static NSString *const GlassDarkTintPrefKey = @"FanqieX.GlassDarkTint.1";
 static NSString *const DockBlurPrefKey = @"FanqieX.DockBlur.1";
 static NSString *const CommentBlurPrefKey = @"FanqieX.CommentBlur.1";
 static NSString *const AudioButtonBlurPrefKey = @"FanqieX.AudioButtonBlur.1";
+static NSString *const AudioMoreBlurPrefKey = @"FanqieX.AudioMoreBlur.1";
+static NSString *const AudioSheetMaterialPrefKey = @"FanqieX.AudioSheetMaterial.1";
+static NSString *const AudioSheetBlurPrefKey = @"FanqieX.AudioSheetBlur.1";
 static NSString *const DramaHeaderBlurPrefKey = @"FanqieX.DramaHeaderBlur.1";
 static NSString *const DramaHeaderButtonScalePrefKey = @"FanqieX.DramaHeaderButtonScale.1";
 static NSString *const ShareMaterialStylePrefKey = @"FanqieX.ShareMaterialStyle.1";
@@ -124,6 +149,13 @@ static NSString *const DramaOriginalNovelPrefKey = @"FanqieX.DramaOriginalNovel.
 static NSString *const DramaHideEpisodeAdaptationsPrefKey = @"FanqieX.DramaHideEpisodeAdaptations.1";
 static NSString *const DramaHideEpisodeSameSeriesPrefKey = @"FanqieX.DramaHideEpisodeSameSeries.1";
 static NSString *const DramaHideEpisodeRecommendPrefKey = @"FanqieX.DramaHideEpisodeRecommend.1";
+static NSString *const MineRedDotsPrefKey = @"FanqieX.MineRedDots.1";
+static NSString *const DramaHideDetailBackButtonPrefKey = @"FanqieX.DramaHideDetailBackButton.1";
+static NSString *const DramaHideDetailMoreButtonPrefKey = @"FanqieX.DramaHideDetailMoreButton.1";
+static NSString *const DramaDetailTopButtonsKeepTapPrefKey = @"FanqieX.DramaDetailTopButtonsKeepTap.1";
+static NSString *const DramaEpisodeSheetMaterialPrefKey = @"FanqieX.DramaEpisodeSheetMaterial.1";
+static NSString *const DramaEpisodeSheetBlurPrefKey = @"FanqieX.DramaEpisodeSheetBlur.1";
+static NSString *const DramaShowProgressDotPrefKey = @"FanqieX.DramaShowProgressDot.1";
 static NSString *const FQXCTForegroundColorAttr = @"CTForegroundColor";
 static const CGFloat AudioNavigationButtonDiameter = 42.0;
 static const CGFloat AudioBookArrowDiameter = 28.0;
@@ -164,8 +196,24 @@ typedef struct {
     FQXCommentAppearanceMode commentAppearanceMode;
     FQXCommentComposerStyle commentComposerStyle;
     FQXShareMaterialStyle shareMaterialStyle;
+    FQXShareMaterialStyle audioSheetMaterialStyle;
     NSInteger dramaHeaderButtonScale;
     NSInteger dockMaterialMode;
+    NSInteger dockIconStyle;
+    NSInteger dockSelectionTintStyle;
+    NSInteger dramaTopSelectionTintStyle;
+    NSInteger dramaButtonSurfaceStyle;
+    FQXDockCollapseMode dockCollapseMode;
+    NSInteger dockDisplayMode;
+    CGFloat dockIconPointSize;
+    NSInteger dockBlurPercent;
+    CGFloat dramaActionDiameter;
+    CGFloat dramaOutlinePointSize;
+    BOOL dramaActionProportionalScale;
+    uint8_t dramaNaloiaMask;
+    BOOL dramaOutlineActions;
+    BOOL dockSiriaiHideLine;
+    BOOL dockLegacyScrollZoom;
     BOOL hasStoredComposerStyle;
     BOOL glassDisabled;
     BOOL glassDarkTint;
@@ -178,17 +226,28 @@ typedef struct {
     BOOL readerHotCommentBadge;
     BOOL bottomHaptics;
     BOOL dramaShowDanmakuButton;
+    BOOL dramaShowProgressDot;
     BOOL dramaAuthorDeclaration;
     BOOL dramaOriginalNovel;
     BOOL dramaHideEpisodeAdaptations;
     BOOL dramaHideEpisodeSameSeries;
     BOOL dramaHideEpisodeRecommend;
+    BOOL mineShowRedDots;
+    BOOL dramaHideDetailBackButton;
+    BOOL dramaHideDetailMoreButton;
+    BOOL dramaDetailTopButtonsKeepTap;
+    NSInteger dramaEpisodeSheetMaterial;
+    NSInteger dramaEpisodeSheetBlur;
 } FQXHotPrefsCache;
 
 static pthread_mutex_t gFQXHotPrefsLock = PTHREAD_MUTEX_INITIALIZER;
 static FQXHotPrefsCache gFQXHotPrefs;
 static _Atomic uint64_t gFQXHotPrefsGen = 1;
 static uint64_t gFQXHotPrefsLoadedGen = 0;
+// Lock-free mirror for 120Hz touch/pan hot paths:
+// bit 0: glassEnabled, bits 1..3: dockCollapseMode, bit 4: audioSheetStyled
+static _Atomic uint32_t gFQXHotDockFlags = 0;
+static _Atomic uint64_t gFQXHotDockFlagsGen = 0;
 
 static void FQXInvalidateHotPrefsCache(void) {
     atomic_fetch_add_explicit(&gFQXHotPrefsGen, 1, memory_order_release);
@@ -226,7 +285,20 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     }
 
     NSInteger dockMat = [ud integerForKey:DockMaterialPrefKey];
-    fresh.dockMaterialMode = (dockMat >= 0 && dockMat <= 3) ? dockMat : 0;
+    fresh.dockMaterialMode = FQXNormalizeDockMaterialMode((int)dockMat);
+    fresh.dockIconStyle = FQXNormalizeDockIconStyle((int)[ud integerForKey:DockIconStylePrefKey]);
+    id legacySelObj = [ud objectForKey:SelectionTintStylePrefKey];
+    int hasLegacySel = (legacySelObj && [legacySelObj respondsToSelector:@selector(integerValue)]) ? 1 : 0;
+    int legacySelVal = hasLegacySel ? (int)[legacySelObj integerValue] : 0;
+    id dockSelObj = [ud objectForKey:DockSelectionTintStylePrefKey];
+    int hasDockSel = (dockSelObj && [dockSelObj respondsToSelector:@selector(integerValue)]) ? 1 : 0;
+    id dramaTopSelObj = [ud objectForKey:DramaTopSelectionTintStylePrefKey];
+    int hasDramaTopSel = (dramaTopSelObj && [dramaTopSelObj respondsToSelector:@selector(integerValue)]) ? 1 : 0;
+    fresh.dockSelectionTintStyle = FQXResolveSplitSelectionTintStyle(
+        hasDockSel, hasDockSel ? (int)[dockSelObj integerValue] : 0, hasLegacySel, legacySelVal);
+    fresh.dramaTopSelectionTintStyle = FQXResolveSplitSelectionTintStyle(
+        hasDramaTopSel, hasDramaTopSel ? (int)[dramaTopSelObj integerValue] : 0, hasLegacySel, legacySelVal);
+    fresh.dramaButtonSurfaceStyle = FQXNormalizeDramaButtonSurfaceStyle((int)[ud integerForKey:DramaButtonSurfaceStylePrefKey]);
 
     id shareMatObj = [ud objectForKey:ShareMaterialStylePrefKey];
     NSInteger shareMat = (shareMatObj && [shareMatObj respondsToSelector:@selector(integerValue)])
@@ -238,11 +310,26 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     }
     fresh.shareMaterialStyle = (FQXShareMaterialStyle)shareMat;
 
+    id audioSheetMatObj = [ud objectForKey:AudioSheetMaterialPrefKey];
+    BOOL hasAudioSheetPref = (audioSheetMatObj && [audioSheetMatObj respondsToSelector:@selector(integerValue)]);
+    id audioSheetBlurObj = [ud objectForKey:AudioSheetBlurPrefKey];
+    id legacyMoreBlurObj = [ud objectForKey:AudioMoreBlurPrefKey];
+    int resolvedAudioBlur = FQXResolveAudioSheetBlur(
+        (audioSheetBlurObj && [audioSheetBlurObj respondsToSelector:@selector(doubleValue)]) ? 1 : 0,
+        (audioSheetBlurObj && [audioSheetBlurObj respondsToSelector:@selector(doubleValue)]) ? (int)llround([audioSheetBlurObj doubleValue]) : 0,
+        (legacyMoreBlurObj && [legacyMoreBlurObj respondsToSelector:@selector(doubleValue)]) ? 1 : 0,
+        (legacyMoreBlurObj && [legacyMoreBlurObj respondsToSelector:@selector(doubleValue)]) ? (int)llround([legacyMoreBlurObj doubleValue]) : 0);
+    fresh.audioSheetMaterialStyle = (FQXShareMaterialStyle)FQXResolveAudioSheetMaterial(
+        hasAudioSheetPref ? 1 : 0,
+        hasAudioSheetPref ? (int)[audioSheetMatObj integerValue] : 1,
+        (int)shareMat,
+        resolvedAudioBlur);
+
     id hdrScaleObj = [ud objectForKey:DramaHeaderButtonScalePrefKey];
-    NSInteger hdrScale = (hdrScaleObj && [hdrScaleObj respondsToSelector:@selector(integerValue)])
-        ? [hdrScaleObj integerValue] : 100;
-    if (hdrScale < 70 || hdrScale > 130) hdrScale = 100;
-    fresh.dramaHeaderButtonScale = hdrScale;
+    NSInteger hdrScaleRaw = (hdrScaleObj && [hdrScaleObj respondsToSelector:@selector(integerValue)])
+        ? [hdrScaleObj integerValue] : FQXScalePercentDefault;
+    if (hdrScaleRaw < FQXScalePercentMin || hdrScaleRaw > FQXScalePercentMax) hdrScaleRaw = FQXScalePercentDefault;
+    fresh.dramaHeaderButtonScale = (NSInteger)llround(FQXDramaHeaderScaleFromPercent((double)hdrScaleRaw));
 
     fresh.glassDisabled = ([ud integerForKey:GlassDisabledPrefKey] != 0);
     fresh.glassDarkTint = [ud boolForKey:GlassDarkTintPrefKey];
@@ -263,6 +350,8 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     fresh.bottomHaptics = [hapticsObj respondsToSelector:@selector(boolValue)] ? [hapticsObj boolValue] : YES;
     id danmakuBtnObj = [ud objectForKey:DramaShowDanmakuButtonPrefKey];
     fresh.dramaShowDanmakuButton = [danmakuBtnObj respondsToSelector:@selector(boolValue)] ? [danmakuBtnObj boolValue] : YES;
+    id progDotObj = [ud objectForKey:DramaShowProgressDotPrefKey];
+    fresh.dramaShowProgressDot = [progDotObj respondsToSelector:@selector(boolValue)] ? [progDotObj boolValue] : YES;
     id authorDeclObj = [ud objectForKey:DramaAuthorDeclarationPrefKey];
     fresh.dramaAuthorDeclaration = [authorDeclObj respondsToSelector:@selector(boolValue)] ? [authorDeclObj boolValue] : YES;
     id origNovelObj = [ud objectForKey:DramaOriginalNovelPrefKey];
@@ -270,14 +359,123 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     fresh.dramaHideEpisodeAdaptations = [ud boolForKey:DramaHideEpisodeAdaptationsPrefKey];
     fresh.dramaHideEpisodeSameSeries = [ud boolForKey:DramaHideEpisodeSameSeriesPrefKey];
     fresh.dramaHideEpisodeRecommend = [ud boolForKey:DramaHideEpisodeRecommendPrefKey];
+    id mineRedDotsObj = [ud objectForKey:MineRedDotsPrefKey];
+    fresh.mineShowRedDots = [mineRedDotsObj respondsToSelector:@selector(boolValue)] ? [mineRedDotsObj boolValue] : YES;
+    fresh.dramaHideDetailBackButton = [ud boolForKey:DramaHideDetailBackButtonPrefKey];
+    fresh.dramaHideDetailMoreButton = [ud boolForKey:DramaHideDetailMoreButtonPrefKey];
+    fresh.dramaDetailTopButtonsKeepTap = [ud boolForKey:DramaDetailTopButtonsKeepTapPrefKey];
+    id epSheetMatObj = [ud objectForKey:DramaEpisodeSheetMaterialPrefKey];
+    int epSheetMatRaw = [epSheetMatObj respondsToSelector:@selector(intValue)] ? [epSheetMatObj intValue] : 0;
+    fresh.dramaEpisodeSheetMaterial = FQXNormalizeDramaEpisodeSheetMaterial(epSheetMatRaw);
+    fresh.dramaEpisodeSheetBlur = FQXBlurPercent([ud doubleForKey:DramaEpisodeSheetBlurPrefKey]);
+
+    id collapseObj = [ud objectForKey:DockCollapseModePrefKey];
+    int collapseRaw = [collapseObj respondsToSelector:@selector(intValue)] ? [collapseObj intValue] : -1;
+    int legacyCompact = [ud boolForKey:DockLegacyCompactPrefKey] ? 1 : 0;
+    int legacyScrollZoom = [ud boolForKey:DockLegacyScrollZoomPrefKey] ? 1 : 0;
+    FQXDockCollapseMode resolvedCollapse = FQXResolveDockCollapseMode(collapseRaw, legacyCompact, legacyScrollZoom);
+    if (collapseRaw < 0 && (legacyCompact || legacyScrollZoom)) {
+        [ud setInteger:(NSInteger)resolvedCollapse forKey:DockCollapseModePrefKey];
+        if (resolvedCollapse == FQXDockCollapseModeTikTok && legacyScrollZoom) {
+            [ud setBool:NO forKey:DockLegacyScrollZoomPrefKey];
+            legacyScrollZoom = 0;
+        }
+    } else if (collapseRaw >= FQXDockCollapseModeOff && collapseRaw <= FQXDockCollapseModeSiriai) {
+        BOOL wantLegacyCompact = (resolvedCollapse == FQXDockCollapseModeLegacy);
+        if ((legacyCompact != 0) != wantLegacyCompact) {
+            [ud setBool:wantLegacyCompact forKey:DockLegacyCompactPrefKey];
+        }
+        if (legacyScrollZoom != 0) {
+            [ud setBool:NO forKey:DockLegacyScrollZoomPrefKey];
+            legacyScrollZoom = 0;
+        }
+    }
+    fresh.dockCollapseMode = resolvedCollapse;
+    fresh.dockSiriaiHideLine = [ud boolForKey:DockSiriaiHideLinePrefKey];
+    fresh.dockLegacyScrollZoom = (legacyScrollZoom != 0);
+
+    id dispObj = [ud objectForKey:BottomDisplayModePrefKey];
+    if (dispObj && [dispObj respondsToSelector:@selector(integerValue)]) {
+        NSInteger dv = [dispObj integerValue];
+        fresh.dockDisplayMode = (dv >= 0 && dv <= 2) ? dv : 0;
+    } else {
+        fresh.dockDisplayMode = [ud boolForKey:@"FanqieX.BottomIconsOnly.1"] ? 1 : 0;
+    }
+    id iconPctObj = [ud objectForKey:@"FanqieX.BottomIconScalePercent.1"];
+    CGFloat iconPt = 27.0;
+    if ([iconPctObj respondsToSelector:@selector(doubleValue)]) {
+        double pct = [iconPctObj doubleValue];
+        if (isfinite(pct)) {
+            iconPt = (CGFloat)FQXDockIconPointFromPercent(pct);
+        }
+    } else {
+        id iconPtObj = [ud objectForKey:@"FanqieX.BottomIconPointSize.1"];
+        if ([iconPtObj respondsToSelector:@selector(doubleValue)]) {
+            CGFloat pv = (CGFloat)[iconPtObj doubleValue];
+            if (pv >= 12.0 && pv <= 36.0) iconPt = pv;
+        }
+    }
+    fresh.dockIconPointSize = iconPt;
+    fresh.dockBlurPercent = FQXBlurPercent([ud doubleForKey:DockBlurPrefKey]);
+
+    id diaPctObj = [ud objectForKey:@"FanqieX.DramaActionScalePercent.1"];
+    CGFloat diaVal = (CGFloat)FQXDramaActionDiameterDefault;
+    if ([diaPctObj respondsToSelector:@selector(doubleValue)]) {
+        double pct = [diaPctObj doubleValue];
+        if (isfinite(pct)) diaVal = (CGFloat)FQXDramaActionDiameterFromPercent(pct);
+    } else {
+        id diaObj = [ud objectForKey:@"FanqieX.DramaActionDiameter.1"];
+        if ([diaObj respondsToSelector:@selector(doubleValue)]) {
+            CGFloat rawDia = (CGFloat)[diaObj doubleValue];
+            if (isfinite(rawDia)) diaVal = rawDia;
+        }
+    }
+    fresh.dramaActionDiameter = MAX((CGFloat)FQXDramaActionDiameterMin, MIN((CGFloat)FQXDramaActionDiameterMax, diaVal));
+
+    id outPctObj = [ud objectForKey:@"FanqieX.DramaOutlineScalePercent.1"];
+    CGFloat outPtVal = (CGFloat)FQXDramaOutlinePointDefault;
+    if ([outPctObj respondsToSelector:@selector(doubleValue)]) {
+        double pct = [outPctObj doubleValue];
+        if (isfinite(pct)) outPtVal = (CGFloat)FQXDramaOutlinePointFromPercent(pct);
+    } else {
+        id outPtObj = [ud objectForKey:@"FanqieX.DramaOutlinePointSize.1"];
+        if ([outPtObj respondsToSelector:@selector(doubleValue)]) {
+            CGFloat rawOut = (CGFloat)[outPtObj doubleValue];
+            if (isfinite(rawOut)) outPtVal = rawOut;
+        }
+    }
+    fresh.dramaOutlinePointSize = MAX((CGFloat)FQXDramaOutlinePointMin, MIN((CGFloat)FQXDramaOutlinePointMax, outPtVal));
+    id propScaleObj = [ud objectForKey:@"FanqieX.DramaActionProportionalScale.1"];
+    fresh.dramaActionProportionalScale = [propScaleObj respondsToSelector:@selector(boolValue)] ? [propScaleObj boolValue] : YES;
+    uint8_t naloiaMask = 0;
+    if ([ud integerForKey:@"FanqieX.DramaNaloiaFavorite.1"] == 1) naloiaMask |= (1u << 0);
+    if ([ud integerForKey:@"FanqieX.DramaNaloiaComment.1"] == 1)  naloiaMask |= (1u << 1);
+    if ([ud integerForKey:@"FanqieX.DramaNaloiaLike.1"] == 1)     naloiaMask |= (1u << 2);
+    if ([ud integerForKey:@"FanqieX.DramaNaloiaShare.1"] == 1)    naloiaMask |= (1u << 3);
+    fresh.dramaNaloiaMask = naloiaMask;
+    fresh.dramaOutlineActions = [ud boolForKey:@"FanqieX.DramaOutlineActions.1"];
+
+    uint32_t fastFlags = (!fresh.glassDisabled ? 1u : 0u) |
+                         (((uint32_t)fresh.dockCollapseMode & 0x7u) << 1) |
+                         ((!fresh.glassDisabled && fresh.audioSheetMaterialStyle != FQXShareMaterialNative) ? (1u << 4) : 0u);
 
     pthread_mutex_lock(&gFQXHotPrefsLock);
     if (atomic_load_explicit(&gFQXHotPrefsGen, memory_order_acquire) == gen) {
         gFQXHotPrefs = fresh;
         gFQXHotPrefsLoadedGen = gen;
+        atomic_store_explicit(&gFQXHotDockFlags, fastFlags, memory_order_release);
+        atomic_store_explicit(&gFQXHotDockFlagsGen, gen, memory_order_release);
     }
     pthread_mutex_unlock(&gFQXHotPrefsLock);
     return fresh;
+}
+
+static inline uint32_t FQXFastDockFlags(void) {
+    uint64_t gen = atomic_load_explicit(&gFQXHotPrefsGen, memory_order_acquire);
+    if (atomic_load_explicit(&gFQXHotDockFlagsGen, memory_order_acquire) != gen) {
+        FQXHotPrefsSnapshot();
+    }
+    return atomic_load_explicit(&gFQXHotDockFlags, memory_order_relaxed);
 }
 
 static BOOL FQXShelfEditButtonEnabled(void) {
@@ -332,9 +530,466 @@ static FQXShareMaterialStyle FQXCurrentShareMaterialStyle(void) {
     return FQXHotPrefsSnapshot().shareMaterialStyle;
 }
 
+static FQXShareMaterialStyle FQXCurrentAudioSheetMaterialStyle(void) {
+    return FQXHotPrefsSnapshot().audioSheetMaterialStyle;
+}
+
+static BOOL FQXMineHideRedDotsEnabled(void) {
+    return !FQXHotPrefsSnapshot().mineShowRedDots;
+}
+
+static FQXDramaDetailTopButtonMode FQXDramaDetailBackButtonMode(void) {
+    FQXHotPrefsCache p = FQXHotPrefsSnapshot();
+    return FQXResolveDramaDetailTopButtonMode(p.dramaHideDetailBackButton ? 1 : 0,
+                                              p.dramaDetailTopButtonsKeepTap ? 1 : 0);
+}
+
+static FQXDramaDetailTopButtonMode FQXDramaDetailMoreButtonMode(void) {
+    FQXHotPrefsCache p = FQXHotPrefsSnapshot();
+    return FQXResolveDramaDetailTopButtonMode(p.dramaHideDetailMoreButton ? 1 : 0,
+                                              p.dramaDetailTopButtonsKeepTap ? 1 : 0);
+}
+
+static NSInteger FQXCurrentDramaEpisodeSheetMaterialStyle(void) {
+    return FQXHotPrefsSnapshot().dramaEpisodeSheetMaterial;
+}
+
+static NSInteger FQXCurrentDramaEpisodeSheetBlurPercent(void) {
+    return FQXHotPrefsSnapshot().dramaEpisodeSheetBlur;
+}
+
+static NSInteger FQXDramaButtonSurfaceStyleMode(void) {
+    return FQXHotPrefsSnapshot().dramaButtonSurfaceStyle;
+}
+
+static BOOL FQXDramaButtonUsesVideoBase(void) {
+    return FQXDramaButtonSurfaceStyleMode() == FQXDramaButtonSurfaceVideoBase;
+}
+
+static NSInteger FQXEffectiveDockSelectionTintStyle(void) {
+    FQXHotPrefsCache p = FQXHotPrefsSnapshot();
+    return FQXEffectiveSelectionTintStyle((int)p.dockSelectionTintStyle,
+                                          p.dockMaterialMode == FQXDockMaterialModeRoseMistGlass ? 1 : 0);
+}
+
+static NSInteger FQXEffectiveDramaSelectionTintStyle(void) {
+    FQXHotPrefsCache p = FQXHotPrefsSnapshot();
+    return FQXEffectiveSelectionTintStyle((int)p.dramaTopSelectionTintStyle,
+                                          p.dramaButtonSurfaceStyle == FQXDramaButtonSurfaceRoseMistGlass ? 1 : 0);
+}
+
+static UIColor *FQXVideoBaseFillUIColor(void) {
+    FQXRGBAColor c = FQXVideoBaseSurfaceFillColor();
+    return [UIColor colorWithRed:(CGFloat)c.r green:(CGFloat)c.g blue:(CGFloat)c.b alpha:(CGFloat)c.a];
+}
+
+static UIColor *FQXVideoBaseBorderUIColor(void) {
+    FQXRGBAColor c = FQXVideoBaseSurfaceBorderColor();
+    return [UIColor colorWithRed:(CGFloat)c.r green:(CGFloat)c.g blue:(CGFloat)c.b alpha:(CGFloat)c.a];
+}
+
+static UIColor *FQXRoseMistGlassBaseTintUIColor(void) {
+    FQXRGBAColor c = FQXRoseMistGlassBaseTintColor();
+    return [UIColor colorWithRed:(CGFloat)c.r green:(CGFloat)c.g blue:(CGFloat)c.b alpha:(CGFloat)c.a];
+}
+
+static UIColor *FQXRoseMistGlassBaseBorderUIColor(void) {
+    FQXRGBAColor c = FQXRoseMistGlassBaseBorderColor();
+    return [UIColor colorWithRed:(CGFloat)c.r green:(CGFloat)c.g blue:(CGFloat)c.b alpha:(CGFloat)c.a];
+}
+
+static UIColor *FQXVideoInkUIColor(CGFloat alpha) {
+    FQXRGBAColor c = FQXVideoInkColor((double)alpha);
+    return [UIColor colorWithRed:(CGFloat)c.r green:(CGFloat)c.g blue:(CGFloat)c.b alpha:(CGFloat)c.a];
+}
+
+static UIColor *FQXVideoSelectedPillFallbackUIColor(void) {
+    FQXRGBAColor c = FQXVideoSelectedPillFallbackColor();
+    return [UIColor colorWithRed:(CGFloat)c.r green:(CGFloat)c.g blue:(CGFloat)c.b alpha:(CGFloat)c.a];
+}
+
+static UIColor *FQXRoseMistGlassSelectedFallbackUIColor(void) {
+    FQXRGBAColor c = FQXRoseMistGlassSelectedFallbackColor();
+    return [UIColor colorWithRed:(CGFloat)c.r green:(CGFloat)c.g blue:(CGFloat)c.b alpha:(CGFloat)c.a];
+}
+
+// Render the exact calibrated multi-stop diagonal rose-blush-to-pearl gradient pill
+// with top-left organic rose bloom, delicate specular top sheen, and fine capsule rim
+// matching the reference video (media_1795849251859_81880744.mp4 / media_1795857200639_b1fac465.mp4).
+// When translucentGlass == NO -> silky matte 「柔性粉雾」;
+// When translucentGlass == YES -> real translucent 「粉雾玻璃」 layered over live UIGlassEffect refraction.
+static UIImage *FQXVideoSelectedPillImageForSize(CGSize size, BOOL translucentGlass) {
+    CGFloat w = ceil(size.width);
+    CGFloat h = ceil(size.height);
+    if (w < 8.0 || h < 8.0 || w > 600.0 || h > 240.0) return nil;
+    static NSCache<NSString *, UIImage *> *cache = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 64;
+    });
+    NSString *key = [NSString stringWithFormat:@"%s_%.0fx%.0f", translucentGlass ? "g" : "m", w, h];
+    UIImage *cached = [cache objectForKey:key];
+    if (cached) return cached;
+
+    UIGraphicsImageRendererFormat *fmt = [UIGraphicsImageRendererFormat defaultFormat];
+    fmt.opaque = NO;
+    fmt.scale = UIScreen.mainScreen.scale;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(w, h) format:fmt];
+    UIImage *img = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rctx) {
+        CGContextRef ctx = rctx.CGContext;
+        CGRect rect = CGRectMake(0.0, 0.0, w, h);
+        CGFloat radius = MIN(w, h) * 0.5;
+        UIBezierPath *capsule = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:radius];
+
+        CGContextSaveGState(ctx);
+        [capsule addClip];
+
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        // 1. Exact 5-stop diagonal sakura-rose -> warm rose -> misty rose-pearl -> cool pearl-silver gradient
+        const CGFloat a0 = translucentGlass ? 0.68 : 0.98;
+        const CGFloat a1 = translucentGlass ? 0.58 : 0.98;
+        const CGFloat a2 = translucentGlass ? 0.44 : 0.97;
+        const CGFloat a3 = translucentGlass ? 0.34 : 0.96;
+        const CGFloat a4 = translucentGlass ? 0.30 : 0.96;
+        const CGFloat comps[] = {
+            224.0 / 255.0, 166.0 / 255.0, 182.0 / 255.0, a0, // #E0A6B6 top-left sakura rose
+            223.0 / 255.0, 182.0 / 255.0, 193.0 / 255.0, a1, // #DFB6C1 warm rose blend
+            226.0 / 255.0, 211.0 / 255.0, 216.0 / 255.0, a2, // #E2D3D8 misty rose-pearl
+            226.0 / 255.0, 225.0 / 255.0, 228.0 / 255.0, a3, // #E2E1E4 cool neutral pearl
+            223.0 / 255.0, 222.0 / 255.0, 226.0 / 255.0, a4  // #DFDEE2 soft silver-gray bottom
+        };
+        const CGFloat locs[] = {0.0, 0.26, 0.54, 0.78, 1.0};
+        CGGradientRef linGrad = CGGradientCreateWithColorComponents(cs, comps, locs, 5);
+        if (linGrad) {
+            CGContextDrawLinearGradient(ctx, linGrad,
+                                        CGPointMake(w * 0.12, 0.0),
+                                        CGPointMake(w * 0.74, h * 0.92),
+                                        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+            CGGradientRelease(linGrad);
+        }
+
+        // 2. Organic top-left sakura rose bloom concentrated along the upper-left curve
+        const CGFloat radComps[] = {
+            222.0 / 255.0, 152.0 / 255.0, 174.0 / 255.0, translucentGlass ? 0.34 : 0.28,
+            222.0 / 255.0, 168.0 / 255.0, 186.0 / 255.0, translucentGlass ? 0.14 : 0.10,
+            224.0 / 255.0, 212.0 / 255.0, 218.0 / 255.0, 0.0
+        };
+        const CGFloat radLocs[] = {0.0, 0.48, 1.0};
+        CGGradientRef radGrad = CGGradientCreateWithColorComponents(cs, radComps, radLocs, 3);
+        if (radGrad) {
+            CGPoint bloomCenter = CGPointMake(w * 0.22, h * 0.16);
+            CGFloat bloomRadius = MAX(w * 0.56, h * 0.85);
+            CGContextDrawRadialGradient(ctx, radGrad, bloomCenter, 0.0, bloomCenter, bloomRadius, 0);
+            CGGradientRelease(radGrad);
+        }
+
+        // 3. Upper inner specular glass highlight (plus subtle bottom refraction lift in glass mode)
+        const CGFloat sheenComps[] = {
+            1.0, translucentGlass ? (248.0 / 255.0) : (245.0 / 255.0),
+            translucentGlass ? (251.0 / 255.0) : (248.0 / 255.0),
+            translucentGlass ? 0.46 : 0.34,
+            1.0, 245.0 / 255.0, 248.0 / 255.0, 0.0
+        };
+        const CGFloat sheenLocs[] = {0.0, 1.0};
+        CGGradientRef sheenGrad = CGGradientCreateWithColorComponents(cs, sheenComps, sheenLocs, 2);
+        if (sheenGrad) {
+            CGContextDrawLinearGradient(ctx, sheenGrad,
+                                        CGPointMake(w * 0.5, 0.0),
+                                        CGPointMake(w * 0.5, MIN(h * (translucentGlass ? 0.32 : 0.28), 11.0)),
+                                        0);
+            CGGradientRelease(sheenGrad);
+        }
+        if (translucentGlass) {
+            const CGFloat liftComps[] = {
+                1.0, 1.0, 1.0, 0.0,
+                1.0, 250.0 / 255.0, 252.0 / 255.0, 0.18
+            };
+            const CGFloat liftLocs[] = {0.0, 1.0};
+            CGGradientRef liftGrad = CGGradientCreateWithColorComponents(cs, liftComps, liftLocs, 2);
+            if (liftGrad) {
+                CGContextDrawLinearGradient(ctx, liftGrad,
+                                            CGPointMake(w * 0.5, MAX(0.0, h * 0.80)),
+                                            CGPointMake(w * 0.5, h),
+                                            0);
+                CGGradientRelease(liftGrad);
+            }
+        }
+        CGContextRestoreGState(ctx);
+
+        // 4. Crisp 0.75pt hairline rim transitioning from rose top-left to cool silver/glass-white bottom-right
+        CGContextSaveGState(ctx);
+        CGRect strokeRect = CGRectInset(rect, 0.375, 0.375);
+        UIBezierPath *strokePath = [UIBezierPath bezierPathWithRoundedRect:strokeRect
+                                                              cornerRadius:MAX(0.0, radius - 0.375)];
+        CGContextSetLineWidth(ctx, 0.75);
+        CGContextAddPath(ctx, strokePath.CGPath);
+        CGContextReplacePathWithStrokedPath(ctx);
+        CGContextClip(ctx);
+        const CGFloat borderComps[] = {
+            translucentGlass ? (216.0 / 255.0) : (197.0 / 255.0),
+            translucentGlass ? (158.0 / 255.0) : (156.0 / 255.0),
+            translucentGlass ? (176.0 / 255.0) : (169.0 / 255.0),
+            translucentGlass ? 0.72 : 0.82,
+            translucentGlass ? 1.0 : (199.0 / 255.0),
+            translucentGlass ? 1.0 : (198.0 / 255.0),
+            translucentGlass ? 1.0 : (202.0 / 255.0),
+            translucentGlass ? 0.46 : 0.72
+        };
+        const CGFloat borderLocs[] = {0.0, 1.0};
+        CGGradientRef borderGrad = CGGradientCreateWithColorComponents(cs, borderComps, borderLocs, 2);
+        if (borderGrad) {
+            CGContextDrawLinearGradient(ctx, borderGrad,
+                                        CGPointMake(w * 0.10, 0.0),
+                                        CGPointMake(w * 0.85, h),
+                                        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+            CGGradientRelease(borderGrad);
+        }
+        CGContextRestoreGState(ctx);
+        CGColorSpaceRelease(cs);
+    }];
+    if (img) [cache setObject:img forKey:key];
+    return img;
+}
+
+@interface FQXVideoSelectedPillView : UIImageView {
+@public
+    CGSize _renderedSize;
+    BOOL _translucentGlass;
+}
+- (void)setTranslucentGlass:(BOOL)translucentGlass;
+@end
+
+@implementation FQXVideoSelectedPillView
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.isAccessibilityElement = NO;
+        self.accessibilityElementsHidden = YES;
+        self.backgroundColor = UIColor.clearColor;
+        self.contentMode = UIViewContentModeScaleToFill;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _renderedSize = CGSizeZero;
+        _translucentGlass = NO;
+    }
+    return self;
+}
+- (void)setTranslucentGlass:(BOOL)translucentGlass {
+    if (_translucentGlass == translucentGlass && self.image) return;
+    _translucentGlass = translucentGlass;
+    _renderedSize = CGSizeZero;
+    self.image = nil;
+    [self setNeedsLayout];
+    [self layoutIfNeeded];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize sz = self.bounds.size;
+    if (sz.width < 8.0 || sz.height < 8.0) return;
+    if (!self.image || fabs(_renderedSize.width - sz.width) >= 0.5 || fabs(_renderedSize.height - sz.height) >= 0.5) {
+        UIImage *img = FQXVideoSelectedPillImageForSize(sz, _translucentGlass);
+        if (img) {
+            self.image = img;
+            _renderedSize = sz;
+        }
+    }
+}
+@end
+
+static const char FQXK_FQXVideoSelectedPillOverlayKey = 0;
+#define FQXVideoSelectedPillOverlayKey ((const void *)&FQXK_FQXVideoSelectedPillOverlayKey)
+static const char FQXK_FQXPlatterVideoBaseViewKey = 0;
+#define FQXPlatterVideoBaseViewKey ((const void *)&FQXK_FQXPlatterVideoBaseViewKey)
+
+static void FQXSyncVideoSelectedPillOverlayInView(UIView *host, NSInteger selectionTintStyle) {
+    if (![host isKindOfClass:UIView.class]) return;
+    UIView *container = [host isKindOfClass:UIVisualEffectView.class]
+        ? ((UIVisualEffectView *)host).contentView : host;
+    FQXVideoSelectedPillView *overlay = objc_getAssociatedObject(host, FQXVideoSelectedPillOverlayKey);
+    if (selectionTintStyle == FQXSelectionTintStyleDefault) {
+        if (overlay) {
+            [overlay removeFromSuperview];
+            objc_setAssociatedObject(host, FQXVideoSelectedPillOverlayKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    BOOL translucentGlass = (selectionTintStyle == FQXSelectionTintStyleRoseMistGlass);
+    if (!overlay) {
+        overlay = [[FQXVideoSelectedPillView alloc] initWithFrame:container.bounds];
+        objc_setAssociatedObject(overlay, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(host, FQXVideoSelectedPillOverlayKey, overlay, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (overlay.superview != container) {
+        [container insertSubview:overlay atIndex:0];
+    }
+    if (!CGRectEqualToRect(overlay.frame, container.bounds)) {
+        overlay.frame = container.bounds;
+    }
+    [overlay setTranslucentGlass:translucentGlass];
+}
+
+@interface FQXWeakViewBox : NSObject
+@property(nonatomic, weak) UIView *view;
+@end
+
+@implementation FQXWeakViewBox
+@end
+
+static const char FQXK_FQXCachedNativeTabLensKey = 0;
+#define FQXCachedNativeTabLensKey ((const void *)&FQXK_FQXCachedNativeTabLensKey)
+
+static BOOL FQXApplySelectionPillToLensView(UIView *root, NSInteger selectionTintStyle, CGFloat barWidth) {
+    if (!root) return NO;
+    CGFloat w = CGRectGetWidth(root.bounds);
+    CGFloat h = CGRectGetHeight(root.bounds);
+    BOOL singleSlotSize = (w >= 32.0 && h >= 22.0 && (barWidth < 40.0 || w <= barWidth * 0.58));
+    if (!singleSlotSize) return NO;
+    if (selectionTintStyle != FQXSelectionTintStyleDefault) {
+        if (root.overrideUserInterfaceStyle != UIUserInterfaceStyleLight) {
+            root.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+        }
+    } else if (objc_getAssociatedObject(root, FQXVideoSelectedPillOverlayKey) != nil &&
+               root.overrideUserInterfaceStyle == UIUserInterfaceStyleLight) {
+        root.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+    }
+    FQXSyncVideoSelectedPillOverlayInView(root, selectionTintStyle);
+    if (selectionTintStyle != FQXSelectionTintStyleDefault) {
+        FQXVideoSelectedPillView *overlay = objc_getAssociatedObject(root, FQXVideoSelectedPillOverlayKey);
+        UIView *container = [root isKindOfClass:UIVisualEffectView.class]
+            ? ((UIVisualEffectView *)root).contentView : root;
+        if (overlay && overlay.superview == container) {
+            // Place pill above internal glass/backdrop views but BELOW lifted portal/icon/label views.
+            UIView *firstContent = nil;
+            for (UIView *sub in container.subviews) {
+                if (sub == overlay) continue;
+                NSString *sc = NSStringFromClass(sub.class) ?: @"";
+                if ([sc containsString:@"Portal"] ||
+                    [sub isKindOfClass:UILabel.class] ||
+                    [sub isKindOfClass:UIImageView.class] ||
+                    [sc containsString:@"Content"]) {
+                    firstContent = sub;
+                    break;
+                }
+            }
+            if (firstContent) {
+                NSUInteger oIdx = [container.subviews indexOfObjectIdenticalTo:overlay];
+                NSUInteger cIdx = [container.subviews indexOfObjectIdenticalTo:firstContent];
+                if (oIdx == NSNotFound || cIdx == NSNotFound || oIdx > cIdx) {
+                    [container insertSubview:overlay belowSubview:firstContent];
+                }
+            } else if (container.subviews.lastObject != overlay) {
+                [container bringSubviewToFront:overlay];
+            }
+        }
+    }
+    return YES;
+}
+
+static BOOL FQXSyncNativeTabSelectionVideoPillRecursive(UIView *root,
+                                                        UITabBar *cacheOwner,
+                                                        NSInteger selectionTintStyle,
+                                                        CGFloat barWidth,
+                                                        NSInteger depth) {
+    if (!root || depth > 9) return NO;
+    NSString *clsName = NSStringFromClass(root.class) ?: @"";
+    BOOL isLensClass = [clsName containsString:@"LiquidLens"] ||
+                       [clsName containsString:@"TabSelection"] ||
+                       [clsName containsString:@"SelectionPlatter"] ||
+                       [clsName containsString:@"SelectionIndicator"] ||
+                       [clsName containsString:@"SelectionBackground"] ||
+                       [clsName containsString:@"PlatterSelection"];
+    if (isLensClass && FQXApplySelectionPillToLensView(root, selectionTintStyle, barWidth)) {
+        if (cacheOwner) {
+            FQXWeakViewBox *box = objc_getAssociatedObject(cacheOwner, FQXCachedNativeTabLensKey);
+            if (!box) {
+                box = [FQXWeakViewBox new];
+                objc_setAssociatedObject(cacheOwner, FQXCachedNativeTabLensKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            box.view = root;
+        }
+        return YES;
+    }
+    BOOL foundAny = NO;
+    for (UIView *sub in root.subviews) {
+        if (FQXSyncNativeTabSelectionVideoPillRecursive(sub, cacheOwner, selectionTintStyle, barWidth, depth + 1)) {
+            foundAny = YES;
+        }
+    }
+    return foundAny;
+}
+
+static BOOL FQXSyncNativeTabSelectionVideoPill(UIView *root, NSInteger selectionTintStyle, CGFloat barWidth, NSInteger depth) {
+    if (!root) return NO;
+    if (depth == 0 && [root isKindOfClass:UITabBar.class]) {
+        FQXWeakViewBox *box = objc_getAssociatedObject(root, FQXCachedNativeTabLensKey);
+        UIView *cached = box.view;
+        if (cached && [cached isDescendantOfView:root] &&
+            FQXApplySelectionPillToLensView(cached, selectionTintStyle, barWidth)) {
+            return YES;
+        }
+        if (box) box.view = nil;
+        return FQXSyncNativeTabSelectionVideoPillRecursive(root, (UITabBar *)root, selectionTintStyle, barWidth, 0);
+    }
+    return FQXSyncNativeTabSelectionVideoPillRecursive(root, nil, selectionTintStyle, barWidth, depth);
+}
+
+// surfaceStyle: 0 = none, 1 = matte VideoBase (#EEEDF0), 2 = translucent RoseMistGlass rim only
+static void FQXSyncPlatterSurfaceBacking(UIView *platter, NSInteger surfaceStyle) {
+    if (!platter) return;
+    UIView *backing = objc_getAssociatedObject(platter, FQXPlatterVideoBaseViewKey);
+    if (surfaceStyle == 0) {
+        if (backing) {
+            [backing removeFromSuperview];
+            objc_setAssociatedObject(platter, FQXPlatterVideoBaseViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    UIView *container = [platter isKindOfClass:UIVisualEffectView.class]
+        ? ((UIVisualEffectView *)platter).contentView : platter;
+    if (!backing) {
+        backing = [[UIView alloc] initWithFrame:container.bounds];
+        backing.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        backing.userInteractionEnabled = NO;
+        backing.accessibilityElementsHidden = YES;
+        backing.isAccessibilityElement = NO;
+        backing.layer.cornerCurve = kCACornerCurveContinuous;
+        backing.clipsToBounds = YES;
+        objc_setAssociatedObject(backing, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(platter, FQXPlatterVideoBaseViewKey, backing, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (surfaceStyle == 1) {
+        backing.backgroundColor = FQXVideoBaseFillUIColor();
+        backing.layer.borderWidth = 0.5;
+        backing.layer.borderColor = FQXVideoBaseBorderUIColor().CGColor;
+    } else {
+        // RoseMistGlass keeps UIGlassEffect completely transparent & refractive underneath;
+        // add only a delicate 0.5pt translucent rose-pearl hairline rim.
+        backing.backgroundColor = UIColor.clearColor;
+        backing.layer.borderWidth = 0.5;
+        backing.layer.borderColor = FQXRoseMistGlassBaseBorderUIColor().CGColor;
+    }
+    if (backing.superview != container) {
+        [container insertSubview:backing atIndex:0];
+    } else if (container.subviews.firstObject != backing) {
+        [container sendSubviewToBack:backing];
+    }
+    if (!CGRectEqualToRect(backing.frame, container.bounds)) {
+        backing.frame = container.bounds;
+    }
+    CGFloat r = MIN(CGRectGetWidth(container.bounds), CGRectGetHeight(container.bounds)) * 0.5;
+    if (r > 0.5 && fabs(backing.layer.cornerRadius - r) > 0.25) {
+        backing.layer.cornerRadius = r;
+    }
+}
+
 static NSInteger FQXDramaHeaderButtonScalePercent(void) {
     NSInteger v = FQXHotPrefsSnapshot().dramaHeaderButtonScale;
-    return (v >= 70 && v <= 130) ? v : 100;
+    return (v >= 55 && v <= 145) ? v : 100;
+}
+
+static BOOL FQXDramaShowProgressDotEnabled(void) {
+    return FQXHotPrefsSnapshot().dramaShowProgressDot;
 }
 
 static FQXCommentComposerStyle FQXCurrentCommentComposerStyle(void) {
@@ -445,6 +1100,23 @@ static BOOL FQXAudioGlassEnabled(void) {
     return FQXGlassEnabled() && FQXHotPrefsSnapshot().audioLiquidGlass;
 }
 
+static UIViewController *FQXFindVisibleAudioPlayVCInWindow(UIWindow *window);
+
+static BOOL FQXIsInAudioPlayerWindow(UIWindow *window) {
+    if (!window) return NO;
+    return FQXFindVisibleAudioPlayVCInWindow(window) != nil;
+}
+
+static FQXCommentMaterialStyle FQXEffectiveCommentMaterialStyleForWindow(UIWindow *window) {
+    BOOL inAudio = FQXIsInAudioPlayerWindow(window);
+    int resolved = FQXResolveEffectiveCommentMaterialForContext(
+        FQXHotPrefsSnapshot().glassDisabled ? 1 : 0,
+        (int)FQXCurrentCommentMaterialStyle(),
+        inAudio ? 1 : 0,
+        (int)FQXCurrentAudioSheetMaterialStyle());
+    return (FQXCommentMaterialStyle)resolved;
+}
+
 static BOOL FQXCommentStylingEnabled(void) {
     if (FQXHotPrefsSnapshot().glassDisabled) return NO;
     FQXCommentMaterialStyle style = FQXCurrentCommentMaterialStyle();
@@ -453,8 +1125,23 @@ static BOOL FQXCommentStylingEnabled(void) {
     return FQXGlassEnabled();
 }
 
-static FQXCommentMaterialStyle FQXComposerEffectiveMaterialStyle(void) {
-    FQXCommentMaterialStyle style = FQXCurrentCommentMaterialStyle();
+static BOOL FQXCommentStylingEnabledForWindow(UIWindow *window) {
+    if (!window) return FQXCommentStylingEnabled();
+    FQXCommentMaterialStyle style = FQXEffectiveCommentMaterialStyleForWindow(window);
+    if (style == FQXCommentMaterialNative) return NO;
+    if (style == FQXCommentMaterialGaussianBlur) return YES;
+    return FQXGlassEnabled();
+}
+
+static BOOL FQXCommentStylingEnabledForView(UIView *view) {
+    if (!view) return FQXCommentStylingEnabled();
+    return view.window ? FQXCommentStylingEnabledForWindow(view.window) : FQXCommentStylingEnabled();
+}
+
+static FQXCommentMaterialStyle FQXComposerEffectiveMaterialStyleForWindow(UIWindow *window) {
+    FQXCommentMaterialStyle style = window
+        ? FQXEffectiveCommentMaterialStyleForWindow(window)
+        : FQXCurrentCommentMaterialStyle();
     if (style == FQXCommentMaterialGaussianBlur) return FQXCommentMaterialGaussianBlur;
     if (FQXIsNativeGlassCommentStyle(style) && FQXGlassEnabled()) return style;
     return FQXGlassEnabled() ? FQXCommentMaterialClearGlass : FQXCommentMaterialGaussianBlur;
@@ -486,8 +1173,6 @@ static BOOL FQXCommentSearchEntranceEnabled(void) {
 // Dock dynamic background resampling adapts the iOS 26/27 pattern from ChenYilong/CYLTabBarController (MIT).
 static const char FQXK_FQXUnifiedClearDockKey = 0;
 #define FQXUnifiedClearDockKey ((const void *)&FQXK_FQXUnifiedClearDockKey)
-static const char FQXK_FQXOwnedGlassElementKey = 0;
-#define FQXOwnedGlassElementKey ((const void *)&FQXK_FQXOwnedGlassElementKey)
 static const char FQXK_FQXNoVideoShiftSuppressedKey = 0;
 #define FQXNoVideoShiftSuppressedKey ((const void *)&FQXK_FQXNoVideoShiftSuppressedKey)
 static const char FQXK_FQXAudioIndicatorDedupHiddenKey = 0;
@@ -640,6 +1325,14 @@ static UIVisualEffectView *FQXNewGlassViewFull(NSInteger style,
     CGFloat _maxTintAlpha;
     BOOL _matteChromeBorder;
     BOOL _commentPureMode;
+    BOOL _hwAppliedValid;
+    NSInteger _hwAppliedPercent;
+    BOOL _hwAppliedDark;
+    CGFloat _hwAppliedBaseTint;
+    CGFloat _hwAppliedMaxTint;
+    BOOL _hwAppliedChromeBorder;
+    BOOL _hwAppliedCommentPure;
+    CGRect _hwAppliedBounds;
 }
 - (void)configurePercent:(NSInteger)percent
                     dark:(BOOL)dark
@@ -848,7 +1541,7 @@ static void FQXApplyCommentCornerConfig(UIVisualEffectView *surface,
             if (rad) config = ((id (*)(id, SEL, id))objc_msgSend)(cornerCls, uniformSel, rad);
         }
     } else if (kind == FQXCommentCornerTopSheet) {
-        CGFloat topR = (radius >= 8.0 && radius <= 22.0) ? radius : 14.0;
+        CGFloat topR = (radius >= 8.0 && radius <= 24.0) ? radius : 14.0;
         id topRad = nil;
         if (useConcentric && [radiusCls respondsToSelector:minConcSel]) {
             topRad = ((id (*)(id, SEL, CGFloat))objc_msgSend)(radiusCls, minConcSel, topR);
@@ -880,13 +1573,22 @@ static UIVisualEffect *FQXBuildCommentGlassEffect(FQXCommentMaterialStyle matSty
     return FQXMakeGlassEffect(1, interactive, tint);
 }
 
+static NSInteger FQXCurrentAudioSheetBlurPercent(void);
+
+static NSInteger FQXEffectiveCommentOrAudioSheetBlur(UIView *view) {
+    return FQXResolveEffectiveCommentBlurForContext(
+        FQXIsInAudioPlayerWindow(view.window) ? 1 : 0,
+        (int)FQXCurrentAudioSheetBlurPercent(),
+        (int)FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:CommentBlurPrefKey]));
+}
+
 static void FQXConfigureGaussianCommentBlur(FQXBackdropBlurView *surface) {
     if (![surface isKindOfClass:FQXBackdropBlurView.class]) return;
     surface->_commentPureMode = YES;
     [FQXTrackedCommentBlurViews() addObject:surface];
     BOOL dark = FQXCommentsUseDarkTheme();
     NSInteger strength = UIAccessibilityIsReduceTransparencyEnabled() ? 100
-        : FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:CommentBlurPrefKey]);
+        : FQXEffectiveCommentOrAudioSheetBlur(surface);
     [surface configurePercent:strength dark:dark baseTint:0.0 maxTint:0.0 chromeBorder:NO];
 }
 
@@ -914,8 +1616,7 @@ static void FQXSyncCommentSupplementalBlur(FQXCommentGlassSurfaceView *glass,
     glass->_cornerKind = cornerKind;
     glass->_cornerRadius = cornerRadius;
     BOOL reduceTrans = UIAccessibilityIsReduceTransparencyEnabled();
-    NSInteger strength = reduceTrans ? 0
-        : FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:CommentBlurPrefKey]);
+    NSInteger strength = reduceTrans ? 0 : FQXEffectiveCommentOrAudioSheetBlur(glass);
     if (glass->_disablesSupplementalBlur || reduceTrans || strength <= 0) {
         if (glass->_supplementalBlur) {
             [glass->_supplementalBlur invalidateBlurAnimator];
@@ -1069,7 +1770,7 @@ static void FQXSyncCommentSurface(UIVisualEffectView *surface,
         if ([s isKindOfClass:FQXCommentGlassSurfaceView.class]) {
             ((FQXCommentGlassSurfaceView *)s)->_isMaterializing = NO;
         }
-        if (!s.superview || !FQXCommentStylingEnabled()) return;
+        if (!s.superview || !FQXCommentStylingEnabledForWindow(s.window)) return;
         UIUserInterfaceStyle liveStyle =
             (matStyle == FQXCommentMaterialClearGlass)
                 ? UIUserInterfaceStyleDark
@@ -1125,22 +1826,24 @@ static void FQXRefreshCommentBlurStrengthOnly(void) {
         dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshCommentBlurStrengthOnly(); });
         return;
     }
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
     BOOL dark = FQXCommentsUseDarkTheme();
-    if (FQXIsNativeGlassCommentStyle(matStyle) && FQXGlassEnabled()) {
+    if (FQXGlassEnabled()) {
         for (FQXCommentGlassSurfaceView *glass in FQXTrackedCommentGlassSurfaces().allObjects) {
             if (!glass.superview) continue;
-            FQXSyncCommentSupplementalBlur(glass, glass->_cornerKind, glass->_cornerRadius, dark);
+            FQXCommentMaterialStyle effMat = FQXEffectiveCommentMaterialStyleForWindow(glass.window);
+            if (FQXIsNativeGlassCommentStyle(effMat)) {
+                FQXSyncCommentSupplementalBlur(glass, glass->_cornerKind, glass->_cornerRadius, dark);
+            }
         }
-        return;
     }
-    BOOL active = (matStyle == FQXCommentMaterialGaussianBlur) ||
-                  (FQXCurrentCommentComposerStyle() != FQXCommentComposerNative && !FQXGlassEnabled());
-    if (!active) return;
-    NSInteger strength = UIAccessibilityIsReduceTransparencyEnabled() ? 100
-        : FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:CommentBlurPrefKey]);
+    BOOL reduceTrans = UIAccessibilityIsReduceTransparencyEnabled();
     for (FQXBackdropBlurView *blur in FQXTrackedCommentBlurViews().allObjects) {
         if (!blur->_commentPureMode || !blur.superview) continue;
+        FQXCommentMaterialStyle effMat = FQXEffectiveCommentMaterialStyleForWindow(blur.window);
+        BOOL active = (effMat == FQXCommentMaterialGaussianBlur) ||
+                      (FQXCurrentCommentComposerStyle() != FQXCommentComposerNative && !FQXGlassEnabled());
+        if (!active) continue;
+        NSInteger strength = reduceTrans ? 100 : FQXEffectiveCommentOrAudioSheetBlur(blur);
         [blur configurePercent:strength dark:dark baseTint:0.0 maxTint:0.0 chromeBorder:NO];
     }
 }
@@ -1186,6 +1889,8 @@ typedef NS_ENUM(NSInteger, FQXDockMaterialMode) {
     FQXDockMaterialLegacyGlass = 1,   // 老液态玻璃（beta5 以前）
     FQXDockMaterialFrostedGlass = 2,  // 模糊玻璃（比 beta5 更模糊）
     FQXDockMaterialIOS18Gaussian = 3, // 高斯模糊（iOS 18 高斯模糊）
+    FQXDockMaterialVideoBase = 4,     // 视频同款底色（非玻璃、非模糊）
+    FQXDockMaterialRoseMistGlass = 5, // 粉雾玻璃（带透明粉雾底色的液态玻璃）
 };
 
 static FQXDockMaterialMode FQXCurrentDockMaterialMode(void) {
@@ -1199,6 +1904,17 @@ static UIColor *FQXDockRestingSelectionColor(BOOL dark) {
 }
 
 static UIColor *FQXDockSelectionColorForMode(FQXDockMaterialMode mode, BOOL dark) {
+    NSInteger effSel = FQXEffectiveSelectionTintStyle((int)FQXHotPrefsSnapshot().dockSelectionTintStyle,
+                                                      mode == FQXDockMaterialRoseMistGlass ? 1 : 0);
+    if (effSel == FQXSelectionTintStyleSoftRoseMist) {
+        return FQXVideoSelectedPillFallbackUIColor();
+    }
+    if (effSel == FQXSelectionTintStyleRoseMistGlass) {
+        return FQXRoseMistGlassSelectedFallbackUIColor();
+    }
+    if (mode == FQXDockMaterialVideoBase) {
+        return [UIColor colorWithWhite:0.0 alpha:0.085];
+    }
     if (mode == FQXDockMaterialFrostedGlass) {
         return dark ? [UIColor colorWithWhite:1.0 alpha:0.18]
                     : [UIColor colorWithWhite:0.0 alpha:0.085];
@@ -1248,6 +1964,7 @@ static BOOL FQXBackdropFilterAvailable(void) {
     }
 }
 - (void)invalidateBlurAnimator {
+    self->_hwAppliedValid = NO;
     if (self->_blurAnimator.state == UIViewAnimatingStateActive) [self->_blurAnimator stopAnimation:YES];
     self->_blurAnimator = nil;
     self->_animatorWindow = nil;
@@ -1270,6 +1987,7 @@ static BOOL FQXBackdropFilterAvailable(void) {
 }
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    self->_hwAppliedValid = NO;
     if (self->_usingHardwareFilter) {
         if (self.window) [self applyHardwareBlur];
         return;
@@ -1280,6 +1998,7 @@ static BOOL FQXBackdropFilterAvailable(void) {
 }
 - (void)blurDidBecomeActive:(NSNotification *)notification {
     (void)notification;
+    self->_hwAppliedValid = NO;
     if (self->_usingHardwareFilter) {
         if (self.window) [self applyHardwareBlur];
         return;
@@ -1292,11 +2011,24 @@ static BOOL FQXBackdropFilterAvailable(void) {
                 baseTint:(CGFloat)baseTint
                  maxTint:(CGFloat)maxTint
             chromeBorder:(BOOL)chromeBorder {
+    NSInteger clamped = FQXBlurPercent(percent);
+    if (self->_usingHardwareFilter && self->_hwAppliedValid &&
+        self->_hwAppliedPercent == clamped &&
+        self->_hwAppliedDark == dark &&
+        fabs(self->_hwAppliedBaseTint - baseTint) < 0.0005 &&
+        fabs(self->_hwAppliedMaxTint - maxTint) < 0.0005 &&
+        self->_hwAppliedChromeBorder == chromeBorder &&
+        self->_hwAppliedCommentPure == self->_commentPureMode &&
+        CGRectEqualToRect(self->_hwAppliedBounds, self.contentView.bounds) &&
+        self.effect == nil &&
+        (clamped <= 0 || (self->_backdropHost && self->_backdropHost.superview == self.contentView))) {
+        return;
+    }
     self->_isDarkStyle = dark;
     self->_baseTintAlpha = baseTint;
     self->_maxTintAlpha = maxTint;
     self->_matteChromeBorder = chromeBorder;
-    self->_percent = FQXBlurPercent(percent);
+    self->_percent = clamped;
     if (self->_usingHardwareFilter) {
         [self applyHardwareBlur];
     } else {
@@ -1412,9 +2144,19 @@ static BOOL FQXBackdropFilterAvailable(void) {
     [CATransaction commit];
 
     if (!filterApplied) {
+        self->_hwAppliedValid = NO;
         self->_usingHardwareFilter = NO;
         [self invalidateBlurAnimator];
         if (self->_percent > 0) [self scheduleBlurUpdate];
+    } else {
+        self->_hwAppliedValid = YES;
+        self->_hwAppliedPercent = self->_percent;
+        self->_hwAppliedDark = self->_isDarkStyle;
+        self->_hwAppliedBaseTint = self->_baseTintAlpha;
+        self->_hwAppliedMaxTint = self->_maxTintAlpha;
+        self->_hwAppliedChromeBorder = self->_matteChromeBorder;
+        self->_hwAppliedCommentPure = self->_commentPureMode;
+        self->_hwAppliedBounds = self.contentView.bounds;
     }
 }
 - (void)scheduleBlurUpdate {
@@ -1479,15 +2221,16 @@ static FQXBackdropBlurView *FQXNewSheetBlur(void) {
     return blur;
 }
 
-static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gaussian,
-                            NSInteger strength, BOOL dark, CGFloat maxGlassTint, CGFloat radius) {
+static void FQXSyncSheetBlurWithCornerKind(UIView *host, UIVisualEffectView *surface, BOOL gaussian,
+                                          NSInteger strength, BOOL dark, CGFloat maxGlassTint,
+                                          CGFloat radius, FQXCommentCornerKind cornerKind) {
     if (!host || !surface) return;
     CGRect frame = host.bounds;
     if (surface.superview != host || host.subviews.firstObject != surface) {
         [host insertSubview:surface atIndex:0];
     }
     if (!CGRectEqualToRect(surface.frame, frame)) surface.frame = frame;
-    FQXApplyCommentCornerConfig(surface, FQXCommentCornerTopSheet, radius);
+    FQXApplyCommentCornerConfig(surface, cornerKind, radius);
 
     if (gaussian) {
         FQXBackdropBlurView *blur = (FQXBackdropBlurView *)surface;
@@ -1503,7 +2246,7 @@ static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gau
     }
 
     FQXCommentGlassSurfaceView *glass = (FQXCommentGlassSurfaceView *)surface;
-    glass->_cornerKind = FQXCommentCornerTopSheet;
+    glass->_cornerKind = cornerKind;
     glass->_cornerRadius = radius;
     FQXBackdropBlurView *blur = glass->_supplementalBlur;
     if (strength <= 0 || UIAccessibilityIsReduceTransparencyEnabled()) {
@@ -1536,8 +2279,13 @@ static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gau
         CGRect contentBounds = surface.contentView.bounds;
         if (!CGRectEqualToRect(blur.frame, contentBounds)) blur.frame = contentBounds;
     }
-    FQXApplyCommentCornerConfig(blur, FQXCommentCornerTopSheet, radius);
+    FQXApplyCommentCornerConfig(blur, cornerKind, radius);
     [blur configurePercent:strength dark:dark baseTint:0.0 maxTint:maxGlassTint chromeBorder:NO];
+}
+
+static void FQXSyncSheetBlur(UIView *host, UIVisualEffectView *surface, BOOL gaussian,
+                            NSInteger strength, BOOL dark, CGFloat maxGlassTint, CGFloat radius) {
+    FQXSyncSheetBlurWithCornerKind(host, surface, gaussian, strength, dark, maxGlassTint, radius, FQXCommentCornerTopSheet);
 }
 
 static const char FQXK_FQXDockBackdropBlurViewKey = 0;
@@ -1555,8 +2303,10 @@ static void FQXClearDockBackdropBlur(UIView *owner) {
 static void FQXApplyDockBackdropBlur(UIView *owner, UIView *container, UIView *anchor, CGRect frame,
                                      CGFloat radius, BOOL dark, FQXDockMaterialMode mode, NSString *preference) {
     FQXBackdropBlurView *blur = objc_getAssociatedObject(owner, FQXDockBackdropBlurViewKey);
-    NSInteger strength = FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:preference]);
-    BOOL needsView = (strength > 0) || (mode == FQXDockMaterialIOS18Gaussian);
+    NSInteger strength = (preference == DockBlurPrefKey || [preference isEqualToString:DockBlurPrefKey])
+        ? FQXHotPrefsSnapshot().dockBlurPercent
+        : FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:preference]);
+    BOOL needsView = (FQXDockMaterialUsesBlur((int)mode, (int)strength) != 0);
     if (!container || !needsView || UIAccessibilityIsReduceTransparencyEnabled()) {
         if (blur) {
             [blur invalidateBlurAnimator];
@@ -1614,6 +2364,10 @@ static void FQXApplyBackdropBlur(UIView *owner, UIView *container, UIView *ancho
 }
 
 static UIVisualEffect *FQXMakeDockEffectForMode(FQXDockMaterialMode mode, BOOL isDark, BOOL interactive, BOOL reduceTrans) {
+    if (mode == FQXDockMaterialVideoBase) return nil;
+    if (mode == FQXDockMaterialRoseMistGlass) {
+        return FQXMakeGlassEffect(reduceTrans ? 0 : 1, interactive, FQXRoseMistGlassBaseTintUIColor());
+    }
     if (reduceTrans) return FQXMakeGlassEffect(0, interactive, nil);
     switch (mode) {
         case FQXDockMaterialLegacyGlass: {
@@ -1723,16 +2477,22 @@ static void FQXApplyDockProxyMaterial(UIView *bar, UIVisualEffectView *proxy, UI
     }
     BOOL reduceTrans = UIAccessibilityIsReduceTransparencyEnabled();
     FQXDockMaterialMode mode = FQXCurrentDockMaterialMode();
+    BOOL isVideoBase = (mode == FQXDockMaterialVideoBase);
+    BOOL isRoseMistGlass = (mode == FQXDockMaterialRoseMistGlass);
+    BOOL lightBase = isVideoBase || isRoseMistGlass;
+    NSInteger surfaceStyle = isVideoBase ? 1 : (isRoseMistGlass ? 2 : 0);
     BOOL darkTint = FQXGlassDarkTintEnabled();
-    UIUserInterfaceStyle dockStyle = proxy.overrideUserInterfaceStyle;
-    BOOL darkDock = dockStyle == UIUserInterfaceStyleDark ||
-        (dockStyle == UIUserInterfaceStyleUnspecified && proxy.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
+    UIUserInterfaceStyle dockStyle = lightBase ? UIUserInterfaceStyleLight : proxy.overrideUserInterfaceStyle;
+    BOOL darkDock = !lightBase && (dockStyle == UIUserInterfaceStyleDark ||
+        (dockStyle == UIUserInterfaceStyleUnspecified && proxy.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark));
     NSNumber *appliedMode = objc_getAssociatedObject(proxy, FQXUnifiedClearDockKey);
-    NSInteger desiredMode = reduceTrans ? 99 : ((darkTint ? 100 : 0) + (darkDock ? 20 : 10) + (NSInteger)mode);
-    BOOL effectLost = (!proxy.effect || [proxy.effect isKindOfClass:UIBlurEffect.class]);
+    NSInteger desiredMode = reduceTrans ? (90 + (NSInteger)mode) : ((darkTint ? 100 : 0) + (darkDock ? 20 : 10) + (NSInteger)mode);
+    BOOL effectLost = isVideoBase
+        ? (proxy.effect != nil)
+        : (!proxy.effect || [proxy.effect isKindOfClass:UIBlurEffect.class]);
     if (!appliedMode || appliedMode.integerValue != desiredMode || effectLost) {
-        UIVisualEffect *effect = FQXMakeDockEffectForMode(mode, darkDock, YES, reduceTrans);
-        if (effect) {
+        UIVisualEffect *effect = isVideoBase ? nil : FQXMakeDockEffectForMode(mode, darkDock, YES, reduceTrans);
+        if (isVideoBase || effect) {
             FQXWriteProxyEffectDirectly(proxy, effect);
             FQXApplyCornerConfiguration(proxy, 0.0, NO);
             objc_setAssociatedObject(proxy, FQXUnifiedClearDockKey, @(desiredMode), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1742,13 +2502,14 @@ static void FQXApplyDockProxyMaterial(UIView *bar, UIVisualEffectView *proxy, UI
                     @"darkTint": @(darkTint),
                     @"darkDock": @(darkDock),
                     @"overrideStyle": @((NSInteger)proxy.overrideUserInterfaceStyle),
-                    @"hasTint": @((mode == FQXDockMaterialNewGlass && darkDock && darkTint && !reduceTrans) ? YES : NO),
+                    @"hasTint": @(((mode == FQXDockMaterialNewGlass && darkDock && darkTint && !reduceTrans) || isRoseMistGlass) ? YES : NO),
                     @"reduceTransparency": @(reduceTrans),
                     @"owner": FQXDockMaterialOwnerName(FQXGetDockMaterialOwner(proxy)),
                 }, NO);
             }
         }
     }
+    FQXSyncPlatterSurfaceBacking(proxy, surfaceStyle);
     if (proxy.backgroundColor && ![proxy.backgroundColor isEqual:UIColor.clearColor]) {
         proxy.backgroundColor = UIColor.clearColor;
     }
@@ -1780,8 +2541,12 @@ static void FQXApplyDockProxyMaterial(UIView *bar, UIVisualEffectView *proxy, UI
             lens.overrideUserInterfaceStyle = dockStyle;
         }
         if (lens.clipsToBounds) lens.clipsToBounds = NO;
+        NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
+        FQXSyncVideoSelectedPillOverlayInView(lens, effSel);
         if (!lens.effect) {
-            UIColor *airyFill = FQXDockSelectionColorForMode(mode, darkDock);
+            UIColor *airyFill = (effSel != FQXSelectionTintStyleDefault)
+                ? UIColor.clearColor
+                : FQXDockSelectionColorForMode(mode, darkDock);
             if (![lens.contentView.backgroundColor isEqual:airyFill]) {
                 lens.contentView.backgroundColor = airyFill;
             }
@@ -1966,26 +2731,30 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
     NSNumber *applied = objc_getAssociatedObject(platter, FQXPlatterAppliedStyleKey);
     id appliedEffect = objc_getAssociatedObject(platter, FQXPlatterAppliedEffectKey);
     BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
+    BOOL isVideoBase = (mode == FQXDockMaterialVideoBase);
+    BOOL isRoseMistGlass = (mode == FQXDockMaterialRoseMistGlass);
+    NSInteger surfaceStyle = isVideoBase ? 1 : (isRoseMistGlass ? 2 : 0);
     if ([platter isKindOfClass:UIVisualEffectView.class]) {
         UIVisualEffectView *surface = (UIVisualEffectView *)platter;
         UIVisualEffect *current = surface.effect;
         id original = objc_getAssociatedObject(surface, FQXPlatterOriginalGlassKey);
-        if (reduce) {
+        if (reduce && !isVideoBase && !isRoseMistGlass) {
+            FQXSyncPlatterSurfaceBacking(surface, 0);
             if (original) surface.effect = original == NSNull.null ? nil : original;
             objc_setAssociatedObject(surface, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             objc_setAssociatedObject(surface, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             objc_setAssociatedObject(surface, FQXPlatterOriginalGlassKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             return;
         }
-        BOOL wantsClear = (mode == FQXDockMaterialIOS18Gaussian);
+        BOOL wantsClear = (mode == FQXDockMaterialIOS18Gaussian || isVideoBase);
         BOOL hostReset = (applied != nil) && FQXGlassEffectNeedsStyleReapply(current, appliedEffect, wantsClear);
         if (!original || (!wantsClear && hostReset && current)) {
             objc_setAssociatedObject(surface, FQXPlatterOriginalGlassKey, current ?: NSNull.null,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        NSInteger desired = (FQXGlassDarkTintEnabled() ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
+        NSInteger desired = (reduce ? 200 : 0) + (FQXGlassDarkTintEnabled() ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
         if (!applied || applied.integerValue != desired || hostReset) {
-            UIVisualEffect *newEffect = wantsClear ? nil : FQXMakeDockEffectForMode(mode, isDark, YES, NO);
+            UIVisualEffect *newEffect = wantsClear ? nil : FQXMakeDockEffectForMode(mode, isDark, YES, reduce);
             surface.effect = newEffect;
             surface.backgroundColor = UIColor.clearColor;
             surface.contentView.backgroundColor = UIColor.clearColor;
@@ -1998,15 +2767,17 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
                     @"isDark": @(isDark),
                     @"darkTint": @(FQXGlassDarkTintEnabled()),
                     @"platterClass": NSStringFromClass(surface.class) ?: @"",
-                    @"hasTint": @((mode == FQXDockMaterialNewGlass && isDark && FQXGlassDarkTintEnabled()) ? YES : NO),
+                    @"hasTint": @(((mode == FQXDockMaterialNewGlass && isDark && FQXGlassDarkTintEnabled()) || isRoseMistGlass) ? YES : NO),
                     @"interactive": @YES,
                     @"hostReset": @(hostReset),
                 }, NO);
             }
         }
+        FQXSyncPlatterSurfaceBacking(surface, surfaceStyle);
         return;
     }
-    if (reduce) {
+    if (reduce && !isVideoBase && !isRoseMistGlass) {
+        FQXSyncPlatterSurfaceBacking(platter, 0);
         if (!applied) return;
         id orig = objc_getAssociatedObject(platter, FQXPlatterOriginalGlassKey);
         FQXSetPlatterGlassEffect(platter, orig == NSNull.null ? nil : orig);
@@ -2018,17 +2789,33 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
     }
     BOOL supported = NO;
     id current = FQXGetPlatterGlassEffect(platter, &supported);
-    if (!supported) return;
+    if (!supported) {
+        FQXSyncPlatterSurfaceBacking(platter, surfaceStyle);
+        return;
+    }
 
-    NSInteger desiredStamp = (FQXGlassDarkTintEnabled() ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
-    // Gaussian still uses the private platter's native interactive glass for selection.
-    BOOL hostReset = (applied != nil) && FQXGlassEffectNeedsStyleReapply(current, appliedEffect, NO);
-    if (applied && applied.integerValue == desiredStamp && !hostReset) return;
+    NSInteger desiredStamp = (reduce ? 200 : 0) + (FQXGlassDarkTintEnabled() ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
+    // Gaussian still uses the private platter's native interactive glass for selection; VideoBase clears glass.
+    BOOL hostReset = (applied != nil) && FQXGlassEffectNeedsStyleReapply(current, appliedEffect, isVideoBase);
+    if (applied && applied.integerValue == desiredStamp && !hostReset) {
+        FQXSyncPlatterSurfaceBacking(platter, surfaceStyle);
+        return;
+    }
 
     if (!objc_getAssociatedObject(platter, FQXPlatterOriginalGlassKey)) {
         objc_setAssociatedObject(platter, FQXPlatterOriginalGlassKey, current ?: NSNull.null,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
+
+    if (isVideoBase) {
+        FQXSetPlatterGlassEffect(platter, nil);
+        FQXSyncPlatterSurfaceBacking(platter, 1);
+        objc_setAssociatedObject(platter, FQXPlatterAppliedStyleKey, @(desiredStamp), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(platter, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [platter setNeedsLayout];
+        return;
+    }
+    FQXSyncPlatterSurfaceBacking(platter, surfaceStyle);
 
     BOOL interactive = YES;
     SEL isInterSel = sel_registerName("isInteractive");
@@ -2038,7 +2825,7 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
             interactive = ((BOOL (*)(id, SEL))objc_msgSend)(current, isInterSel);
         }
     }
-    UIVisualEffect *effect = FQXMakeDockEffectForMode(mode, isDark, interactive, NO);
+    UIVisualEffect *effect = FQXMakeDockEffectForMode(mode, isDark, interactive, reduce);
     if (!effect) return;
     if (!FQXSetPlatterGlassEffect(platter, effect)) return;
     id persisted = FQXGetPlatterGlassEffect(platter, NULL) ?: effect;
@@ -2051,7 +2838,7 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
             @"isDark": @(isDark),
             @"darkTint": @(FQXGlassDarkTintEnabled()),
             @"platterClass": NSStringFromClass(platter.class) ?: @"",
-            @"hasTint": @((mode == FQXDockMaterialNewGlass && isDark && FQXGlassDarkTintEnabled()) ? YES : NO),
+            @"hasTint": @(((mode == FQXDockMaterialNewGlass && isDark && FQXGlassDarkTintEnabled()) || isRoseMistGlass) ? YES : NO),
             @"interactive": @(interactive),
             @"hostReset": @(hostReset),
         }, NO);
@@ -2068,8 +2855,9 @@ static void FQXApplyNativeDockMaterial(UITabBar *tabBar, UIView *platter, BOOL d
     }
     FQXDockMaterialMode mode = FQXCurrentDockMaterialMode();
     BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
+    NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
     static char originalAppearanceKey, selectionStyleKey;
-    NSInteger desiredSelectionStamp = (mode == FQXDockMaterialNewGlass || reduce) ? 0 : (NSInteger)mode;
+    NSInteger desiredSelectionStamp = (effSel * 100) + ((mode == FQXDockMaterialNewGlass || reduce) ? 0 : (NSInteger)mode);
     NSNumber *appliedSelection = objc_getAssociatedObject(tabBar, &selectionStyleKey);
     if (!appliedSelection && desiredSelectionStamp == 0) {
         // Leave factory floating UITabBar standardAppearance untouched in NewGlass mode
@@ -2121,6 +2909,7 @@ static void FQXApplyNativeDockMaterial(UITabBar *tabBar, UIView *platter, BOOL d
             }
         }
     }
+    FQXSyncNativeTabSelectionVideoPill(tabBar, effSel, CGRectGetWidth(tabBar.bounds), 0);
     if ([platter isKindOfClass:UIVisualEffectView.class]) {
         UIVisualEffectView *surface = (UIVisualEffectView *)platter;
         FQXApplyDockBackdropBlur(tabBar, surface.contentView, nil, surface.contentView.bounds, -1, dark, mode, DockBlurPrefKey);
@@ -2192,18 +2981,618 @@ static UIImage *FQXDockIconCaptionImage(UIImage *icon, NSString *title, UIColor 
     return [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
-static UIImage *FQXDockItemImage(NSString *title,
-                                 UIButton *sourceButton,
-                                 NSInteger displayMode,
-                                 CGFloat iconPointSize,
-                                 BOOL selected,
-                                 UIColor *color) {
-    // displayMode: 0 = icon + text, 1 = icons only, 2 = text only
-    if (displayMode == 2) {
-        return FQXDockTitleImage(title, color, selected);
+static NSInteger FQXCurrentDockIconStyle(void) {
+    return FQXHotPrefsSnapshot().dockIconStyle;
+}
+
+static NSInteger FQXDockSlotKindForTitle(NSString *title) {
+    if ([title isEqualToString:@"书城"] || [title isEqualToString:@"首页"]) return 0;
+    if ([title isEqualToString:@"短剧"] || [title isEqualToString:@"视频"]) return 1;
+    if ([title isEqualToString:@"书架"]) return 2;
+    if ([title isEqualToString:@"我的"]) return 3;
+    if ([title isEqualToString:@"商城"]) return 4;
+    if ([title isEqualToString:@"短句"]) return 5;
+    return -1;
+}
+
+static UIBezierPath *FQXDockRoundedPlayTriangle(CGFloat cx, CGFloat cy, CGFloat w, CGFloat h) {
+    CGFloat xL = cx - w * 0.44;
+    CGFloat xR = cx + w * 0.56;
+    CGFloat yT = cy - h * 0.5;
+    CGFloat yB = cy + h * 0.5;
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    [p moveToPoint:CGPointMake(xL, yT + h * 0.12)];
+    [p addQuadCurveToPoint:CGPointMake(xL + w * 0.16, yT + h * 0.03)
+              controlPoint:CGPointMake(xL, yT)];
+    [p addLineToPoint:CGPointMake(xR - w * 0.10, cy - h * 0.08)];
+    [p addQuadCurveToPoint:CGPointMake(xR - w * 0.10, cy + h * 0.08)
+              controlPoint:CGPointMake(xR + w * 0.03, cy)];
+    [p addLineToPoint:CGPointMake(xL + w * 0.16, yB - h * 0.03)];
+    [p addQuadCurveToPoint:CGPointMake(xL, yB - h * 0.12)
+              controlPoint:CGPointMake(xL, yB)];
+    [p closePath];
+    return p;
+}
+
+static UIBezierPath *FQXDockShoppingBagBody(CGRect r, CGFloat cornerR) {
+    return [UIBezierPath bezierPathWithRoundedRect:r cornerRadius:cornerR];
+}
+
+static UIBezierPath *FQXDockShoppingBagHandle(CGFloat cx, CGFloat topY, CGFloat baseY, CGFloat halfW) {
+    UIBezierPath *h = [UIBezierPath bezierPath];
+    [h moveToPoint:CGPointMake(cx - halfW, baseY)];
+    [h addCurveToPoint:CGPointMake(cx + halfW, baseY)
+         controlPoint1:CGPointMake(cx - halfW, topY)
+         controlPoint2:CGPointMake(cx + halfW, topY)];
+    return h;
+}
+
+static void FQXDrawInstagramDockIcon(CGContextRef cg, NSInteger slot, BOOL selected, UIColor *color) {
+    CGFloat sw = 1.95;
+    [color setFill];
+    [color setStroke];
+    switch (slot) {
+        case 0: { // Instagram Home: rounded pentagonal house with bottom arch doorway
+            UIBezierPath *house = [UIBezierPath bezierPath];
+            [house moveToPoint:CGPointMake(12.0, 2.3)];
+            [house addLineToPoint:CGPointMake(20.1, 8.7)];
+            [house addQuadCurveToPoint:CGPointMake(20.7, 10.1) controlPoint:CGPointMake(20.7, 9.2)];
+            [house addLineToPoint:CGPointMake(20.7, 18.0)];
+            [house addQuadCurveToPoint:CGPointMake(18.8, 19.9) controlPoint:CGPointMake(20.7, 19.9)];
+            if (selected) {
+                [house addLineToPoint:CGPointMake(5.2, 19.9)];
+            } else {
+                [house addLineToPoint:CGPointMake(14.9, 19.9)];
+                [house addLineToPoint:CGPointMake(14.9, 14.3)];
+                [house addArcWithCenter:CGPointMake(12.0, 14.3) radius:2.9 startAngle:0.0 endAngle:(CGFloat)M_PI clockwise:NO];
+                [house addLineToPoint:CGPointMake(9.1, 19.9)];
+                [house addLineToPoint:CGPointMake(5.2, 19.9)];
+            }
+            [house addQuadCurveToPoint:CGPointMake(3.3, 18.0) controlPoint:CGPointMake(3.3, 19.9)];
+            [house addLineToPoint:CGPointMake(3.3, 10.1)];
+            [house addQuadCurveToPoint:CGPointMake(3.9, 8.7) controlPoint:CGPointMake(3.3, 9.2)];
+            [house closePath];
+            house.lineWidth = sw;
+            house.lineJoinStyle = kCGLineJoinRound;
+            house.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [house fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                UIBezierPath *door = [UIBezierPath bezierPath];
+                [door moveToPoint:CGPointMake(9.1, 20.6)];
+                [door addLineToPoint:CGPointMake(9.1, 14.3)];
+                [door addArcWithCenter:CGPointMake(12.0, 14.3) radius:2.9 startAngle:(CGFloat)M_PI endAngle:0.0 clockwise:YES];
+                [door addLineToPoint:CGPointMake(14.9, 20.6)];
+                [door closePath];
+                [door fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [house stroke];
+            }
+            break;
+        }
+        case 1: { // Instagram Reels: rounded square with centered play triangle (exact 图二 #2)
+            UIBezierPath *box = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.2, 2.2, 17.6, 17.6) cornerRadius:5.0];
+            UIBezierPath *play = FQXDockRoundedPlayTriangle(12.2, 11.0, 6.2, 7.0);
+            if (selected) {
+                [box fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [play fill];
+                CGContextRestoreGState(cg);
+            } else {
+                box.lineWidth = sw;
+                [box stroke];
+                play.lineWidth = 1.75;
+                play.lineJoinStyle = kCGLineJoinRound;
+                [play stroke];
+            }
+            break;
+        }
+        case 2: { // Instagram Direct Paper Plane (exact 图二 #3)
+            UIBezierPath *plane = [UIBezierPath bezierPath];
+            [plane moveToPoint:CGPointMake(20.6, 3.6)];
+            [plane addLineToPoint:CGPointMake(3.2, 8.6)];
+            [plane addLineToPoint:CGPointMake(10.5, 11.9)];
+            [plane addLineToPoint:CGPointMake(14.5, 19.4)];
+            [plane closePath];
+            plane.lineWidth = sw;
+            plane.lineJoinStyle = kCGLineJoinRound;
+            plane.lineCapStyle = kCGLineCapRound;
+            UIBezierPath *fold = [UIBezierPath bezierPath];
+            [fold moveToPoint:CGPointMake(10.5, 11.9)];
+            [fold addLineToPoint:CGPointMake(19.6, 4.4)];
+            fold.lineWidth = 1.7;
+            fold.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [plane fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [fold stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                [plane stroke];
+                [fold stroke];
+            }
+            break;
+        }
+        case 3: { // Instagram Profile: circular ring with head + shoulder arch (exact 图二 #5)
+            CGRect outerRect = CGRectMake(3.0, 2.0, 18.0, 18.0);
+            UIBezierPath *ring = [UIBezierPath bezierPathWithOvalInRect:outerRect];
+            ring.lineWidth = selected ? 2.15 : sw;
+            [ring stroke];
+            CGContextSaveGState(cg);
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectInset(outerRect, 0.9, 0.9)] addClip];
+            UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(9.2, 5.9, 5.6, 5.6)];
+            head.lineWidth = 1.8;
+            UIBezierPath *shoulders = [UIBezierPath bezierPath];
+            [shoulders moveToPoint:CGPointMake(6.3, 18.6)];
+            [shoulders addQuadCurveToPoint:CGPointMake(17.7, 18.6) controlPoint:CGPointMake(12.0, 11.6)];
+            shoulders.lineWidth = 1.85;
+            shoulders.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [head fill];
+                [shoulders addLineToPoint:CGPointMake(17.7, 21.0)];
+                [shoulders addLineToPoint:CGPointMake(6.3, 21.0)];
+                [shoulders closePath];
+                [shoulders fill];
+            } else {
+                [head stroke];
+                [shoulders stroke];
+            }
+            CGContextRestoreGState(cg);
+            break;
+        }
+        case 4: { // Instagram-stroke Shopping Bag
+            UIBezierPath *bag = FQXDockShoppingBagBody(CGRectMake(4.0, 6.6, 16.0, 13.0), 3.4);
+            UIBezierPath *handle = FQXDockShoppingBagHandle(12.0, 1.8, 6.6, 3.6);
+            bag.lineWidth = sw;
+            handle.lineWidth = sw;
+            handle.lineCapStyle = kCGLineCapRound;
+            [handle stroke];
+            if (selected) {
+                [bag fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                UIBezierPath *accent = [UIBezierPath bezierPath];
+                [accent moveToPoint:CGPointMake(9.2, 10.6)];
+                [accent addQuadCurveToPoint:CGPointMake(14.8, 10.6) controlPoint:CGPointMake(12.0, 12.6)];
+                accent.lineWidth = 1.8;
+                accent.lineCapStyle = kCGLineCapRound;
+                [accent stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                [bag stroke];
+            }
+            break;
+        }
+        default: { // Instagram Search Magnifier (图二 #4)
+            UIBezierPath *lens = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(3.4, 2.4, 13.8, 13.8)];
+            lens.lineWidth = selected ? 2.55 : sw;
+            [lens stroke];
+            UIBezierPath *stem = [UIBezierPath bezierPath];
+            [stem moveToPoint:CGPointMake(15.2, 14.2)];
+            [stem addLineToPoint:CGPointMake(20.4, 19.4)];
+            stem.lineWidth = selected ? 2.65 : sw;
+            stem.lineCapStyle = kCGLineCapRound;
+            [stem stroke];
+            break;
+        }
     }
-    BOOL iconsOnly = (displayMode == 1);
-    CGFloat symPt = iconsOnly ? MAX(16.0, MIN(26.0, iconPointSize * 0.72)) : 19.0;
+}
+
+static void FQXDrawBilibiliDockIcon(CGContextRef cg, NSInteger slot, BOOL selected, UIColor *color) {
+    CGFloat sw = 2.0;
+    [color setFill];
+    [color setStroke];
+    switch (slot) {
+        case 0: { // Bilibili Little TV (小电视)
+            UIBezierPath *ant = [UIBezierPath bezierPath];
+            [ant moveToPoint:CGPointMake(7.6, 2.1)];
+            [ant addLineToPoint:CGPointMake(10.2, 5.2)];
+            [ant moveToPoint:CGPointMake(16.4, 2.1)];
+            [ant addLineToPoint:CGPointMake(13.8, 5.2)];
+            ant.lineWidth = 1.9;
+            ant.lineCapStyle = kCGLineCapRound;
+            [ant stroke];
+            UIBezierPath *tv = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.8, 5.2, 18.4, 14.4) cornerRadius:4.3];
+            UIBezierPath *face = [UIBezierPath bezierPath];
+            [face moveToPoint:CGPointMake(7.2, 11.3)];
+            [face addLineToPoint:CGPointMake(9.6, 10.6)];
+            [face moveToPoint:CGPointMake(16.8, 11.3)];
+            [face addLineToPoint:CGPointMake(14.4, 10.6)];
+            [face moveToPoint:CGPointMake(10.0, 14.3)];
+            [face addQuadCurveToPoint:CGPointMake(12.0, 14.3) controlPoint:CGPointMake(11.0, 15.6)];
+            [face addQuadCurveToPoint:CGPointMake(14.0, 14.3) controlPoint:CGPointMake(13.0, 15.6)];
+            face.lineWidth = 1.75;
+            face.lineCapStyle = kCGLineCapRound;
+            face.lineJoinStyle = kCGLineJoinRound;
+            if (selected) {
+                [tv fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [face stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                tv.lineWidth = sw;
+                [tv stroke];
+                [face stroke];
+            }
+            break;
+        }
+        case 1: { // Bilibili Play-Card (exact 图三 #1 首页)
+            UIBezierPath *card = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.4, 3.6, 19.2, 14.8) cornerRadius:4.4];
+            UIBezierPath *play = FQXDockRoundedPlayTriangle(12.2, 11.0, 6.2, 7.0);
+            if (selected) {
+                [card fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [play fill];
+                CGContextRestoreGState(cg);
+            } else {
+                card.lineWidth = sw;
+                [card stroke];
+                play.lineWidth = 1.8;
+                play.lineJoinStyle = kCGLineJoinRound;
+                [play stroke];
+            }
+            break;
+        }
+        case 2: { // Bilibili Dynamics Dual-Silhouette (exact 图三 #2 动态)
+            UIBezierPath *leftHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(5.3, 5.4, 4.6, 4.6)];
+            UIBezierPath *leftBody = [UIBezierPath bezierPath];
+            [leftBody moveToPoint:CGPointMake(3.0, 18.2)];
+            [leftBody addCurveToPoint:CGPointMake(11.4, 18.2)
+                        controlPoint1:CGPointMake(3.0, 11.4)
+                        controlPoint2:CGPointMake(11.4, 11.4)];
+            [leftBody closePath];
+
+            UIBezierPath *rightHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(11.8, 3.8, 5.6, 5.6)];
+            UIBezierPath *rightBody = [UIBezierPath bezierPath];
+            [rightBody moveToPoint:CGPointMake(8.8, 18.8)];
+            [rightBody addCurveToPoint:CGPointMake(20.6, 18.8)
+                         controlPoint1:CGPointMake(8.8, 10.6)
+                         controlPoint2:CGPointMake(20.6, 10.6)];
+            [rightBody closePath];
+
+            if (selected) {
+                [leftHead fill];
+                [leftBody fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                rightHead.lineWidth = 2.2;
+                rightBody.lineWidth = 2.4;
+                [rightHead stroke];
+                [rightBody stroke];
+                CGContextRestoreGState(cg);
+                [rightHead fill];
+                [rightBody fill];
+            } else {
+                leftHead.lineWidth = 1.8;
+                leftBody.lineWidth = 1.8;
+                rightHead.lineWidth = 1.9;
+                rightBody.lineWidth = 1.9;
+                leftBody.lineJoinStyle = kCGLineJoinRound;
+                rightBody.lineJoinStyle = kCGLineJoinRound;
+                [leftHead stroke];
+                [leftBody stroke];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [rightHead fill];
+                [rightBody fill];
+                CGContextRestoreGState(cg);
+                [rightHead stroke];
+                [rightBody stroke];
+            }
+            break;
+        }
+        case 3: { // Bilibili Profile Solid-Disc Cutout Avatar (exact 图三 #3 我的)
+            CGRect discRect = CGRectMake(2.6, 1.6, 18.8, 18.8);
+            UIBezierPath *disc = [UIBezierPath bezierPathWithOvalInRect:discRect];
+            UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(9.0, 5.6, 6.0, 6.0)];
+            UIBezierPath *body = [UIBezierPath bezierPath];
+            [body moveToPoint:CGPointMake(5.8, 19.6)];
+            [body addCurveToPoint:CGPointMake(18.2, 19.6)
+                    controlPoint1:CGPointMake(6.4, 12.6)
+                    controlPoint2:CGPointMake(17.6, 12.6)];
+            [body closePath];
+            if (selected) {
+                [disc fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [disc addClip];
+                [head fill];
+                [body fill];
+                CGContextRestoreGState(cg);
+            } else {
+                disc.lineWidth = sw;
+                [disc stroke];
+                CGContextSaveGState(cg);
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectInset(discRect, 1.0, 1.0)] addClip];
+                [head fill];
+                [body fill];
+                CGContextRestoreGState(cg);
+            }
+            break;
+        }
+        case 4: { // Bilibili-style chunky Shopping Bag
+            UIBezierPath *bag = FQXDockShoppingBagBody(CGRectMake(3.6, 6.2, 16.8, 13.4), 4.0);
+            UIBezierPath *handle = FQXDockShoppingBagHandle(12.0, 1.6, 6.2, 3.8);
+            bag.lineWidth = sw;
+            handle.lineWidth = sw;
+            handle.lineCapStyle = kCGLineCapRound;
+            [handle stroke];
+            if (selected) {
+                [bag fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                UIBezierPath *dotL = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.8, 10.6, 2.2, 2.2)];
+                UIBezierPath *dotR = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(14.0, 10.6, 2.2, 2.2)];
+                [dotL fill];
+                [dotR fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [bag stroke];
+            }
+            break;
+        }
+        default: { // Bilibili-style rounded speech bubble
+            UIBezierPath *bub = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.8, 3.0, 18.4, 14.2) cornerRadius:5.0];
+            bub.lineWidth = sw;
+            if (selected) {
+                [bub fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.6, 8.9, 2.4, 2.4)] fill];
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(14.0, 8.9, 2.4, 2.4)] fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [bub stroke];
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(7.6, 8.9, 2.2, 2.2)] fill];
+                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(14.2, 8.9, 2.2, 2.2)] fill];
+            }
+            break;
+        }
+    }
+}
+
+static void FQXDrawTikTokDockIcon(CGContextRef cg, NSInteger slot, BOOL selected, UIColor *color) {
+    CGFloat sw = 1.95;
+    [color setFill];
+    [color setStroke];
+    switch (slot) {
+        case 0: { // TikTok Home: geometric house with centered vertical pill door cutout (exact 图四 #1)
+            UIBezierPath *house = [UIBezierPath bezierPath];
+            [house moveToPoint:CGPointMake(12.0, 2.2)];
+            [house addLineToPoint:CGPointMake(20.6, 9.4)];
+            [house addQuadCurveToPoint:CGPointMake(20.6, 10.6) controlPoint:CGPointMake(21.0, 9.8)];
+            [house addLineToPoint:CGPointMake(20.6, 18.2)];
+            [house addQuadCurveToPoint:CGPointMake(18.8, 19.9) controlPoint:CGPointMake(20.6, 19.9)];
+            [house addLineToPoint:CGPointMake(5.2, 19.9)];
+            [house addQuadCurveToPoint:CGPointMake(3.4, 18.2) controlPoint:CGPointMake(3.4, 19.9)];
+            [house addLineToPoint:CGPointMake(3.4, 10.6)];
+            [house addQuadCurveToPoint:CGPointMake(3.4, 9.4) controlPoint:CGPointMake(3.0, 9.8)];
+            [house closePath];
+            house.lineWidth = sw;
+            house.lineJoinStyle = kCGLineJoinRound;
+            house.lineCapStyle = kCGLineCapRound;
+            UIBezierPath *pill = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(10.55, 11.4, 2.9, 5.8) cornerRadius:1.45];
+            if (selected) {
+                [house fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [pill fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [house stroke];
+                [pill fill];
+            }
+            break;
+        }
+        case 1: { // TikTok Chromatic Play Capsule (iconic 图四 #3 cyan + magenta edges with play cutout)
+            CGRect core = CGRectMake(3.8, 4.0, 16.4, 14.0);
+            CGFloat cr = 4.6;
+            UIColor *cyan = [UIColor colorWithRed:37.0/255.0 green:244.0/255.0 blue:238.0/255.0 alpha:(selected ? 1.0 : 0.78)];
+            UIColor *magenta = [UIColor colorWithRed:254.0/255.0 green:44.0/255.0 blue:85.0/255.0 alpha:(selected ? 1.0 : 0.78)];
+            CGFloat offset = selected ? 1.9 : 1.45;
+            UIBezierPath *leftEdge = [UIBezierPath bezierPathWithRoundedRect:CGRectOffset(core, -offset, 0.0) cornerRadius:cr];
+            UIBezierPath *rightEdge = [UIBezierPath bezierPathWithRoundedRect:CGRectOffset(core, offset, 0.0) cornerRadius:cr];
+            UIBezierPath *centerBox = [UIBezierPath bezierPathWithRoundedRect:core cornerRadius:cr];
+            UIBezierPath *play = FQXDockRoundedPlayTriangle(12.2, 11.0, 5.8, 6.6);
+            if (selected) {
+                [cyan setFill];
+                [leftEdge fill];
+                [magenta setFill];
+                [rightEdge fill];
+                [color setFill];
+                [centerBox fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [play fill];
+                CGContextRestoreGState(cg);
+            } else {
+                [cyan setStroke];
+                leftEdge.lineWidth = 1.7;
+                [leftEdge stroke];
+                [magenta setStroke];
+                rightEdge.lineWidth = 1.7;
+                [rightEdge stroke];
+                [color setStroke];
+                centerBox.lineWidth = 1.85;
+                [centerBox stroke];
+                play.lineWidth = 1.65;
+                play.lineJoinStyle = kCGLineJoinRound;
+                [play stroke];
+            }
+            break;
+        }
+        case 2: { // TikTok Inbox Box with bottom center pointer & horizontal dash (exact 图四 #4)
+            UIBezierPath *box = [UIBezierPath bezierPath];
+            [box moveToPoint:CGPointMake(6.6, 2.8)];
+            [box addLineToPoint:CGPointMake(17.4, 2.8)];
+            [box addQuadCurveToPoint:CGPointMake(20.4, 5.8) controlPoint:CGPointMake(20.4, 2.8)];
+            [box addLineToPoint:CGPointMake(20.4, 14.0)];
+            [box addQuadCurveToPoint:CGPointMake(17.4, 17.0) controlPoint:CGPointMake(20.4, 17.0)];
+            [box addLineToPoint:CGPointMake(14.5, 17.0)];
+            [box addLineToPoint:CGPointMake(12.0, 19.7)];
+            [box addLineToPoint:CGPointMake(9.5, 17.0)];
+            [box addLineToPoint:CGPointMake(6.6, 17.0)];
+            [box addQuadCurveToPoint:CGPointMake(3.6, 14.0) controlPoint:CGPointMake(3.6, 17.0)];
+            [box addLineToPoint:CGPointMake(3.6, 5.8)];
+            [box addQuadCurveToPoint:CGPointMake(6.6, 2.8) controlPoint:CGPointMake(3.6, 2.8)];
+            [box closePath];
+            box.lineWidth = sw;
+            box.lineJoinStyle = kCGLineJoinRound;
+            UIBezierPath *dash = [UIBezierPath bezierPath];
+            [dash moveToPoint:CGPointMake(8.6, 9.9)];
+            [dash addLineToPoint:CGPointMake(15.4, 9.9)];
+            dash.lineWidth = 2.05;
+            dash.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [box fill];
+                CGContextSaveGState(cg);
+                CGContextSetBlendMode(cg, kCGBlendModeClear);
+                [dash stroke];
+                CGContextRestoreGState(cg);
+            } else {
+                [box stroke];
+                [dash stroke];
+            }
+            break;
+        }
+        case 3: { // TikTok Profile: minimalist unringed head + closed arched shoulders (exact 图四 #5)
+            UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(8.4, 2.6, 7.2, 7.2)];
+            UIBezierPath *body = [UIBezierPath bezierPath];
+            [body moveToPoint:CGPointMake(4.4, 18.6)];
+            [body addCurveToPoint:CGPointMake(19.6, 18.6)
+                    controlPoint1:CGPointMake(4.6, 11.4)
+                    controlPoint2:CGPointMake(19.4, 11.4)];
+            [body addQuadCurveToPoint:CGPointMake(18.6, 19.6) controlPoint:CGPointMake(19.6, 19.6)];
+            [body addLineToPoint:CGPointMake(5.4, 19.6)];
+            [body addQuadCurveToPoint:CGPointMake(4.4, 18.6) controlPoint:CGPointMake(4.4, 19.6)];
+            [body closePath];
+            head.lineWidth = sw;
+            body.lineWidth = sw;
+            body.lineJoinStyle = kCGLineJoinRound;
+            if (selected) {
+                [head fill];
+                [body fill];
+            } else {
+                [head stroke];
+                [body stroke];
+            }
+            break;
+        }
+        case 4: { // TikTok-stroke Shopping Bag
+            UIBezierPath *bag = FQXDockShoppingBagBody(CGRectMake(4.0, 6.4, 16.0, 13.0), 2.8);
+            UIBezierPath *handle = FQXDockShoppingBagHandle(12.0, 1.8, 6.4, 3.4);
+            bag.lineWidth = sw;
+            handle.lineWidth = sw;
+            handle.lineCapStyle = kCGLineCapRound;
+            [handle stroke];
+            if (selected) {
+                [bag fill];
+            } else {
+                [bag stroke];
+            }
+            break;
+        }
+        default: { // TikTok Friends: dual geometric people (exact 图四 #2)
+            UIBezierPath *mainHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(5.8, 3.6, 6.0, 6.0)];
+            UIBezierPath *mainBody = [UIBezierPath bezierPath];
+            [mainBody moveToPoint:CGPointMake(3.2, 19.0)];
+            [mainBody addCurveToPoint:CGPointMake(14.4, 19.0)
+                        controlPoint1:CGPointMake(3.4, 11.8)
+                        controlPoint2:CGPointMake(14.2, 11.8)];
+            [mainBody closePath];
+            UIBezierPath *subHead = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(13.8, 5.2, 4.8, 4.8)];
+            UIBezierPath *subBody = [UIBezierPath bezierPath];
+            [subBody moveToPoint:CGPointMake(14.6, 13.0)];
+            [subBody addQuadCurveToPoint:CGPointMake(20.6, 18.8) controlPoint:CGPointMake(20.2, 13.2)];
+            mainHead.lineWidth = 1.85;
+            mainBody.lineWidth = 1.85;
+            subHead.lineWidth = 1.8;
+            subBody.lineWidth = 1.8;
+            mainBody.lineJoinStyle = kCGLineJoinRound;
+            subBody.lineCapStyle = kCGLineCapRound;
+            if (selected) {
+                [subHead fill];
+                [subBody addLineToPoint:CGPointMake(14.2, 18.8)];
+                [subBody closePath];
+                [subBody fill];
+                [mainHead fill];
+                [mainBody fill];
+            } else {
+                [mainHead stroke];
+                [mainBody stroke];
+                [subHead stroke];
+                [subBody stroke];
+            }
+            break;
+        }
+    }
+}
+
+static NSCache<NSString *, UIImage *> *FQXDockCustomGlyphCache(void) {
+    static NSCache<NSString *, UIImage *> *cache = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 64;
+    });
+    return cache;
+}
+
+static UIImage *FQXDockCustomStyleGlyph(NSInteger iconStyle, NSString *title, CGFloat symPt, BOOL selected, UIColor *color) {
+    if (iconStyle <= FQXDockIconStyleDefault || !color) return nil;
+    NSInteger slot = FQXDockSlotKindForTitle(title);
+    if (slot < 0) return nil;
+
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) {
+        CGFloat w = 0;
+        if ([color getWhite:&w alpha:&a]) { r = g = b = w; }
+    }
+    NSString *cacheKey = [NSString stringWithFormat:@"%ld|%ld|%.1f|%d|%02x%02x%02x%02x",
+                          (long)iconStyle, (long)slot, symPt, selected ? 1 : 0,
+                          (unsigned)(r * 255.0 + 0.5), (unsigned)(g * 255.0 + 0.5),
+                          (unsigned)(b * 255.0 + 0.5), (unsigned)(a * 255.0 + 0.5)];
+    UIImage *cached = [FQXDockCustomGlyphCache() objectForKey:cacheKey];
+    if (cached) return cached;
+
+    CGFloat scale = MAX(0.75, MIN(1.45, symPt / 19.0));
+    CGSize canvas = CGSizeMake(ceil(24.0 * scale), ceil(22.0 * scale));
+    UIGraphicsImageRendererFormat *fmt = UIGraphicsImageRendererFormat.preferredFormat;
+    fmt.opaque = NO;
+    UIImage *img = [[[UIGraphicsImageRenderer alloc] initWithSize:canvas format:fmt]
+        imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+            CGContextRef cg = ctx.CGContext;
+            CGContextSaveGState(cg);
+            CGFloat ox = (canvas.width - 24.0 * scale) * 0.5;
+            CGFloat oy = (canvas.height - 22.0 * scale) * 0.5;
+            CGContextTranslateCTM(cg, ox, oy);
+            CGContextScaleCTM(cg, scale, scale);
+            if (iconStyle == FQXDockIconStyleInstagram) {
+                FQXDrawInstagramDockIcon(cg, slot, selected, color);
+            } else if (iconStyle == FQXDockIconStyleBilibili) {
+                FQXDrawBilibiliDockIcon(cg, slot, selected, color);
+            } else if (iconStyle == FQXDockIconStyleTikTok) {
+                FQXDrawTikTokDockIcon(cg, slot, selected, color);
+            }
+            CGContextRestoreGState(cg);
+        }];
+    UIImage *orig = [img imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    if (orig) [FQXDockCustomGlyphCache() setObject:orig forKey:cacheKey];
+    return orig;
+}
+
+static UIImage *FQXDockGlyph(NSString *title, UIButton *sourceButton, CGFloat symPt, BOOL selected, UIColor *color) {
+    NSInteger iconStyle = FQXCurrentDockIconStyle();
+    if (iconStyle != FQXDockIconStyleDefault) {
+        UIImage *custom = FQXDockCustomStyleGlyph(iconStyle, title, symPt, selected, color);
+        if (custom) return custom;
+    }
     NSString *symName = FQXDockSymbolNameForTitle(title, selected);
     UIImage *icon = nil;
     if (symName) {
@@ -2225,6 +3614,22 @@ static UIImage *FQXDockItemImage(NSString *title,
                 imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
         }
     }
+    return icon;
+}
+
+static UIImage *FQXDockItemImage(NSString *title,
+                                 UIButton *sourceButton,
+                                 NSInteger displayMode,
+                                 CGFloat iconPointSize,
+                                 BOOL selected,
+                                 UIColor *color) {
+    // displayMode: 0 = icon + text, 1 = icons only, 2 = text only
+    if (displayMode == 2) {
+        return FQXDockTitleImage(title, color, selected);
+    }
+    BOOL iconsOnly = (displayMode == 1);
+    CGFloat symPt = iconsOnly ? MAX(16.0, MIN(26.0, iconPointSize * 0.72)) : 19.0;
+    UIImage *icon = FQXDockGlyph(title, sourceButton, symPt, selected, color);
     if (iconsOnly) {
         return icon ?: FQXDockTitleImage(title, color, selected);
     }
@@ -2308,6 +3713,18 @@ static void FQXEnforceNativeProxyNeutralized(UIVisualEffectView *proxy) {
     FQXSetBackdropContentHidden(proxy.contentView, YES);
 }
 
+static BOOL FQXViewVisibleToWindow(UIView *view) {
+    if (!view || !view.window) return NO;
+    UIWindow *win = view.window;
+    UIView *cur = view;
+    for (int depth = 0; depth < 32 && cur; ++depth) {
+        if (cur.hidden || cur.alpha <= 0.0) return NO;
+        if (cur == win) return YES;
+        cur = cur.superview;
+    }
+    return NO;
+}
+
 static void FQXSetDockMaterialOwner(UIView *bar,
                                     UIVisualEffectView *proxy,
                                     FQXDockMaterialOwner owner,
@@ -2342,7 +3759,11 @@ static void FQXSetDockMaterialOwner(UIView *bar,
         objc_setAssociatedObject(proxy, FQXProxySuppressDiagLoggedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (prevOwner != FQXDockMaterialOwnerProxy) {
             objc_setAssociatedObject(proxy, FQXUnifiedClearDockKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [proxy setNeedsLayout];
+            // Only dirty proxy layout when visible to window; dirtying an alpha==0/hidden
+            // SSTabBar during LXrestore/teardown would re-enter Lrepair at 250Hz and freeze UI.
+            if (FQXViewVisibleToWindow(proxy)) {
+                [proxy setNeedsLayout];
+            }
         }
     } else {
         if (!proxy.userInteractionEnabled) proxy.userInteractionEnabled = YES;
@@ -2421,6 +3842,78 @@ static void HookVisualEffectWindowForProxyGuard(UIVisualEffectView *view, SEL cm
     }
 }
 
+@class FQXTabBarInteraction;
+
+static FQXDockCollapseMode FQXCurrentDockCollapseMode(void) {
+    return (FQXDockCollapseMode)((FQXFastDockFlags() >> 1) & 0x7u);
+}
+
+static BOOL FQXFeedMotionSupported(void) {
+    static BOOL isPhone = NO;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        isPhone = (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone);
+    });
+    return isPhone && ((FQXFastDockFlags() & 1u) != 0u);
+}
+
+@interface FQXFeedDockSlotView : UIView
+@property(nonatomic, strong) UIImageView *iconView;
+@property(nonatomic, strong) UILabel *captionLabel;
+@property(nonatomic) NSUInteger slotIndex;
+@property(nonatomic) CGFloat restOffsetX;
+@property(nonatomic) CGFloat restSlotWidth;
+@property(nonatomic) CGFloat gripX;
+@property(nonatomic) BOOL hasIcon;
+@property(nonatomic) BOOL hasCaption;
+@property(nonatomic) BOOL isPrimaryTitle;
+@end
+
+@implementation FQXFeedDockSlotView
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.userInteractionEnabled = NO;
+        self.isAccessibilityElement = NO;
+        self.accessibilityElementsHidden = YES;
+        self.backgroundColor = UIColor.clearColor;
+        self.clipsToBounds = NO;
+
+        UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(0.0, 0.0, 28.0, 24.0)];
+        iv.contentMode = UIViewContentModeCenter;
+        iv.userInteractionEnabled = NO;
+        [self addSubview:iv];
+        _iconView = iv;
+
+        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectZero];
+        lbl.textAlignment = NSTextAlignmentCenter;
+        lbl.adjustsFontSizeToFitWidth = YES;
+        lbl.minimumScaleFactor = 0.75;
+        lbl.userInteractionEnabled = NO;
+        lbl.isAccessibilityElement = NO;
+        [self addSubview:lbl];
+        _captionLabel = lbl;
+    }
+    return self;
+}
+@end
+
+@interface FQXFeedSpringTarget : NSObject
+@property(nonatomic, weak) FQXTabBarInteraction *owner;
+- (void)advance:(CADisplayLink *)link;
+@end
+
+@interface FQXDirectDockPanGesture : UIGestureRecognizer <UIGestureRecognizerDelegate> {
+    CGPoint _origin;
+    CGPoint _lastPoint;
+    NSTimeInterval _lastTime;
+    CGFloat _velocityY;
+    BOOL _hasVelocity;
+    DKFeedPanState _pan;
+}
+@property(nonatomic, weak) FQXTabBarInteraction *owner;
+@end
+
 @interface FQXTabBarInteraction : NSObject <UITabBarDelegate, UIGestureRecognizerDelegate> {
 @public
     __weak UIView *_bar;
@@ -2431,7 +3924,9 @@ static void HookVisualEffectWindowForProxyGuard(UIVisualEffectView *view, SEL cm
     NSArray<UIButton *> *_buttons;
     NSHashTable<UIControl *> *_wiredControls;
     UITabBar *_nativeDockBar;
+    UIVisualEffectView *_dockCustomSelectedPill;
     UIStackView *_dockTitleOverlay;
+    UIStackView *_dockIconOverlay;
     UITapGestureRecognizer *_dockTapRescueGesture;
     FQXDetachedDockButtonView *_detachedButton;
     NSArray<NSNumber *> *_capsuleHostIndices;
@@ -2448,11 +3943,69 @@ static void HookVisualEffectWindowForProxyGuard(UIVisualEffectView *view, SEL cm
     CGFloat _dockPlatterMidOffsetY;
     CGFloat _dockLastBarWidth;
     CGRect _dockLastProxyFrame;
+    CGSize _expandedDockFraction;
     CGRect _dockRenderedPlatterRectInBar;
+    CGRect _dockPlatterInBar;
     CGFloat _lastDockLiftY;
     CFTimeInterval _lastNativeTabSelectTime;
     NSUInteger _dockLastItemCount;
     BOOL _nativeDockActive;
+    BOOL _routingHostDockNavigation;
+    FQXDockCollapseMode _appliedCollapseMode;
+    // DYe 2.0.3 unified 240Hz multi-axis physics engine & liquid optics state
+    DKDockMotion _dockMotion;
+    double _feedProgress;
+    double _feedOvertravel;
+    double _grabOvertravel;
+    double _feedDragTarget;
+    BOOL _feedCompact;
+    BOOL _feedFollowing;
+    double _siriaiMaterialProgress;
+    BOOL _siriaiFadingLine;
+    BOOL _siriaiHidesLine;
+    NSUInteger _siriaiFadeGeneration;
+    NSUInteger _feedSessionGeneration;
+    BOOL _siriaiBreathing;
+    double _siriaiBreathTakeoverScale;
+    double _feedLastFrame;
+    BOOL _hasDockPose;
+    DKDisplayedDock _previousDockPose;
+    DKDisplayedDock _lastDockPose;
+    DKDockFrame _submittedDockFrame;
+    double _submittedMaterial;
+    double _submittedBreath;
+    double _gripWindowX;
+    double _gripWidth;
+    double _gripFraction;
+    BOOL _feedBarInteractive;
+    BOOL _feedCameraInteractive;
+    BOOL _feedWasDeferringLayout;
+    BOOL _directDragActive;
+    CGFloat _feedCompactCapsuleWidth;
+    CGFloat _publishedDockTop;
+    BOOL _publishedDockExact;
+    CADisplayLink *_feedDisplayLink;
+    CALayer *_siriaiMinimumFillLayer;
+    NSInteger _siriaiAppliedPalette;
+    double _siriaiFillSheen;
+    CALayer *_dockEdgeShadow;
+    __weak CALayer *_dockLensLayer;
+    CATransform3D _dockLensBase;
+    CATransform3D _dockLensApplied;
+    FQXDirectDockPanGesture *_directDockPan;
+    UIView *_feedContentOverlay;
+    NSArray<FQXFeedDockSlotView *> *_feedDockSlots;
+    CGRect _feedCapsuleAtRest;
+    CGRect _feedDetachedAtRest;
+    CGPoint _feedHostCenterAtRest;
+    CGFloat _feedBaseScaleX;
+    CGFloat _feedBaseScaleY;
+    CGFloat _feedGap;
+    NSUInteger _feedLastSelectedIndex;
+    BOOL _feedControlsHidden;
+    NSString *_feedSlotVisualsSig;
+    BOOL _dockSelectionLensHidden;
+    BOOL _feedNeedsPostMotionSync;
 }
 - (void)syncWithBar:(UIView *)bar
               proxy:(UIVisualEffectView *)proxy
@@ -2470,10 +4023,781 @@ static void HookVisualEffectWindowForProxyGuard(UIVisualEffectView *view, SEL cm
 - (void)syncSelectionExclusivityAnimated:(BOOL)animated;
 - (void)layoutNativeDockInBar:(UIView *)bar proxy:(UIVisualEffectView *)proxy forceMeasure:(BOOL)forceMeasure;
 - (void)setNativeDockVisible:(BOOL)visible restoreProxy:(BOOL)restoreProxy;
+- (BOOL)usesFeedMotion;
+- (BOOL)feedReady;
+- (BOOL)feedCompact;
+- (BOOL)feedPhysicsActive;
+- (BOOL)feedMotionDefersLayout;
+- (CGFloat)currentFeedShown;
+- (BOOL)beginFeedDragAtWindowPoint:(CGPoint)originInWindow caught:(BOOL *)caughtMotion;
+- (void)updateFeedDragTarget:(CGFloat)target
+             rawTranslationY:(CGFloat)rawTranslationY
+                   velocityY:(CGFloat)velocityY
+                     windowX:(CGFloat)windowX
+                   timestamp:(NSTimeInterval)timestamp;
+- (void)endFeedDragCompact:(BOOL)compact velocityY:(CGFloat)velocityY cancelReturn:(BOOL)cancelReturn;
+- (void)setFeedCompact:(BOOL)compact animated:(BOOL)animated;
+- (void)applyFeedMotionExact:(double)progress exact:(BOOL)exact;
+- (void)applyFeedMotion:(double)progress;
+- (void)advanceFeedSpring:(CADisplayLink *)link;
+- (void)reconcileFeedIdle:(BOOL)hasActivePan;
+- (void)refreshForCollapseModeChange;
+- (void)settleFeedMotionImmediate;
 - (void)teardown;
 @end
 
+@implementation FQXFeedSpringTarget
+- (void)advance:(CADisplayLink *)link {
+    FQXTabBarInteraction *owner = self.owner;
+    if (!owner) {
+        [link invalidate];
+        return;
+    }
+    [owner advanceFeedSpring:link];
+}
+@end
+
 static NSHashTable<FQXTabBarInteraction *> *FQXTrackedDockInteractions(void);
+static FQXTabBarInteraction *FQXActiveDockInteractionForBar(UIView *bar);
+static BOOL FQXLiveDockTopInWindowForBar(UIView *bar, CGFloat *outTopY);
+static void FQXNotifyDramaControlsOfDockTopChange(UIView *bar);
+static BOOL FQXVideoBackdropSingleList(UIViewController *owner);
+static BOOL FQXVideoBackdropHasTransition(UIViewController *owner);
+static BOOL FQXHasVisibleCommentSheetInWindow(UIWindow *window, UIViewController *excludingVC);
+static BOOL FQXIsBarHiddenByComment(UIView *bar);
+
+static BOOL FQXHasVisibleOverlaySheetInWindow(UIWindow *window) {
+    if (!window) return NO;
+    if (FQXHasVisibleCommentSheetInWindow(window, nil)) return YES;
+    Class transCls = objc_lookUpClass("FQVTransitionView");
+    Class epCls = objc_lookUpClass("SSShortVideoEpisodesViewController");
+    if (!transCls && !epCls) return NO;
+    for (UIView *sub in window.subviews) {
+        if (sub.hidden || sub.alpha <= 0.02) continue;
+        if (!CGRectIntersectsRect(sub.frame, window.bounds)) continue;
+        if (transCls && [sub isKindOfClass:transCls] && CGRectGetHeight(sub.bounds) > 100.0) return YES;
+        if (epCls) {
+            UIResponder *r = sub.nextResponder;
+            if ([r isKindOfClass:epCls]) return YES;
+        }
+    }
+    return NO;
+}
+
+static const char FQXK_FQXFeedPanTargetAttachedKey = 0;
+#define FQXFeedPanTargetAttachedKey ((const void *)&FQXK_FQXFeedPanTargetAttachedKey)
+
+@interface FQXFeedDockPanController : NSObject {
+    NSHashTable<UIScrollView *> *_trackedCollections;
+    __weak UIPanGestureRecognizer *_feedPan;
+    __weak UIPanGestureRecognizer *_feedPendingPan;
+    __weak UIPanGestureRecognizer *_invalidatedFeedPan;
+    __weak UIWindow *_feedPendingWindow;
+    __weak FQXTabBarInteraction *_activeInteraction;
+    FQXDockCollapseMode _feedMode;
+    DKFeedPanState _panState;
+    CGPoint _feedPanOrigin;
+    CGFloat _feedStartOffsetY;
+    BOOL _feedPendingFromChanged;
+    __weak UITouch *_contact;
+    __weak UITouch *_panTouch;
+    __weak UIScrollView *_contactScroll;
+    __weak FQXTabBarInteraction *_contactInteraction;
+    CGPoint _contactOrigin;
+    NSTimeInterval _contactTime;
+    CGFloat _contactProgress;
+    BOOL _contactDriving;
+    BOOL _contactCaught;
+    CFTimeInterval _lastOverlayCheckTime;
+    CFTimeInterval _lastWindowScanTime;
+}
++ (instancetype)shared;
+- (void)syncCollectionView:(UIScrollView *)scroll;
+- (void)prepareForTouchOnView:(UIView *)leaf;
+- (void)observeTouchEvent:(UIEvent *)event inWindow:(UIWindow *)window;
+- (BOOL)hasActiveFeedPan;
+- (void)clearStaleFeedPanIfNeeded;
+- (void)scanWindowsForMountedCollections;
+- (void)resetFeedGesture;
+- (void)cancelActivePan;
+- (void)cancelFeedPan:(UIPanGestureRecognizer *)pan;
+@end
+
+@implementation FQXFeedDockPanController
+
++ (instancetype)shared {
+    static FQXFeedDockPanController *instance;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ instance = [FQXFeedDockPanController new]; });
+    return instance;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _trackedCollections = [NSHashTable weakObjectsHashTable];
+        DKFeedPanReset(&_panState, 0, 0, 0.0);
+    }
+    return self;
+}
+
+- (void)endContact {
+    BOOL releaseDock = _contactDriving;
+    FQXTabBarInteraction *inter = _contactInteraction;
+    _contactDriving = NO;
+    _contactCaught = NO;
+    _contact = nil;
+    _contactScroll = nil;
+    _contactInteraction = nil;
+    if (releaseDock && inter) {
+        [inter endFeedDragCompact:[inter feedCompact] velocityY:0.0 cancelReturn:YES];
+    }
+}
+
+- (void)resetFeedGesture {
+    [self endContact];
+    _panTouch = nil;
+    UIPanGestureRecognizer *pan = _feedPan ?: _feedPendingPan;
+    if (pan && (pan.state == UIGestureRecognizerStateBegan || pan.state == UIGestureRecognizerStateChanged)) {
+        _invalidatedFeedPan = pan;
+    }
+    _feedPan = nil;
+    _feedPendingPan = nil;
+    _feedPendingWindow = nil;
+    _activeInteraction = nil;
+    _feedPanOrigin = CGPointZero;
+    _feedStartOffsetY = 0.0;
+    _feedPendingFromChanged = NO;
+    DKFeedPanReset(&_panState, 0, 0, 0.0);
+}
+
+- (BOOL)ignoreInvalidatedFeedPan:(UIPanGestureRecognizer *)pan {
+    if (_invalidatedFeedPan != pan) return NO;
+    if (pan.state != UIGestureRecognizerStateBegan) return YES;
+    _invalidatedFeedPan = nil;
+    return NO;
+}
+
+- (BOOL)hasActiveFeedPan {
+    if (_contactDriving && _contact) return YES;
+    UIPanGestureRecognizer *pan = _feedPan;
+    if (!pan) return NO;
+    UIGestureRecognizerState state = pan.state;
+    return state == UIGestureRecognizerStateBegan || state == UIGestureRecognizerStateChanged;
+}
+
+- (void)cancelActivePan {
+    UIPanGestureRecognizer *active = _feedPan;
+    if (active) {
+        [self cancelFeedPan:active];
+        return;
+    }
+    [self resetFeedGesture];
+}
+
+- (void)cancelFeedPan:(UIPanGestureRecognizer *)pan {
+    if (_contactScroll && pan == _contactScroll.panGestureRecognizer) [self endContact];
+    if (_feedPendingPan == pan) [self resetFeedGesture];
+    if (_feedPan != pan) return;
+    FQXTabBarInteraction *inter = _activeInteraction;
+    BOOL startedCompact = (_panState.startedCompact != 0);
+    [self resetFeedGesture];
+    if (inter) {
+        [inter endFeedDragCompact:startedCompact velocityY:0.0 cancelReturn:YES];
+    }
+}
+
+- (void)clearStaleFeedPanIfNeeded {
+    if (_contactDriving && !_contact) [self endContact];
+    UIPanGestureRecognizer *active = _feedPan;
+    if (active) {
+        UIGestureRecognizerState st = active.state;
+        BOOL alive = (st == UIGestureRecognizerStateBegan || st == UIGestureRecognizerStateChanged) &&
+                     active.view.window != nil;
+        if (!alive) {
+            [self cancelFeedPan:active];
+        }
+    }
+    UIPanGestureRecognizer *pending = _feedPendingPan;
+    if (pending) {
+        UIGestureRecognizerState pst = pending.state;
+        BOOL alive = (pst == UIGestureRecognizerStateBegan || pst == UIGestureRecognizerStateChanged) &&
+                     pending.view.window != nil;
+        if (!alive) {
+            _feedPendingPan = nil;
+            _feedPendingWindow = nil;
+        }
+    }
+}
+
+- (void)prepareForTouchOnView:(UIView *)leaf {
+    if (!leaf) return;
+    [self clearStaleFeedPanIfNeeded];
+    for (UIView *cur = leaf; cur; cur = cur.superview) {
+        if ([cur isKindOfClass:UIScrollView.class] && ![cur isKindOfClass:UITextView.class] && cur.window) {
+            UIScrollView *sv = (UIScrollView *)cur;
+            UIPanGestureRecognizer *pan = sv.panGestureRecognizer;
+            if (pan && !objc_getAssociatedObject(pan, FQXFeedPanTargetAttachedKey)) {
+                [pan addTarget:self action:@selector(handleFeedPan:)];
+                objc_setAssociatedObject(pan, FQXFeedPanTargetAttachedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                [_trackedCollections addObject:sv];
+            }
+        }
+    }
+}
+
+- (void)observeTouchEvent:(UIEvent *)event inWindow:(UIWindow *)window {
+    if (!event || !window || event.type != UIEventTypeTouches) return;
+    NSSet<UITouch *> *winTouches = [event touchesForWindow:window];
+    if (winTouches.count != 1) {
+        if (_contact || _contactDriving) [self endContact];
+        return;
+    }
+    UITouch *touch = winTouches.anyObject;
+    if (!touch) return;
+    UITouchPhase phase = touch.phase;
+
+    if (phase == UITouchPhaseBegan) {
+        [self prepareForTouchOnView:touch.view];
+        _panTouch = touch;
+        if (_contact || _contactDriving) [self endContact];
+        if (_feedPan != nil) return;
+        FQXDockCollapseMode mode = FQXCurrentDockCollapseMode();
+        if (!FQXFeedMotionSupported() || !FQXDockCollapseModeUsesFeedMotion(mode)) return;
+        for (UIView *cur = touch.view; cur; cur = cur.superview) {
+            if ([cur isKindOfClass:UIScrollView.class] && ![cur isKindOfClass:UITextView.class] && cur.window == window) {
+                UIScrollView *sv = (UIScrollView *)cur;
+                FQXTabBarInteraction *inter = nil;
+                BOOL waiting = NO;
+                if ([self canTrackFeed:sv mode:mode outInteraction:&inter waitingForMount:&waiting] &&
+                    inter && !inter->_directDragActive && [inter feedReady]) {
+                    _contact = touch;
+                    _contactScroll = sv;
+                    _contactInteraction = inter;
+                    _contactOrigin = [touch locationInView:window];
+                    _contactTime = touch.timestamp;
+                    _contactDriving = NO;
+                    _contactCaught = NO;
+                    break;
+                }
+            }
+        }
+        return;
+    }
+
+    if (!_contact || _contact != touch) {
+        if (_contactDriving && (!_contact || phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled)) {
+            [self endContact];
+        }
+        return;
+    }
+    UIScrollView *sv = _contactScroll;
+    FQXTabBarInteraction *inter = _contactInteraction;
+    if (phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled ||
+        !sv || sv.window != window || !inter || ![inter feedReady] || inter->_directDragActive) {
+        [self endContact];
+        return;
+    }
+    UIGestureRecognizerState panState = sv.panGestureRecognizer.state;
+    if (panState == UIGestureRecognizerStateBegan || panState == UIGestureRecognizerStateChanged) return;
+    if (panState != UIGestureRecognizerStatePossible) {
+        [self endContact];
+        return;
+    }
+    if (phase != UITouchPhaseMoved || touch.timestamp <= _contactTime) return;
+    CGPoint point = [touch locationInView:window];
+    CGFloat dx = point.x - _contactOrigin.x;
+    CGFloat dy = point.y - _contactOrigin.y;
+    if (fabs(dx) > 3.0 && !DKFeedVerticalContact(dx, dy)) {
+        [self endContact];
+        return;
+    }
+    if (!_contactDriving && !DKFeedVerticalContact(dx, dy)) return;
+    for (UIGestureRecognizer *gr in touch.gestureRecognizers) {
+        if (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged) {
+            [self endContact];
+            return;
+        }
+    }
+    if (!_contactDriving) {
+        BOOL caught = NO;
+        if (![inter beginFeedDragAtWindowPoint:_contactOrigin caught:&caught]) {
+            [self endContact];
+            return;
+        }
+        _contactDriving = YES;
+        _contactCaught = caught;
+        _contactProgress = [inter currentFeedShown];
+    }
+    NSTimeInterval dt = touch.timestamp - _contactTime;
+    CGFloat velocity = (dt > 0.0) ? ((point.y - [touch previousLocationInView:window].y) / dt) : 0.0;
+    _contactTime = touch.timestamp;
+    [inter updateFeedDragTarget:_contactProgress
+                rawTranslationY:dy
+                      velocityY:velocity
+                        windowX:point.x
+                      timestamp:touch.timestamp];
+}
+
+- (void)syncCollectionView:(UIScrollView *)scroll {
+    if (![scroll isKindOfClass:UIScrollView.class] || [scroll isKindOfClass:UITextView.class]) return;
+    UIPanGestureRecognizer *pan = scroll.panGestureRecognizer;
+    if (!pan) return;
+    if (scroll.window) {
+        if (!objc_getAssociatedObject(pan, FQXFeedPanTargetAttachedKey)) {
+            [pan addTarget:self action:@selector(handleFeedPan:)];
+            objc_setAssociatedObject(pan, FQXFeedPanTargetAttachedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [_trackedCollections addObject:scroll];
+        }
+    } else {
+        if (objc_getAssociatedObject(pan, FQXFeedPanTargetAttachedKey)) {
+            [pan removeTarget:self action:@selector(handleFeedPan:)];
+            objc_setAssociatedObject(pan, FQXFeedPanTargetAttachedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        [self cancelFeedPan:pan];
+    }
+}
+
+static void FQXCollectMountedFeedScrollViews(UIView *root, NSMutableArray<UIScrollView *> *out, NSInteger depth) {
+    if (!root || depth > 36) return;
+    if ([root isKindOfClass:UIScrollView.class] && ![root isKindOfClass:UITextView.class]) {
+        [out addObject:(UIScrollView *)root];
+    }
+    for (UIView *sub in root.subviews) {
+        FQXCollectMountedFeedScrollViews(sub, out, depth + 1);
+    }
+}
+
+- (void)scanWindowsForMountedCollections {
+    if (_feedPan != nil) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now - _lastWindowScanTime < 0.30) return;
+    _lastWindowScanTime = now;
+    NSMutableArray<UIScrollView *> *found = [NSMutableArray array];
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *win in ((UIWindowScene *)scene).windows) {
+            if (win.hidden || win.alpha <= 0.01) continue;
+            FQXCollectMountedFeedScrollViews(win, found, 0);
+        }
+    }
+    for (UIScrollView *scroll in found) {
+        [self syncCollectionView:scroll];
+    }
+}
+
+static BOOL FQXControllerNameBlocksFeedDockMotion(NSString *name) {
+    if (!name.length) return NO;
+    return [name containsString:@"SideBar"] ||
+           [name containsString:@"Comment"] ||
+           [name containsString:@"Episode"] ||
+           [name containsString:@"Share"] ||
+           [name containsString:@"Search"] ||
+           [name containsString:@"Detail"] ||
+           [name containsString:@"Reader"] ||
+           [name containsString:@"AudioPlay"] ||
+           [name containsString:@"Setting"] ||
+           [name containsString:@"Alert"] ||
+           [name containsString:@"Popover"] ||
+           [name hasPrefix:@"FQX"] ||
+           [name hasPrefix:@"FanqieX"];
+}
+
+- (BOOL)canTrackFeed:(UIScrollView *)feed
+                mode:(FQXDockCollapseMode)mode
+      outInteraction:(FQXTabBarInteraction **)outInteraction
+     waitingForMount:(BOOL *)waitingForMount {
+    if (waitingForMount) *waitingForMount = NO;
+    if (outInteraction) *outInteraction = nil;
+    if (!FQXFeedMotionSupported() || !FQXDockCollapseModeUsesFeedMotion(mode)) return NO;
+    if (!feed || [feed isKindOfClass:UITextView.class] || feed.hidden || feed.alpha <= 0.01) return NO;
+    UIWindow *win = feed.window;
+    if (!win || !feed.isScrollEnabled) return NO;
+    CGRect winBounds = win.bounds;
+    if (CGRectGetWidth(winBounds) >= CGRectGetHeight(winBounds)) return NO;
+    CGRect feedInWin = [feed convertRect:feed.bounds toView:win];
+
+    Class listCls = objc_lookUpClass("FQVShortVideoListViewController");
+    Class seriesFeedCls = objc_lookUpClass("SSVideoSeriesFeedViewController");
+    Class tbcCls = objc_lookUpClass("SSTabBarController");
+    Class tabBarCls = objc_lookUpClass("SSTabBar");
+    UIViewController *nearestVC = nil;
+    UIViewController *listOwner = nil;
+    UIViewController *pinchOwner = nil;
+    UIViewController *tbc = nil;
+    for (UIResponder *resp = feed.nextResponder; resp; resp = resp.nextResponder) {
+        if (!nearestVC && [resp isKindOfClass:UIViewController.class]) {
+            nearestVC = (UIViewController *)resp;
+        }
+        if (!listOwner && listCls && [resp isKindOfClass:listCls]) {
+            listOwner = (UIViewController *)resp;
+        }
+        if (!pinchOwner && seriesFeedCls && [resp isKindOfClass:seriesFeedCls]) {
+            pinchOwner = (UIViewController *)resp;
+        }
+        if (tbcCls && [resp isKindOfClass:tbcCls]) {
+            tbc = (UIViewController *)resp;
+            break;
+        }
+    }
+    if (!nearestVC || !tbc) return NO;
+    if (listOwner) {
+        if (FQXVideoBackdropSingleList(listOwner) || FQXVideoBackdropHasTransition(listOwner)) {
+            return NO;
+        }
+        id effPinchOwner = pinchOwner ?: listOwner;
+        if (effPinchOwner && [objc_getAssociatedObject(effPinchOwner, FQXPinchPureCleanActiveKey) boolValue]) {
+            return NO;
+        }
+    }
+    BOOL selectedRoot = NO;
+    for (UIViewController *cur = listOwner ?: nearestVC; cur; cur = cur.parentViewController) {
+        if (cur.presentedViewController != nil) return NO;
+        NSString *curName = NSStringFromClass(cur.class) ?: @"";
+        if (cur != tbc && FQXControllerNameBlocksFeedDockMotion(curName)) return NO;
+        UIViewController *parent = cur.parentViewController;
+        if ([parent isKindOfClass:UINavigationController.class] &&
+            ((UINavigationController *)parent).viewControllers.firstObject != cur) {
+            return NO;
+        }
+        if (parent == tbc) {
+            UIViewController *selVC = FQXObjGet(tbc, "selectedViewController");
+            if (cur == selVC && tbc.presentedViewController == nil) selectedRoot = YES;
+            break;
+        }
+    }
+    if (!selectedRoot) return NO;
+
+    UIView *bar = FQXObjGet(tbc, "customTabBar");
+    if (!bar || (tabBarCls && ![bar isKindOfClass:tabBarCls])) return NO;
+    if (!bar.window) {
+        if (waitingForMount) *waitingForMount = YES;
+        return NO;
+    }
+    if (bar.window != win || FQXIsBarHiddenByComment(bar) || FQXHasVisibleOverlaySheetInWindow(win)) {
+        return NO;
+    }
+    for (UIView *v = bar; v; v = v.superview) {
+        if (v.hidden || v.alpha <= 0.01) return NO;
+    }
+    CGRect barInWin = [bar convertRect:bar.bounds toView:win];
+    UIEdgeInsets insets = feed.adjustedContentInset;
+    if (!DKFeedScrollGeometryEligible(CGRectGetWidth(winBounds),
+                                      CGRectGetHeight(winBounds),
+                                      CGRectGetMinX(feedInWin),
+                                      CGRectGetWidth(feedInWin),
+                                      CGRectGetHeight(feedInWin),
+                                      CGRectGetWidth(feed.bounds),
+                                      CGRectGetHeight(feed.bounds),
+                                      feed.contentSize.width,
+                                      feed.contentSize.height,
+                                      insets.top,
+                                      insets.bottom,
+                                      feed.alwaysBounceVertical ? 1 : 0,
+                                      CGRectGetMinX(barInWin),
+                                      CGRectGetWidth(barInWin))) {
+        return NO;
+    }
+    FQXTabBarInteraction *inter = FQXActiveDockInteractionForBar(bar);
+    if (!inter || !inter->_nativeDockBar || !inter->_nativeDockBar.window) {
+        if (waitingForMount) *waitingForMount = YES;
+        return NO;
+    }
+    if (CGRectIsEmpty(inter->_feedCapsuleAtRest)) {
+        [bar setNeedsLayout];
+        [bar layoutIfNeeded];
+        if (CGRectIsEmpty(inter->_feedCapsuleAtRest)) {
+            if (waitingForMount) *waitingForMount = YES;
+            return NO;
+        }
+    }
+    if (outInteraction) *outInteraction = inter;
+    return YES;
+}
+
+- (void)handleFeedPan:(UIPanGestureRecognizer *)pan {
+    if ([self ignoreInvalidatedFeedPan:pan]) return;
+    UIScrollView *scroll = [pan.view isKindOfClass:UIScrollView.class] ? (UIScrollView *)pan.view : nil;
+    if (!scroll) return;
+    UIGestureRecognizerState state = pan.state;
+    FQXDockCollapseMode mode = FQXCurrentDockCollapseMode();
+    BOOL adoptingOnChanged = (state == UIGestureRecognizerStateChanged && !_feedPan && !_feedPendingPan);
+    if (state == UIGestureRecognizerStateBegan || adoptingOnChanged) {
+        if (!FQXFeedMotionSupported() || !FQXDockCollapseModeUsesFeedMotion(mode)) {
+            return;
+        }
+        if (_feedPan && _feedPan != pan) {
+            [self clearStaleFeedPanIfNeeded];
+            if (_feedPan && _feedPan != pan) return;
+        }
+        _feedPendingPan = pan;
+        _feedPendingWindow = scroll.window;
+        _feedMode = mode;
+        _feedStartOffsetY = scroll.contentOffset.y;
+        _feedPendingFromChanged = adoptingOnChanged;
+    }
+    if (_feedPendingPan == pan) {
+        if ((state != UIGestureRecognizerStateBegan &&
+             state != UIGestureRecognizerStateChanged &&
+             state != UIGestureRecognizerStateEnded) ||
+            mode != _feedMode || scroll.window != _feedPendingWindow) {
+            [self resetFeedGesture];
+            return;
+        }
+        BOOL waiting = NO;
+        FQXTabBarInteraction *inter = nil;
+        if (![self canTrackFeed:scroll mode:mode outInteraction:&inter waitingForMount:&waiting]) {
+            if (!waiting || state == UIGestureRecognizerStateEnded) [self resetFeedGesture];
+            return;
+        }
+        if (inter->_directDragActive) {
+            [self resetFeedGesture];
+            return;
+        }
+        BOOL handoff = (_contactDriving && _contactScroll == scroll && _contactInteraction == inter);
+        if (!handoff) [self endContact];
+        BOOL caughtMotion = handoff ? _contactCaught : NO;
+        CGPoint currentTranslation = [pan translationInView:scroll.window];
+        CGPoint location = [pan locationInView:scroll.window];
+        CGPoint origin = CGPointMake(location.x - currentTranslation.x, location.y - currentTranslation.y);
+        BOOL began = handoff ? YES : [inter beginFeedDragAtWindowPoint:origin caught:&caughtMotion];
+        if (!began) {
+            if (state == UIGestureRecognizerStateEnded) [self resetFeedGesture];
+            return;
+        }
+        BOOL anchorOrigin = (state != UIGestureRecognizerStateEnded) &&
+                            (caughtMotion || (_feedPendingFromChanged && fabs(currentTranslation.y) > DKFeedDragStroke));
+        _feedPendingPan = nil;
+        _feedPendingWindow = nil;
+        _feedPendingFromChanged = NO;
+        _feedPan = pan;
+        _activeInteraction = inter;
+        _lastOverlayCheckTime = CACurrentMediaTime();
+        BOOL startedCompact = [inter feedCompact];
+        DKFeedPanReset(&_panState, startedCompact ? 1 : 0, caughtMotion ? 1 : 0, [inter currentFeedShown]);
+        _feedPanOrigin = anchorOrigin ? currentTranslation : CGPointZero;
+        if (handoff) {
+            _feedPanOrigin = CGPointMake(currentTranslation.x - (location.x - _contactOrigin.x),
+                                         currentTranslation.y - (location.y - _contactOrigin.y));
+            _contactDriving = NO;
+        }
+        [self endContact];
+    }
+
+    if (_feedPan != pan) return;
+    UIWindow *window = scroll.window;
+    FQXTabBarInteraction *inter = _activeInteraction;
+    BOOL overlayBlocked = NO;
+    if (window && state == UIGestureRecognizerStateChanged) {
+        CFTimeInterval now = CACurrentMediaTime();
+        if (now - _lastOverlayCheckTime >= 0.25) {
+            _lastOverlayCheckTime = now;
+            overlayBlocked = FQXHasVisibleOverlaySheetInWindow(window);
+        }
+    }
+    if (state == UIGestureRecognizerStateCancelled || state == UIGestureRecognizerStateFailed ||
+        mode != _feedMode || !window || !inter || !inter->_nativeDockActive ||
+        inter->_bar.window != window || !scroll.isScrollEnabled ||
+        FQXIsBarHiddenByComment(inter->_bar) || overlayBlocked) {
+        [self cancelFeedPan:pan];
+        return;
+    }
+
+    BOOL ended = (state == UIGestureRecognizerStateEnded);
+    BOOL siriai = (_feedMode == FQXDockCollapseModeSiriai);
+    CGPoint translation = [pan translationInView:window];
+    translation.x -= _feedPanOrigin.x;
+    translation.y -= _feedPanOrigin.y;
+    CGFloat rawVelY = [pan velocityInView:window].y;
+    CGFloat scrollDeltaY = scroll.contentOffset.y - _feedStartOffsetY;
+    CGFloat shownNow = [inter currentFeedShown];
+
+    DKFeedPanDecision dec = DKFeedPanStep(&_panState, translation.x, translation.y,
+                                          rawVelY, scrollDeltaY, shownNow, ended ? 1 : 0);
+    if (ended) {
+        dec = DKFeedDockEndDecision(&_panState, dec, shownNow, siriai ? 1 : 0);
+        BOOL cancel = (dec.action != DKFeedPanActionCommit);
+        CGFloat relVel = cancel ? rawVelY : (CGFloat)dec.releaseVelocityY;
+        [self resetFeedGesture];
+        [inter endFeedDragCompact:(dec.targetCompact != 0) velocityY:relVel cancelReturn:cancel];
+        return;
+    }
+    if (dec.action == DKFeedPanActionCancel || dec.action == DKFeedPanActionCommit) {
+        BOOL cancel = (dec.action != DKFeedPanActionCommit);
+        CGFloat relVel = cancel ? 0.0 : (CGFloat)dec.releaseVelocityY;
+        [self resetFeedGesture];
+        [inter endFeedDragCompact:(dec.targetCompact != 0) velocityY:relVel cancelReturn:cancel];
+        return;
+    }
+    BOOL macro = (dec.action == DKFeedPanActionUpdate);
+    if (!macro && !DKFeedVerticalContact(translation.x, translation.y) &&
+        (fabs(translation.x) >= 0.12 || fabs(translation.y) >= 0.12)) {
+        return;
+    }
+    CGFloat target = macro ? (CGFloat)DKFeedDockTrackingTarget(&_panState, siriai ? 1 : 0) : (CGFloat)_panState.anchorProgress;
+    UITouch *touch = _panTouch;
+    NSTimeInterval sampledAt = (touch && touch.window == window && touch.timestamp > 0.0)
+        ? touch.timestamp : CACurrentMediaTime();
+    [inter updateFeedDragTarget:target
+                rawTranslationY:translation.y
+                      velocityY:rawVelY
+                        windowX:[pan locationInView:window].x
+                      timestamp:sampledAt];
+}
+
+@end
+
+@implementation FQXDirectDockPanGesture
+
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer {
+    (void)gestureRecognizer;
+    FQXTabBarInteraction *inter = self.owner;
+    return inter != nil && [inter feedReady] && ![[FQXFeedDockPanController shared] hasActiveFeedPan];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldReceiveTouch:(UITouch *)touch {
+    (void)gr;
+    FQXTabBarInteraction *inter = self.owner;
+    if (!inter || ![inter feedReady] || !touch.window) return NO;
+    if ([[FQXFeedDockPanController shared] hasActiveFeedPan]) return NO;
+    return inter->_feedBarInteractive || inter->_feedCameraInteractive;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gr shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    (void)gr; (void)other;
+    return NO;
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesBegan:touches withEvent:event];
+    FQXTabBarInteraction *inter = self.owner;
+    if (touches.count != 1 || !inter || ![inter feedReady] ||
+        [[FQXFeedDockPanController shared] hasActiveFeedPan]) {
+        self.state = (self.state == UIGestureRecognizerStatePossible)
+            ? UIGestureRecognizerStateFailed : UIGestureRecognizerStateCancelled;
+        return;
+    }
+    UITouch *touch = touches.anyObject;
+    _origin = _lastPoint = [touch locationInView:touch.window];
+    _lastTime = touch.timestamp;
+    _velocityY = 0.0;
+    _hasVelocity = NO;
+}
+
+- (void)trackTouch:(UITouch *)touch ended:(BOOL)ended {
+    FQXTabBarInteraction *inter = self.owner;
+    if (!touch || !inter || !touch.window) {
+        if (inter && inter->_directDragActive) {
+            inter->_directDragActive = NO;
+            [inter endFeedDragCompact:(_pan.startedCompact != 0) velocityY:0.0 cancelReturn:YES];
+        }
+        self.state = (self.state == UIGestureRecognizerStatePossible)
+            ? UIGestureRecognizerStateFailed : UIGestureRecognizerStateCancelled;
+        return;
+    }
+    CGPoint point = [touch locationInView:touch.window];
+    CGFloat dx = point.x - _origin.x;
+    CGFloat dy = point.y - _origin.y;
+    CGFloat instantVelY = _velocityY;
+    NSTimeInterval dt = touch.timestamp - _lastTime;
+    if (dt > 0.0) {
+        CGFloat sample = fmax(-2500.0, fmin(2500.0, (point.y - _lastPoint.y) / dt));
+        instantVelY = sample;
+        if (!_hasVelocity) {
+            _velocityY = sample;
+            _hasVelocity = YES;
+        } else {
+            _velocityY += (sample - _velocityY) * (-expm1(-dt / 0.014));
+        }
+        _lastPoint = point;
+        _lastTime = touch.timestamp;
+    }
+
+    if (self.state == UIGestureRecognizerStatePossible) {
+        if (ended || (fabs(dx) > 3.0 && fabs(dy) <= 1.35 * fabs(dx))) {
+            if (inter->_directDragActive) {
+                inter->_directDragActive = NO;
+                [inter endFeedDragCompact:(_pan.startedCompact != 0)
+                                velocityY:(ended ? _velocityY : 0.0)
+                             cancelReturn:YES];
+            }
+            self.state = UIGestureRecognizerStateFailed;
+            return;
+        }
+        if (!inter->_directDragActive) {
+            if (!DKTikTokDirectPanShouldEngage(dx, dy)) return;
+            BOOL caught = NO;
+            if ([[FQXFeedDockPanController shared] hasActiveFeedPan] ||
+                ![inter beginFeedDragAtWindowPoint:_origin caught:&caught]) {
+                self.state = UIGestureRecognizerStateFailed;
+                return;
+            }
+            DKFeedPanReset(&_pan, [inter feedCompact] ? 1 : 0, caught ? 1 : 0, [inter currentFeedShown]);
+            if (caught) {
+                _origin = point;
+                dx = dy = 0.0;
+            }
+            inter->_directDragActive = YES;
+        }
+        if (DKFeedDirectPanClaimsTouch(dx, dy)) {
+            self.state = UIGestureRecognizerStateBegan;
+        }
+    } else if (!inter->_directDragActive) {
+        return;
+    } else if (!ended) {
+        self.state = UIGestureRecognizerStateChanged;
+    }
+
+    BOOL siriai = (inter->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    CGFloat shownNow = [inter currentFeedShown];
+    DKFeedPanDecision decision = DKFeedPanStep(&_pan, dx, dy, _velocityY, 0.0, shownNow, ended ? 1 : 0);
+    if (ended) {
+        decision = DKFeedDockEndDecision(&_pan, decision, shownNow, siriai ? 1 : 0);
+        inter->_directDragActive = NO;
+        [inter endFeedDragCompact:(decision.targetCompact != 0)
+                        velocityY:_velocityY
+                     cancelReturn:(decision.action != DKFeedPanActionCommit)];
+        self.state = UIGestureRecognizerStateEnded;
+    } else if (decision.action == DKFeedPanActionUpdate || decision.action == DKFeedPanActionNone) {
+        double target = DKFeedDirectMacroTarget(&_pan, decision, siriai ? 1 : 0);
+        [inter updateFeedDragTarget:(CGFloat)target
+                    rawTranslationY:dy
+                          velocityY:instantVelY
+                            windowX:point.x
+                          timestamp:touch.timestamp];
+    }
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesMoved:touches withEvent:event];
+    [self trackTouch:touches.anyObject ended:NO];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesEnded:touches withEvent:event];
+    [self trackTouch:touches.anyObject ended:YES];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesCancelled:touches withEvent:event];
+    FQXTabBarInteraction *inter = self.owner;
+    if (inter && inter->_directDragActive) {
+        inter->_directDragActive = NO;
+        [inter endFeedDragCompact:(_pan.startedCompact != 0) velocityY:0.0 cancelReturn:YES];
+    }
+    self.state = (self.state == UIGestureRecognizerStatePossible)
+        ? UIGestureRecognizerStateFailed : UIGestureRecognizerStateCancelled;
+}
+
+- (void)reset {
+    [super reset];
+    FQXTabBarInteraction *inter = self.owner;
+    if (inter) inter->_directDragActive = NO;
+    _hasVelocity = NO;
+    _velocityY = 0.0;
+}
+
+@end
 
 static FQXTabBarInteraction *FQXActiveDockInteractionForBar(UIView *bar) {
     if (!bar) return nil;
@@ -2483,6 +4807,47 @@ static FQXTabBarInteraction *FQXActiveDockInteractionForBar(UIView *bar) {
         }
     }
     return nil;
+}
+
+static BOOL FQXLiveDockTopInWindowForBar(UIView *bar, CGFloat *outTopY) {
+    if (!bar || !bar.window || bar.hidden || bar.alpha <= 0.01) return NO;
+    UIWindow *win = bar.window;
+    CGFloat winW = CGRectGetWidth(win.bounds);
+    CGFloat winH = CGRectGetHeight(win.bounds);
+    if (winW <= 0.0 || winH <= 0.0 || winW >= winH) return NO;
+    CGRect barInWin = [bar convertRect:bar.bounds toView:win];
+    if (CGRectGetMinX(barInWin) < -8.0 || CGRectGetMaxX(barInWin) > winW + 8.0) return NO;
+    if (CGRectGetMinY(barInWin) >= winH - 4.0) return NO;
+
+    FQXTabBarInteraction *inter = FQXActiveDockInteractionForBar(bar);
+    if (inter && inter->_nativeDockActive && inter->_bar == bar &&
+        inter->_nativeDockBar && !inter->_nativeDockBar.hidden) {
+        CGRect liveInBar = inter->_dockRenderedPlatterRectInBar;
+        if (CGRectIsEmpty(liveInBar) || CGRectGetHeight(liveInBar) < 1.0) {
+            liveInBar = [inter->_nativeDockBar convertRect:inter->_nativeDockBar.bounds toView:bar];
+        }
+        if (inter->_detachedHostIndex != NSNotFound && inter->_detachedButton &&
+            inter->_detachedButton.superview == bar && !inter->_detachedButton.hidden &&
+            inter->_detachedButton.alpha > 0.05) {
+            CGRect detInBar = [inter->_detachedButton convertRect:inter->_detachedButton.bounds toView:bar];
+            if (!CGRectIsEmpty(detInBar) && CGRectGetHeight(detInBar) >= 1.0 &&
+                CGRectGetMinY(detInBar) < CGRectGetMinY(liveInBar)) {
+                liveInBar.origin.y = CGRectGetMinY(detInBar);
+            }
+        }
+        if (!CGRectIsEmpty(liveInBar) && CGRectGetWidth(liveInBar) > 4.0) {
+            CGPoint topWin = [bar convertPoint:CGPointMake(CGRectGetMidX(liveInBar), CGRectGetMinY(liveInBar)) toView:win];
+            if (isfinite(topWin.y) && topWin.y > winH * 0.5) {
+                if (outTopY) *outTopY = topWin.y;
+                return YES;
+            }
+        }
+    }
+    if (!CGRectIsEmpty(barInWin) && CGRectGetMinY(barInWin) > winH * 0.5) {
+        if (outTopY) *outTopY = CGRectGetMinY(barInWin);
+        return YES;
+    }
+    return NO;
 }
 
 static BOOL FQXHasVisibleActiveDockInWindow(UIWindow *window) {
@@ -2496,11 +4861,33 @@ static BOOL FQXHasVisibleActiveDockInWindow(UIWindow *window) {
     return NO;
 }
 
+static NSString *const FQXDockGeometryAnimation = @"FanqieX.dock.geometry";
+
+static CGPoint FQXPointInDisplayedDock(UIView *view, UIView *bar, CGPoint point) {
+    if ([view.layer animationForKey:FQXDockGeometryAnimation]) {
+        CALayer *live = view.layer.presentationLayer, *parent = bar.layer.presentationLayer;
+        if (live && parent) return [live convertPoint:point fromLayer:parent];
+    }
+    return [view convertPoint:point fromView:bar];
+}
+
+static CGRect FQXDisplayedDockRect(UIView *view, UIView *bar, CGRect target) {
+    if ([view.layer animationForKey:FQXDockGeometryAnimation]) {
+        CALayer *live = view.layer.presentationLayer, *parent = bar.layer.presentationLayer;
+        if (live && parent) {
+            CGRect local = [view.layer convertRect:target fromLayer:bar.layer];
+            return [live convertRect:local toLayer:parent];
+        }
+    }
+    return target;
+}
+
 static BOOL FQXPointIsInDockBottomEdgeStrip(FQXTabBarInteraction *inter, CGPoint pointInBar) {
     if (!inter || !inter->_nativeDockActive || CGRectIsEmpty(inter->_dockRenderedPlatterRectInBar)) return NO;
-    CGFloat maxInteractiveY = CGRectGetMaxY(inter->_dockRenderedPlatterRectInBar) + 3.0;
+    CGFloat maxInteractiveY = CGRectGetMaxY(FQXDisplayedDockRect(inter->_nativeDockBar, inter->_bar,
+                                                                inter->_dockRenderedPlatterRectInBar)) + 3.0;
     if (inter->_detachedHostIndex != NSNotFound && inter->_detachedButton && !inter->_detachedButton.hidden) {
-        maxInteractiveY = MAX(maxInteractiveY, CGRectGetMaxY(inter->_detachedButton.frame) + 3.0);
+        maxInteractiveY = MAX(maxInteractiveY, CGRectGetMaxY(FQXDisplayedDockRect(inter->_detachedButton, inter->_bar, inter->_detachedButton.frame)) + 3.0);
     }
     return pointInBar.y > maxInteractiveY;
 }
@@ -2509,23 +4896,29 @@ static UITabBar *FQXNativeDockAtPoint(FQXTabBarInteraction *interaction, UIView 
     UITabBar *dock = interaction ? interaction->_nativeDockBar : nil;
     if (!dock || !bar.window || bar.hidden || bar.alpha <= 0.01 || !bar.userInteractionEnabled ||
         dock.superview != bar || dock.hidden || dock.alpha <= 0.01 || !dock.userInteractionEnabled) return nil;
-    return CGRectContainsPoint(interaction->_dockRenderedPlatterRectInBar, point) ? dock : nil;
+    return CGRectContainsPoint(FQXDisplayedDockRect(dock, bar, interaction->_dockRenderedPlatterRectInBar), point) ? dock : nil;
 }
 
 static BOOL (*OrigSSTabBarPointInside)(id, SEL, CGPoint, id);
 static BOOL HookSSTabBarPointInside(UIView *bar, SEL cmd, CGPoint point, UIEvent *event) {
     FQXTabBarInteraction *inter = FQXActiveDockInteractionForBar(bar);
     if (inter) {
+        if ([inter usesFeedMotion] && inter->_feedControlsHidden) return NO;
         if (inter->_detachedHostIndex != NSNotFound) {
             FQXDetachedDockButtonView *det = inter->_detachedButton;
             if (det && det.superview == bar && !det.hidden && det.alpha > 0.01 && det.userInteractionEnabled) {
-                CGPoint ptInDet = [det convertPoint:point fromView:bar];
+                CGPoint ptInDet = FQXPointInDisplayedDock(det, bar, point);
                 if ([det pointInside:ptInDet withEvent:event]) {
                     return YES;
                 }
             }
         }
         if (FQXNativeDockAtPoint(inter, bar, point)) return YES;
+        if ([inter usesFeedMotion] && (inter->_feedProgress > 0.005 || inter->_feedOvertravel != 0.0 ||
+                                       fabs(inter->_dockMotion.frame.shellY) > 0.05)) {
+            return NO;
+        }
+        if ([objc_getAssociatedObject(inter->_proxy, &FQXDockCompactKey) boolValue]) return NO;
         // Prevent UITabBar's invisible bottom overhang below the rendered platter from claiming
         // touches inside the iOS Home Indicator edge strip.
         if (FQXPointIsInDockBottomEdgeStrip(inter, point)) {
@@ -2536,13 +4929,22 @@ static BOOL HookSSTabBarPointInside(UIView *bar, SEL cmd, CGPoint point, UIEvent
 }
 
 static UIView *(*OrigSSTabBarHitTest)(id, SEL, CGPoint, id);
+static void (*OrigSSTabBarSetAlpha)(id, SEL, CGFloat);
+static void HookSSTabBarSetAlpha(UIView *bar, SEL cmd, CGFloat alpha) {
+    CGFloat prev = bar.alpha;
+    if (OrigSSTabBarSetAlpha) OrigSSTabBarSetAlpha(bar, cmd, alpha);
+    if (prev <= 0.0 && alpha > 0.0 && bar.window && !bar.hidden) {
+        [bar setNeedsLayout];
+    }
+}
 static UIView *HookSSTabBarHitTest(UIView *bar, SEL cmd, CGPoint point, UIEvent *event) {
     FQXTabBarInteraction *inter = FQXActiveDockInteractionForBar(bar);
     if (inter) {
+        if ([inter usesFeedMotion] && inter->_feedControlsHidden) return nil;
         if (inter->_detachedHostIndex != NSNotFound) {
             FQXDetachedDockButtonView *det = inter->_detachedButton;
             if (det && det.superview == bar && !det.hidden && det.alpha > 0.01 && det.userInteractionEnabled) {
-                CGPoint ptInDet = [det convertPoint:point fromView:bar];
+                CGPoint ptInDet = FQXPointInDisplayedDock(det, bar, point);
                 if ([det pointInside:ptInDet withEvent:event]) {
                     UIView *resolved = [det hitTest:ptInDet withEvent:event] ?: (det.hitButton ?: det);
                     if (event && resolved) FQXMarkDockTouchActivity(0.35);
@@ -2569,12 +4971,17 @@ static UIView *HookSSTabBarHitTest(UIView *bar, SEL cmd, CGPoint point, UIEvent 
         }
         UITabBar *dock = FQXNativeDockAtPoint(inter, bar, point);
         if (dock) {
-            UIView *hit = [dock hitTest:[dock convertPoint:point fromView:bar] withEvent:event];
+            UIView *hit = [dock hitTest:FQXPointInDisplayedDock(dock, bar, point) withEvent:event];
             if (hit) {
                 if (event) FQXMarkDockTouchActivity(0.35);
                 return hit;
             }
         }
+        if ([inter usesFeedMotion] && (inter->_feedProgress > 0.005 || inter->_feedOvertravel != 0.0 ||
+                                       fabs(inter->_dockMotion.frame.shellY) > 0.05)) {
+            return nil;
+        }
+        if ([objc_getAssociatedObject(inter->_proxy, &FQXDockCompactKey) boolValue]) return nil;
     }
     UIView *fallbackHit = OrigSSTabBarHitTest ? OrigSSTabBarHitTest(bar, cmd, point, event) : nil;
     if (event && fallbackHit) FQXMarkDockTouchActivity(0.35);
@@ -2626,6 +5033,113 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     }
 }
 
+static NSString *const kFQXSiriaiBreathAnimKey = @"FanqieX.siriai.lineBreath";
+static const uint32_t kFQXHighFrameRateReasonUIKit = (3u << 16) | 1u;
+
+static void FQXConfigureHighRefreshDisplayLink(CADisplayLink *link) {
+    if (!link) return;
+    static dispatch_once_t once;
+    static SEL getSel = NULL, setSel = NULL;
+    static uint32_t (*getImp)(id, SEL) = NULL;
+    static void (*setImp)(id, SEL, uint32_t) = NULL;
+    static BOOL probed = NO;
+    if (!probed) {
+        dispatch_once(&once, ^{
+            getSel = sel_registerName("highFrameRateReason");
+            setSel = sel_registerName("setHighFrameRateReason:");
+            Class cls = object_getClass(link);
+            if (cls && [cls instancesRespondToSelector:getSel] && [cls instancesRespondToSelector:setSel]) {
+                Method gm = class_getInstanceMethod(cls, getSel);
+                Method sm = class_getInstanceMethod(cls, setSel);
+                if (gm && sm) {
+                    char retType[32] = {0};
+                    char argType[32] = {0};
+                    method_getReturnType(gm, retType, sizeof(retType));
+                    method_getArgumentType(sm, 2, argType, sizeof(argType));
+                    const char *intChars = "IiQqLl";
+                    if (retType[0] && strchr(intChars, retType[0]) &&
+                        argType[0] && strchr(intChars, argType[0])) {
+                        getImp = (uint32_t (*)(id, SEL))method_getImplementation(gm);
+                        setImp = (void (*)(id, SEL, uint32_t))method_getImplementation(sm);
+                    }
+                }
+            }
+            probed = YES;
+        });
+    }
+    UIScreen *screen = UIScreen.mainScreen;
+    BOOL supportsHFR = (screen && screen.maximumFramesPerSecond > 60);
+    if (supportsHFR && setImp) {
+        setImp(link, setSel, kFQXHighFrameRateReasonUIKit);
+    }
+    if ([link respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
+        link.preferredFrameRateRange = CAFrameRateRangeMake(80.0f, 120.0f, 120.0f);
+    }
+    if (supportsHFR && setImp && getImp && getImp(link, getSel) != kFQXHighFrameRateReasonUIKit) {
+        setImp(link, setSel, kFQXHighFrameRateReasonUIKit);
+    }
+}
+
+static UIView *FQXFindDockSelectionLens(UIView *root, NSInteger depth) {
+    if (!root || depth > 5) return nil;
+    NSString *clsName = NSStringFromClass(root.class);
+    if ([clsName containsString:@"TabSelectionView"] || [clsName containsString:@"SelectionPlatter"]) {
+        return root;
+    }
+    for (UIView *sub in root.subviews) {
+        UIView *found = FQXFindDockSelectionLens(sub, depth + 1);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static inline BOOL FQXPointNear(CGPoint a, CGPoint b) {
+    return fabs(a.x - b.x) <= 0.02 && fabs(a.y - b.y) <= 0.02;
+}
+
+static inline BOOL FQXTransformNear(CGAffineTransform a, CGAffineTransform b) {
+    return fabs(a.a - b.a) <= 1e-4 && fabs(a.d - b.d) <= 1e-4 &&
+           fabs(a.b - b.b) <= 1e-4 && fabs(a.c - b.c) <= 1e-4 &&
+           fabs(a.tx - b.tx) <= 0.02 && fabs(a.ty - b.ty) <= 0.02;
+}
+
+static inline CATransform3D FQXCATransform3DFromMatrix(FQXDockMatrix3D m) {
+    CATransform3D t = CATransform3DIdentity;
+    t.m11 = (CGFloat)m.m11; t.m12 = (CGFloat)m.m12; t.m13 = (CGFloat)m.m13; t.m14 = (CGFloat)m.m14;
+    t.m21 = (CGFloat)m.m21; t.m22 = (CGFloat)m.m22; t.m23 = (CGFloat)m.m23; t.m24 = (CGFloat)m.m24;
+    t.m31 = (CGFloat)m.m31; t.m32 = (CGFloat)m.m32; t.m33 = (CGFloat)m.m33; t.m34 = (CGFloat)m.m34;
+    t.m41 = (CGFloat)m.m41; t.m42 = (CGFloat)m.m42; t.m43 = (CGFloat)m.m43; t.m44 = (CGFloat)m.m44;
+    return t;
+}
+
+static inline BOOL FQXTransform3DFinite(CATransform3D t) {
+    return isfinite(t.m11) && isfinite(t.m12) && isfinite(t.m13) && isfinite(t.m14) &&
+           isfinite(t.m21) && isfinite(t.m22) && isfinite(t.m23) && isfinite(t.m24) &&
+           isfinite(t.m31) && isfinite(t.m32) && isfinite(t.m33) && isfinite(t.m34) &&
+           isfinite(t.m41) && isfinite(t.m42) && isfinite(t.m43) && isfinite(t.m44);
+}
+
+static inline BOOL FQXTransform3DNear(CATransform3D a, CATransform3D b) {
+    return fabs(a.m11 - b.m11) <= 1e-4 && fabs(a.m12 - b.m12) <= 1e-4 &&
+           fabs(a.m14 - b.m14) <= 1e-6 && fabs(a.m22 - b.m22) <= 1e-4 &&
+           fabs(a.m41 - b.m41) <= 0.02 && fabs(a.m42 - b.m42) <= 0.02 &&
+           fabs(a.m44 - b.m44) <= 1e-5;
+}
+
+static void FQXSetViewGeometry3D(UIView *view, CATransform3D transform, CGPoint center, BOOL exact) {
+    if (!view) return;
+    if (!FQXTransform3DFinite(transform) || !isfinite(center.x) || !isfinite(center.y)) return;
+    CALayer *layer = view.layer;
+    if (exact ? !CATransform3DEqualToTransform(layer.transform, transform)
+              : !FQXTransform3DNear(layer.transform, transform)) {
+        layer.transform = transform;
+    }
+    if (exact ? !CGPointEqualToPoint(layer.position, center)
+              : !FQXPointNear(layer.position, center)) {
+        layer.position = center;
+    }
+}
+
 @implementation FQXTabBarInteraction
 
 - (instancetype)init {
@@ -2637,8 +5151,1429 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         _dockAppliedInkState = -1;
         _dockPlatterHeight = 62.0;
         _dockPlatterInset = 21.0;
+        _appliedCollapseMode = FQXDockCollapseModeOff;
+        _feedLastSelectedIndex = NSNotFound;
+        _feedBaseScaleX = 1.0;
+        _feedBaseScaleY = 1.0;
+        _siriaiMaterialProgress = 1.0;
+        _siriaiBreathTakeoverScale = 1.0;
+        _siriaiAppliedPalette = -1;
+        _feedBarInteractive = YES;
+        _feedCameraInteractive = YES;
+        _publishedDockTop = CGFLOAT_MAX;
+        _dockLensBase = CATransform3DIdentity;
+        _dockLensApplied = CATransform3DIdentity;
+        DKDockMotionReset(&_dockMotion, 0, 0.0);
     }
     return self;
+}
+
+- (void)dealloc {
+    [self->_feedDisplayLink invalidate];
+    self->_feedDisplayLink = nil;
+}
+
+- (BOOL)usesFeedMotion {
+    return FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(self->_appliedCollapseMode);
+}
+
+- (BOOL)feedReady {
+    return [self usesFeedMotion] && self->_nativeDockActive &&
+           self->_nativeDockBar != nil && FQXViewVisibleToWindow(self->_bar) &&
+           CGRectGetWidth(self->_feedCapsuleAtRest) > 0.0;
+}
+
+- (BOOL)feedCompact {
+    return self->_feedCompact;
+}
+
+- (BOOL)feedPhysicsActive {
+    return self->_feedFollowing || (self->_feedDisplayLink != nil && !self->_feedDisplayLink.paused);
+}
+
+- (BOOL)feedMotionDefersLayout {
+    if (![self usesFeedMotion]) return NO;
+    return self->_feedFollowing || DKDockMotionDefersLayout(&self->_dockMotion) != 0;
+}
+
+- (CGFloat)currentFeedShown {
+    return (CGFloat)MIN(1.0, MAX(0.0, self->_feedProgress + self->_feedOvertravel));
+}
+
+- (double)feedRestMaterialTarget:(BOOL)compact {
+    if (!compact || self->_appliedCollapseMode != FQXDockCollapseModeSiriai) return 1.0;
+    return self->_siriaiFadingLine ? DKSiriaiHiddenProgress : DKSiriaiWhiteProgress;
+}
+
+- (void)resetFeedPhysicsStateForMode:(FQXDockCollapseMode)mode {
+    BOOL siri = (mode == FQXDockCollapseModeSiriai);
+    DKDockMotionReset(&self->_dockMotion, siri ? 1 : 0, 0.0);
+    self->_feedProgress = 0.0;
+    self->_feedOvertravel = 0.0;
+    self->_grabOvertravel = 0.0;
+    self->_feedDragTarget = 0.0;
+    self->_feedCompact = NO;
+    self->_feedFollowing = NO;
+    self->_siriaiMaterialProgress = 1.0;
+    self->_siriaiFadingLine = NO;
+    self->_siriaiHidesLine = (siri && FQXHotPrefsSnapshot().dockSiriaiHideLine);
+    self->_siriaiFadeGeneration++;
+    self->_feedSessionGeneration++;
+    self->_siriaiBreathing = NO;
+    self->_siriaiBreathTakeoverScale = 1.0;
+    self->_feedLastFrame = 0.0;
+    self->_hasDockPose = NO;
+    self->_feedBarInteractive = YES;
+    self->_feedCameraInteractive = YES;
+    self->_feedWasDeferringLayout = NO;
+    self->_directDragActive = NO;
+    self->_publishedDockTop = CGFLOAT_MAX;
+    self->_publishedDockExact = NO;
+}
+
+- (void)resetDirectDockPan {
+    if (self->_directDragActive) {
+        self->_directDragActive = NO;
+        if (self->_directDockPan) {
+            self->_directDockPan.enabled = NO;
+            self->_directDockPan.enabled = YES;
+        }
+    }
+}
+
+- (void)syncDirectDockPanInBar:(UIView *)bar {
+    if (![self usesFeedMotion] || !bar) {
+        [self resetDirectDockPan];
+        if (self->_directDockPan.view) {
+            [self->_directDockPan.view removeGestureRecognizer:self->_directDockPan];
+        }
+        return;
+    }
+    if (!self->_directDockPan) {
+        FQXDirectDockPanGesture *pan = [FQXDirectDockPanGesture new];
+        pan.owner = self;
+        pan.delegate = pan;
+        pan.cancelsTouchesInView = YES;
+        pan.delaysTouchesBegan = NO;
+        pan.delaysTouchesEnded = NO;
+        self->_directDockPan = pan;
+    }
+    if (self->_directDockPan.view != bar) {
+        if (self->_directDockPan.view) {
+            [self->_directDockPan.view removeGestureRecognizer:self->_directDockPan];
+        }
+        [bar addGestureRecognizer:self->_directDockPan];
+    }
+}
+
+static void FQXCollectTabButtonsRecursive(UIView *root, Class buttonClass, NSMutableArray<UIView *> *result) {
+    if (!root || !buttonClass) return;
+    for (UIView *subview in root.subviews) {
+        if ([subview isKindOfClass:buttonClass]) [result addObject:subview];
+        else FQXCollectTabButtonsRecursive(subview, buttonClass, result);
+    }
+}
+
+static inline void FQXSetViewAlphaIfNeeded(UIView *view, CGFloat alpha) {
+    if (!view) return;
+    CGFloat cur = view.alpha;
+    if ((alpha == 0.0 && cur != 0.0) || (alpha == 1.0 && cur != 1.0) || fabs(cur - alpha) > 0.002) {
+        view.alpha = alpha;
+    }
+}
+
+static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoint center, BOOL exact) {
+    if (!view) return;
+    if (!isfinite(transform.a) || !isfinite(transform.d) || !isfinite(transform.tx) || !isfinite(transform.ty) ||
+        !isfinite(center.x) || !isfinite(center.y)) return;
+    if (exact ? !CGAffineTransformEqualToTransform(view.transform, transform)
+              : !FQXTransformNear(view.transform, transform)) {
+        view.transform = transform;
+    }
+    if (exact ? !CGPointEqualToPoint(view.center, center)
+              : !FQXPointNear(view.center, center)) {
+        view.center = center;
+    }
+}
+
+- (void)applyLensLagTransform:(CALayer *)layer delta:(CATransform3D)delta {
+    CALayer *old = self->_dockLensLayer;
+    CATransform3D base = self->_dockLensBase;
+    CATransform3D applied = self->_dockLensApplied;
+    BOOL rest = CATransform3DIsIdentity(delta);
+    if (old && (old != layer || rest)) {
+        if (CATransform3DEqualToTransform(old.transform, applied)) {
+            old.transform = base;
+        }
+        self->_dockLensLayer = nil;
+    }
+    if (rest || !layer) return;
+    CATransform3D current = layer.transform;
+    if (old != layer || !CATransform3DEqualToTransform(current, applied)) {
+        base = current;
+    }
+    CATransform3D composed = CATransform3DConcat(base, delta);
+    if (!CATransform3DEqualToTransform(current, composed)) {
+        layer.transform = composed;
+    }
+    self->_dockLensLayer = layer;
+    self->_dockLensBase = base;
+    self->_dockLensApplied = layer.transform;
+}
+
+- (void)deformSelectionLensWithCapsule:(CGRect)capsule scaleY:(CGFloat)sy {
+    UITabBar *tabBar = self->_nativeDockBar;
+    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    if (!platter) {
+        [self applyLensLagTransform:nil delta:CATransform3DIdentity];
+        return;
+    }
+    DKDockFrame f = self->_dockMotion.frame;
+    CGFloat h = CGRectGetHeight(capsule);
+    CGFloat yScale = MAX(0.001, sy * MAX(0.05, self->_feedBaseScaleY));
+    CGFloat visible = MIN(1.0, MAX(0.0, (h - 8.0) / 18.0));
+    UIView *lens = (self->_dockCustomSelectedPill && !self->_dockCustomSelectedPill.hidden &&
+                    self->_dockCustomSelectedPill.superview != nil)
+        ? (UIView *)self->_dockCustomSelectedPill
+        : FQXFindDockSelectionLens(platter, 0);
+    if (lens && lens != platter && lens != tabBar) {
+        CGFloat clearance = MAX(0.0, 0.5 * (CGRectGetHeight(platter.bounds) - CGRectGetHeight(lens.bounds)) - 0.5);
+        CGFloat lag = MAX(-clearance, MIN(clearance, visible * (CGFloat)f.pillLagY / yScale));
+        if (fabs(lag) <= 0.01) {
+            [self applyLensLagTransform:nil delta:CATransform3DIdentity];
+        } else {
+            [self applyLensLagTransform:lens.layer delta:CATransform3DMakeTranslation(0.0, lag, 0.0)];
+        }
+    } else {
+        [self applyLensLagTransform:nil delta:CATransform3DIdentity];
+    }
+}
+
+- (void)clearDockOptics {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [self applyLensLagTransform:nil delta:CATransform3DIdentity];
+    [self->_dockEdgeShadow removeFromSuperlayer];
+    self->_dockEdgeShadow = nil;
+    if (self->_feedContentOverlay && !CATransform3DIsIdentity(self->_feedContentOverlay.layer.transform)) {
+        self->_feedContentOverlay.layer.transform = CATransform3DIdentity;
+    }
+    if (self->_nativeDockBar && (self->_nativeDockBar.layer.shadowOpacity > 0.0f || self->_nativeDockBar.layer.shadowPath != NULL)) {
+        self->_nativeDockBar.layer.shadowOpacity = 0.0f;
+        self->_nativeDockBar.layer.shadowPath = NULL;
+    }
+    if (self->_detachedButton && (self->_detachedButton.layer.shadowOpacity > 0.0f || self->_detachedButton.layer.shadowPath != NULL)) {
+        self->_detachedButton.layer.shadowOpacity = 0.0f;
+        self->_detachedButton.layer.shadowPath = NULL;
+    }
+    [CATransaction commit];
+}
+
+- (void)applyDockOptics:(DKTikTokLiquidOptics)optics lightPage:(BOOL)lightPage glassAlpha:(CGFloat)glassAlpha exact:(BOOL)exact {
+    (void)lightPage;
+    (void)glassAlpha;
+    UITabBar *tabBar = self->_nativeDockBar;
+    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    DKDockFrame f = self->_dockMotion.frame;
+    BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    CGFloat lift = MAX(0.0, -(CGFloat)f.shellY) / 5.3;
+    optics.shadowOpacity += (double)lift * (siri ? 0.04 : 0.12);
+    optics.shadowRadius += 2.4 * (double)lift;
+    optics.shadowOffsetY += 1.6 * (double)lift;
+
+    // Never place shadowOpacity/shadowPath on UIGlassEffect ancestor layers (prevents CABackdropLayer black flash)
+    if (tabBar && (tabBar.layer.shadowOpacity > 0.0f || tabBar.layer.shadowPath != NULL)) {
+        tabBar.layer.shadowOpacity = 0.0f;
+        tabBar.layer.shadowPath = NULL;
+    }
+    if (self->_detachedButton && (self->_detachedButton.layer.shadowOpacity > 0.0f || self->_detachedButton.layer.shadowPath != NULL)) {
+        self->_detachedButton.layer.shadowOpacity = 0.0f;
+        self->_detachedButton.layer.shadowPath = NULL;
+    }
+
+    // Stroked-outline edge lift shadow on index 0 of UITabBar.layer (leaves interior transparent for CABackdropLayer).
+    // No separate white rim arc stroke layers are added over the glass pill so all motion comes from real Dock deformation.
+    BOOL matte = (FQXDockMaterialUsesVideoLightBase((int)FQXCurrentDockMaterialMode()) != 0);
+    BOOL hasPlatter = (platter && CGRectGetWidth(platter.bounds) > 1.0);
+    BOOL prepare = exact && self->_nativeDockActive && tabBar.window != nil;
+    BOOL supportsShadow = !matte && !siri && hasPlatter && !CGRectIsEmpty(self->_dockPlatterInBar);
+    BOOL liftShadow = supportsShadow && optics.shadowOpacity > 0.002;
+    if ((liftShadow || prepare) && supportsShadow) {
+        if (!self->_dockEdgeShadow) {
+            self->_dockEdgeShadow = [CALayer layer];
+            [tabBar.layer insertSublayer:self->_dockEdgeShadow atIndex:0];
+        } else if (self->_dockEdgeShadow.superlayer != tabBar.layer) {
+            [tabBar.layer insertSublayer:self->_dockEdgeShadow atIndex:0];
+        }
+        CGRect local = self->_dockPlatterInBar;
+        if (fabs(self->_dockEdgeShadow.bounds.size.width - local.size.width) > 0.05 ||
+            fabs(self->_dockEdgeShadow.bounds.size.height - local.size.height) > 0.05) {
+            self->_dockEdgeShadow.bounds = CGRectMake(0.0, 0.0, local.size.width, local.size.height);
+            UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:self->_dockEdgeShadow.bounds
+                                                               cornerRadius:local.size.height * 0.5];
+            CGPathRef stroke = CGPathCreateCopyByStrokingPath(outline.CGPath, NULL, 2.0,
+                                                              kCGLineCapRound, kCGLineJoinRound, 2.0);
+            self->_dockEdgeShadow.shadowPath = stroke;
+            CGPathRelease(stroke);
+        }
+        CGPoint pos = CGPointMake(CGRectGetMidX(local), CGRectGetMidY(local));
+        if (!FQXPointNear(self->_dockEdgeShadow.position, pos)) self->_dockEdgeShadow.position = pos;
+    }
+    if (self->_dockEdgeShadow && self->_dockEdgeShadow.hidden == liftShadow) {
+        self->_dockEdgeShadow.hidden = !liftShadow;
+    }
+    if (liftShadow && self->_dockEdgeShadow) {
+        float opacity = (float)fmin(0.22, optics.shadowOpacity);
+        if (fabsf(self->_dockEdgeShadow.shadowOpacity - opacity) > 0.004f) self->_dockEdgeShadow.shadowOpacity = opacity;
+        if (fabs(self->_dockEdgeShadow.shadowRadius - optics.shadowRadius) > 0.40) self->_dockEdgeShadow.shadowRadius = (CGFloat)optics.shadowRadius;
+        if (fabs(self->_dockEdgeShadow.shadowOffset.height - optics.shadowOffsetY) > 0.25) {
+            self->_dockEdgeShadow.shadowOffset = CGSizeMake(0.0, (CGFloat)optics.shadowOffsetY);
+        }
+    }
+}
+
+- (void)stopSiriaiBreath {
+    if (!self->_siriaiBreathing) return;
+    CALayer *fill = self->_siriaiMinimumFillLayer;
+    if (fill && [fill animationForKey:kFQXSiriaiBreathAnimKey]) {
+        CALayer *presentation = fill.presentationLayer;
+        float modelOpacity = fill.opacity;
+        if (presentation && isfinite(presentation.opacity) && modelOpacity > 1e-4f) {
+            double scale = DKSiriaiBreathTakeoverScale(modelOpacity, presentation.opacity);
+            self->_siriaiBreathTakeoverScale = scale;
+            float snapped = (float)fmax(0.0, fmin(1.0, modelOpacity * scale));
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            fill.opacity = snapped;
+            [fill removeAnimationForKey:kFQXSiriaiBreathAnimKey];
+            [CATransaction commit];
+        } else {
+            [fill removeAnimationForKey:kFQXSiriaiBreathAnimKey];
+            self->_siriaiBreathTakeoverScale = 1.0;
+        }
+    }
+    self->_siriaiBreathing = NO;
+}
+
+- (void)syncSiriaiBreathEligible:(BOOL)eligible baseOpacity:(float)baseOpacity {
+    CALayer *fill = self->_siriaiMinimumFillLayer;
+    if (!eligible || !fill || baseOpacity <= 0.05f) {
+        [self stopSiriaiBreath];
+        return;
+    }
+    if (self->_siriaiBreathing && [fill animationForKey:kFQXSiriaiBreathAnimKey]) return;
+    CABasicAnimation *breath = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    breath.fromValue = @(baseOpacity);
+    breath.toValue = @(baseOpacity * 0.90f);
+    breath.duration = 2.2;
+    breath.autoreverses = YES;
+    breath.repeatCount = HUGE_VALF;
+    breath.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    breath.beginTime = [fill convertTime:CACurrentMediaTime() fromLayer:nil] + 0.35;
+    breath.fillMode = kCAFillModeBackwards;
+    breath.removedOnCompletion = NO;
+    [fill addAnimation:breath forKey:kFQXSiriaiBreathAnimKey];
+    self->_siriaiBreathing = YES;
+}
+
+- (void)syncSiriaiMinimumFillColorWithSheen:(double)sheen lightPage:(BOOL)lightPage {
+    CALayer *fill = self->_siriaiMinimumFillLayer;
+    if (!fill) return;
+    NSInteger paletteKey = lightPage ? 1 : 0;
+    if (self->_siriaiAppliedPalette == paletteKey && fabs(sheen - self->_siriaiFillSheen) < 0.015) return;
+    self->_siriaiAppliedPalette = paletteKey;
+    self->_siriaiFillSheen = sheen;
+    DKFeedDockLinePalette pal = DKFeedDockLinePaletteForPage(lightPage ? 1 : 0, sheen);
+    fill.backgroundColor = [UIColor colorWithWhite:(CGFloat)pal.fillWhite alpha:(CGFloat)pal.fillAlpha].CGColor;
+    fill.borderColor = [UIColor colorWithWhite:(CGFloat)pal.fillWhite alpha:(CGFloat)pal.rimAlpha].CGColor;
+}
+
+- (void)cleanupFeedMotionVisuals {
+    [self stopSiriaiBreath];
+    [self resetDirectDockPan];
+    if (self->_directDockPan.view) {
+        [self->_directDockPan.view removeGestureRecognizer:self->_directDockPan];
+    }
+    [self->_feedDisplayLink invalidate];
+    self->_feedDisplayLink = nil;
+    self->_feedSlotVisualsSig = nil;
+    self->_feedNeedsPostMotionSync = NO;
+    self->_hasDockPose = NO;
+    [self clearDockOptics];
+    [UIView performWithoutAnimation:^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (self->_siriaiMinimumFillLayer) {
+            [self->_siriaiMinimumFillLayer removeFromSuperlayer];
+            self->_siriaiMinimumFillLayer = nil;
+        }
+        self->_siriaiAppliedPalette = -1;
+        if (self->_feedContentOverlay) {
+            [self->_feedContentOverlay removeFromSuperview];
+            self->_feedContentOverlay = nil;
+        }
+        self->_feedDockSlots = nil;
+        if (self->_nativeDockBar) {
+            if (!CATransform3DIsIdentity(self->_nativeDockBar.layer.transform)) {
+                CGFloat bx = (self->_feedBaseScaleX > 0.05) ? self->_feedBaseScaleX : 1.0;
+                CGFloat by = (self->_feedBaseScaleY > 0.05) ? self->_feedBaseScaleY : 1.0;
+                self->_nativeDockBar.layer.transform = CATransform3DMakeScale(bx, by, 1.0);
+            }
+            if (self->_nativeDockBar.alpha != 1.0) self->_nativeDockBar.alpha = 1.0;
+            self->_nativeDockBar.userInteractionEnabled = YES;
+            self->_nativeDockBar.accessibilityElementsHidden = NO;
+            UIView *platter = FQXFindDockPlatter(self->_nativeDockBar);
+            if (platter && platter.alpha != 1.0) platter.alpha = 1.0;
+            static Class platterCls = Nil;
+            static Class itemPlatterCls = Nil;
+            static dispatch_once_t cOnce;
+            dispatch_once(&cOnce, ^{
+                platterCls = NSClassFromString(@"UIKit._UITabBarPlatterView");
+                itemPlatterCls = NSClassFromString(@"UIKit._UITabBarItemPlatterView");
+            });
+            if ((platterCls || itemPlatterCls) && platter && platter.superview) {
+                for (UIView *sib in platter.superview.subviews) {
+                    if ((platterCls && [sib isKindOfClass:platterCls]) ||
+                        (itemPlatterCls && [sib isKindOfClass:itemPlatterCls])) {
+                        if (sib.alpha != 1.0) sib.alpha = 1.0;
+                    }
+                }
+            }
+            FQXBackdropBlurView *blur = objc_getAssociatedObject(self->_nativeDockBar, FQXDockBackdropBlurViewKey);
+            if (blur && blur.alpha != 1.0) blur.alpha = 1.0;
+        }
+        if (self->_dockTitleOverlay) {
+            if (!CGAffineTransformIsIdentity(self->_dockTitleOverlay.transform)) {
+                self->_dockTitleOverlay.transform = CGAffineTransformIdentity;
+            }
+            if (self->_dockTitleOverlay.alpha != 1.0) self->_dockTitleOverlay.alpha = 1.0;
+            for (UIView *lbl in self->_dockTitleOverlay.arrangedSubviews) {
+                if (!CGAffineTransformIsIdentity(lbl.transform)) lbl.transform = CGAffineTransformIdentity;
+            }
+        }
+        if (self->_detachedButton) {
+            if (!CATransform3DIsIdentity(self->_detachedButton.layer.transform)) {
+                self->_detachedButton.layer.transform = CATransform3DIdentity;
+            }
+            [self->_detachedButton setFeedGlyphScale:1.0];
+            if (self->_detachedButton.alpha != 1.0) self->_detachedButton.alpha = 1.0;
+            self->_detachedButton.userInteractionEnabled = YES;
+            self->_detachedButton.accessibilityElementsHidden = NO;
+        }
+        [CATransaction commit];
+    }];
+    self->_feedControlsHidden = NO;
+    self->_feedBarInteractive = YES;
+    self->_feedCameraInteractive = YES;
+}
+
+- (void)syncFeedDockSlotVisuals {
+    UITabBar *tabBar = self->_nativeDockBar;
+    NSArray<UITabBarItem *> *items = tabBar.items;
+    if (![self usesFeedMotion] || !tabBar || items.count == 0) {
+        if (self->_feedContentOverlay) {
+            [self->_feedContentOverlay removeFromSuperview];
+            self->_feedContentOverlay = nil;
+        }
+        self->_feedDockSlots = nil;
+        return;
+    }
+    if (!self->_feedContentOverlay) {
+        UIView *overlay = [[UIView alloc] initWithFrame:self->_bar ? self->_bar.bounds : CGRectZero];
+        overlay.userInteractionEnabled = NO;
+        overlay.isAccessibilityElement = NO;
+        overlay.accessibilityElementsHidden = YES;
+        overlay.backgroundColor = UIColor.clearColor;
+        overlay.clipsToBounds = NO;
+        overlay.hidden = !self->_nativeDockActive;
+        self->_feedContentOverlay = overlay;
+    }
+    NSUInteger count = items.count;
+    if (self->_feedDockSlots.count != count) {
+        for (FQXFeedDockSlotView *oldSlot in self->_feedDockSlots) {
+            [oldSlot removeFromSuperview];
+        }
+        NSMutableArray<FQXFeedDockSlotView *> *fresh = [NSMutableArray arrayWithCapacity:count];
+        for (NSUInteger i = 0; i < count; ++i) {
+            FQXFeedDockSlotView *slot = [[FQXFeedDockSlotView alloc] initWithFrame:CGRectMake(0.0, 0.0, 64.0, 62.0)];
+            slot.bounds = CGRectMake(0.0, 0.0, 64.0, 62.0);
+            slot.slotIndex = i;
+            [self->_feedContentOverlay addSubview:slot];
+            [fresh addObject:slot];
+        }
+        self->_feedDockSlots = [fresh copy];
+    }
+
+    BOOL isDark = [self isDarkDock];
+    BOOL lightBase = (FQXDockMaterialUsesVideoLightBase((int)FQXCurrentDockMaterialMode()) != 0);
+    BOOL roseSel = (FQXEffectiveDockSelectionTintStyle() != FQXSelectionTintStyleDefault);
+    CGFloat white = isDark ? 1.0 : 0.0;
+    UIColor *selectedInk = (lightBase || roseSel)
+        ? FQXVideoInkUIColor(1.0)
+        : [UIColor colorWithWhite:white alpha:1.0];
+    UIColor *normalInk = lightBase
+        ? FQXVideoInkUIColor(0.80)
+        : [UIColor colorWithWhite:white alpha:(isDark ? 0.68 : 0.86)];
+    NSInteger displayMode = [self dockDisplayMode];
+    CGFloat ptSize = [self dockIconPointSize];
+    CGFloat baseScale = MAX(0.70, MIN(1.30, self->_feedBaseScaleY > 0.05 ? self->_feedBaseScaleY : 1.0));
+    NSUInteger hostSel = [self currentSelectedIndex];
+    NSUInteger selectedSlot = self->_capsuleHostIndices.count
+        ? [self->_capsuleHostIndices indexOfObject:@(hostSel)] : hostSel;
+    FQXDockMaterialMode curMode = FQXCurrentDockMaterialMode();
+    NSInteger curEffSel = FQXEffectiveDockSelectionTintStyle();
+    NSInteger curIconStyle = FQXCurrentDockIconStyle();
+    NSString *visualSig = [NSString stringWithFormat:@"%lu|%d|%ld|%ld|%ld|%ld|%.1f|%.2f|%lu|%@",
+                           (unsigned long)count, isDark ? 1 : 0, (long)curMode, (long)curEffSel,
+                           (long)curIconStyle, (long)displayMode, ptSize, baseScale,
+                           (unsigned long)(selectedSlot == NSNotFound ? 999 : selectedSlot),
+                           self->_dockSignature ?: @""];
+    if (self->_feedSlotVisualsSig && [self->_feedSlotVisualsSig isEqualToString:visualSig]) {
+        return;
+    }
+    self->_feedSlotVisualsSig = visualSig;
+
+    for (NSUInteger i = 0; i < count; ++i) {
+        FQXFeedDockSlotView *slot = self->_feedDockSlots[i];
+        slot.slotIndex = i;
+        NSString *title = (i < self->_dockTitles.count) ? self->_dockTitles[i] : (items[i].accessibilityLabel ?: @"");
+        NSUInteger hostIdx = (i < self->_capsuleHostIndices.count) ? self->_capsuleHostIndices[i].unsignedIntegerValue : i;
+        UIButton *hostBtn = (hostIdx < self->_buttons.count && [self->_buttons[hostIdx] isKindOfClass:UIButton.class])
+            ? self->_buttons[hostIdx] : nil;
+        BOOL selected = (i == selectedSlot);
+
+        BOOL hasIcon = NO;
+        BOOL hasCaption = NO;
+        BOOL isPrimaryTitle = NO;
+        UIImage *normGlyph = nil;
+        UIImage *selGlyph = nil;
+
+        if (displayMode == 2) {
+            hasCaption = (title.length > 0);
+            isPrimaryTitle = YES;
+        } else {
+            CGFloat symPt = (displayMode == 1) ? MAX(16.0, MIN(26.0, ptSize * 0.72)) : 19.0;
+            normGlyph = FQXDockGlyph(title, hostBtn, symPt, NO, normalInk);
+            selGlyph = FQXDockGlyph(title, hostBtn, symPt, YES, selectedInk);
+            if (normGlyph) {
+                hasIcon = YES;
+                hasCaption = (displayMode == 0 && title.length > 0);
+                isPrimaryTitle = NO;
+            } else {
+                hasCaption = (title.length > 0);
+                isPrimaryTitle = YES;
+            }
+        }
+
+        slot.hasIcon = hasIcon;
+        slot.hasCaption = hasCaption;
+        slot.isPrimaryTitle = isPrimaryTitle;
+
+        if (hasIcon) {
+            if (slot.iconView.hidden) slot.iconView.hidden = NO;
+            slot.iconView.image = normGlyph;
+            slot.iconView.highlightedImage = selGlyph ?: normGlyph;
+            slot.iconView.highlighted = selected;
+            CGFloat iw = MAX(24.0, ceil(normGlyph.size.width) + 2.0);
+            CGFloat ih = MAX(22.0, ceil(normGlyph.size.height) + 2.0);
+            CGRect ib = CGRectMake(0.0, 0.0, iw, ih);
+            if (!CGRectEqualToRect(slot.iconView.bounds, ib)) slot.iconView.bounds = ib;
+        } else if (!slot.iconView.hidden) {
+            slot.iconView.hidden = YES;
+        }
+
+        if (hasCaption) {
+            if (slot.captionLabel.hidden) slot.captionLabel.hidden = NO;
+            if (![slot.captionLabel.text isEqualToString:title]) slot.captionLabel.text = title;
+            if (![slot.captionLabel.textColor isEqual:normalInk]) slot.captionLabel.textColor = normalInk;
+            if (![slot.captionLabel.highlightedTextColor isEqual:selectedInk]) slot.captionLabel.highlightedTextColor = selectedInk;
+            if (slot.captionLabel.highlighted != selected) slot.captionLabel.highlighted = selected;
+            CGFloat fontPt = (isPrimaryTitle ? 15.5 : 10.5) * baseScale;
+            UIFontWeight weight = selected ? UIFontWeightSemibold : UIFontWeightMedium;
+            UIFont *desiredFont = [UIFont systemFontOfSize:fontPt weight:weight];
+            if (![slot.captionLabel.font isEqual:desiredFont]) {
+                slot.captionLabel.font = desiredFont;
+            }
+            CGFloat availW = slot.restSlotWidth > 16.0 ? (slot.restSlotWidth - 4.0) : 56.0;
+            CGRect cb = CGRectMake(0.0, 0.0, MAX(20.0, MIN(72.0 * MAX(0.85, self->_feedBaseScaleX), availW)),
+                                   ceil(slot.captionLabel.font.lineHeight) + 2.0);
+            if (!CGRectEqualToRect(slot.captionLabel.bounds, cb)) slot.captionLabel.bounds = cb;
+        } else if (!slot.captionLabel.hidden) {
+            slot.captionLabel.hidden = YES;
+        }
+    }
+}
+
+- (void)prepareFeedDockItemsWithPlatter:(UIView *)platter {
+    UITabBar *tabBar = self->_nativeDockBar;
+    UIView *bar = self->_bar;
+    if (![self usesFeedMotion] || !tabBar || !bar || CGRectIsEmpty(self->_feedCapsuleAtRest)) {
+        [self syncFeedDockSlotVisuals];
+        return;
+    }
+    [self syncFeedDockSlotVisuals];
+    NSUInteger count = self->_feedDockSlots.count;
+    if (count == 0) return;
+
+    if (!CGRectEqualToRect(self->_feedContentOverlay.frame, bar.bounds)) {
+        self->_feedContentOverlay.frame = bar.bounds;
+    }
+
+    NSMutableArray<UIView *> *buttons = [NSMutableArray array];
+    Class floatingBtnCls = NSClassFromString(@"_UITabButton");
+    if (floatingBtnCls) {
+        FQXCollectTabButtonsRecursive(platter, floatingBtnCls, buttons);
+        if (!buttons.count) FQXCollectTabButtonsRecursive(tabBar, floatingBtnCls, buttons);
+    }
+    if (!buttons.count) {
+        Class compatBtnCls = NSClassFromString(@"UITabBarButton");
+        if (compatBtnCls) FQXCollectTabButtonsRecursive(tabBar, compatBtnCls, buttons);
+    }
+
+    [buttons sortUsingComparator:^NSComparisonResult(UIView *left, UIView *right) {
+        CGFloat ax = [bar convertPoint:CGPointMake(CGRectGetMidX(left.bounds), CGRectGetMidY(left.bounds)) fromView:left].x;
+        CGFloat bx = [bar convertPoint:CGPointMake(CGRectGetMidX(right.bounds), CGRectGetMidY(right.bounds)) fromView:right].x;
+        return ax < bx ? NSOrderedAscending : (ax > bx ? NSOrderedDescending : NSOrderedSame);
+    }];
+
+    NSMutableArray<NSNumber *> *colCenters = [NSMutableArray arrayWithCapacity:count];
+    NSMutableArray<NSNumber *> *colWidths = [NSMutableArray arrayWithCapacity:count];
+    CGFloat lastX = -CGFLOAT_MAX;
+    for (UIView *button in buttons) {
+        CGRect rectInBar = [button convertRect:button.bounds toView:bar];
+        if (CGRectGetWidth(rectInBar) < 8.0) continue;
+        CGFloat midX = CGRectGetMidX(rectInBar);
+        if (fabs(midX - lastX) > 1.0) {
+            [colCenters addObject:@(midX)];
+            [colWidths addObject:@(CGRectGetWidth(rectInBar))];
+            lastX = midX;
+        }
+    }
+
+    BOOL rtl = ([UIView userInterfaceLayoutDirectionForSemanticContentAttribute:tabBar.semanticContentAttribute]
+                == UIUserInterfaceLayoutDirectionRightToLeft);
+    CGFloat capMidX = CGRectGetMidX(self->_feedCapsuleAtRest);
+    CGRect fallbackTrack = CGRectInset(self->_feedCapsuleAtRest, 4.0 * MAX(0.75, self->_feedBaseScaleX), 0.0);
+    CGFloat fallbackSlotW = CGRectGetWidth(fallbackTrack) / (CGFloat)count;
+    BOOL useMeasured = (colCenters.count == count);
+
+    CGFloat capW = CGRectGetWidth(self->_feedCapsuleAtRest);
+    CGFloat capMinX = CGRectGetMinX(self->_feedCapsuleAtRest);
+    for (NSUInteger col = 0; col < count; ++col) {
+        NSUInteger index = rtl ? (count - 1 - col) : col;
+        FQXFeedDockSlotView *slot = self->_feedDockSlots[index];
+        CGFloat cx = useMeasured
+            ? colCenters[col].doubleValue
+            : (CGRectGetMinX(fallbackTrack) + fallbackSlotW * ((CGFloat)col + 0.5));
+        CGFloat sw = useMeasured ? colWidths[col].doubleValue : fallbackSlotW;
+        slot.restOffsetX = cx - capMidX;
+        slot.restSlotWidth = sw;
+        slot.gripX = (capW > 1.0) ? MAX(0.0, MIN(1.0, (cx - capMinX) / capW)) : 0.5;
+        if (slot.hasCaption) {
+            CGRect cb = CGRectMake(0.0, 0.0, MAX(20.0, MIN(72.0 * MAX(0.85, self->_feedBaseScaleX), sw - 4.0)),
+                                   ceil(slot.captionLabel.font.lineHeight) + 2.0);
+            if (!CGRectEqualToRect(slot.captionLabel.bounds, cb)) slot.captionLabel.bounds = cb;
+        }
+    }
+}
+
+- (void)applyFeedSlotsAtTarget:(CGPoint)target
+                        scaleX:(CGFloat)sx
+                     iconScale:(double)iconScale
+                     iconBaseY:(double)iconBaseY
+                  captionBaseY:(double)captionBaseY
+               captionRelScale:(double)captionRelScale
+                  captionAlpha:(CGFloat)captionAlpha
+                     iconAlpha:(CGFloat)iconAlpha
+                      iconLagY:(double)iconLagY
+                 capsuleHeight:(CGFloat)capsuleHeight
+                         exact:(BOOL)exact {
+    UIView *overlay = self->_feedContentOverlay;
+    if (!overlay || !self->_feedDockSlots.count) return;
+    FQXSetViewAlphaIfNeeded(overlay, iconAlpha);
+    if (iconAlpha <= 0.001) return;
+
+    CGFloat baseScale = MAX(0.70, MIN(1.30, self->_feedBaseScaleY > 0.05 ? self->_feedBaseScaleY : 1.0));
+    double originX = self->_dockMotion.frame.originX;
+    const CGPoint slotMid = CGPointMake(32.0, 31.0);
+
+    for (FQXFeedDockSlotView *slot in self->_feedDockSlots) {
+        CGPoint slotCenter = CGPointMake(target.x + slot.restOffsetX * sx, target.y);
+        if (exact ? !CGPointEqualToPoint(slot.center, slotCenter) : !FQXPointNear(slot.center, slotCenter)) {
+            slot.center = slotCenter;
+        }
+        BOOL hasBoth = (slot.hasIcon && slot.hasCaption);
+        FQXFeedSlotVisualLayout vis = FQXProjectFeedSlotVisuals(iconScale,
+                                                                iconBaseY,
+                                                                captionBaseY,
+                                                                captionRelScale,
+                                                                (double)captionAlpha,
+                                                                (double)baseScale,
+                                                                (double)slot.gripX,
+                                                                originX,
+                                                                iconLagY,
+                                                                (double)capsuleHeight,
+                                                                hasBoth ? 1 : 0);
+        CGFloat safeIconScale = MAX(0.001, (CGFloat)vis.iconScale);
+        CGFloat safeCapScale = MAX(0.001, (CGFloat)vis.captionScale);
+        CGFloat safeTitleScale = MAX(0.001, (CGFloat)iconScale);
+
+        if (hasBoth) {
+            FQXSetViewGeometry(slot.iconView,
+                               CGAffineTransformMakeScale(safeIconScale, safeIconScale),
+                               CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.iconOffsetY),
+                               exact);
+            FQXSetViewAlphaIfNeeded(slot.captionLabel, captionAlpha);
+            if (captionAlpha > 0.001) {
+                FQXSetViewGeometry(slot.captionLabel,
+                                   CGAffineTransformMakeScale(safeCapScale, safeCapScale),
+                                   CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.captionOffsetY),
+                                   exact);
+            }
+        } else if (slot.hasIcon) {
+            FQXSetViewGeometry(slot.iconView,
+                               CGAffineTransformMakeScale(safeIconScale, safeIconScale),
+                               CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.iconOffsetY),
+                               exact);
+        } else if (slot.hasCaption) {
+            FQXSetViewAlphaIfNeeded(slot.captionLabel, 1.0);
+            FQXSetViewGeometry(slot.captionLabel,
+                               CGAffineTransformMakeScale(safeTitleScale, safeTitleScale),
+                               CGPointMake(slotMid.x, slotMid.y + (CGFloat)vis.iconOffsetY),
+                               exact);
+        }
+    }
+}
+
+- (void)applyFeedFrameWithCapsule:(CGRect)capsule
+                           scaleX:(CGFloat)sx
+                           scaleY:(CGFloat)sy
+                     cameraCenter:(CGPoint)cameraCenter
+                      cameraScale:(CGFloat)cameraScale
+                      cameraAlpha:(CGFloat)cameraAlpha
+                        iconAlpha:(CGFloat)iconAlpha
+                        iconScale:(CGFloat)iconScale
+                            exact:(BOOL)exact {
+    UITabBar *tabBar = self->_nativeDockBar;
+    if (!tabBar) return;
+    CGFloat glassFraction = MIN(1.0, MAX(0.0, (CGRectGetHeight(capsule) - 4.0) / 16.0));
+    CGFloat shift = (CGFloat)self->_dockMotion.frame.shellY * glassFraction;
+    capsule.origin.y += shift;
+    cameraCenter.y += shift * 0.72;
+
+    CGPoint pivot = CGPointMake(CGRectGetMidX(self->_feedCapsuleAtRest), CGRectGetMidY(self->_feedCapsuleAtRest));
+    CGPoint center = CGPointMake(CGRectGetMidX(capsule) + (self->_feedHostCenterAtRest.x - pivot.x) * sx,
+                                 CGRectGetMidY(capsule) + (self->_feedHostCenterAtRest.y - pivot.y) * sy);
+    CGFloat totalSX = self->_feedBaseScaleX * sx;
+    CGFloat totalSY = self->_feedBaseScaleY * sy;
+
+    // Apply 3D liquid glass warp directly to tabBar.layer.transform (centered on the platter)
+    // so the real Dock pill physically tilts, stretches, shears, and springs on both iOS 26 and iOS 27.3.
+    UIView *platter = FQXFindDockPlatter(tabBar);
+    CGFloat wLocal = (platter && CGRectGetWidth(platter.bounds) > 1.0)
+        ? CGRectGetWidth(platter.bounds)
+        : (CGRectGetWidth(self->_feedCapsuleAtRest) / MAX(0.05, self->_feedBaseScaleX));
+    CGFloat yScale = MAX(0.001, totalSY);
+    DKDockGlassWarp warp = DKDockGlassProject(self->_dockMotion.frame, wLocal, CGRectGetHeight(capsule), yScale);
+    FQXDockMatrix3D barMat = FQXComposeDockGlassMatrix3D(totalSX, totalSY,
+                                                         self->_dockPlatterMidOffsetX,
+                                                         self->_dockPlatterMidOffsetY,
+                                                         warp);
+    CATransform3D barTransform3D = FQXCATransform3DFromMatrix(barMat);
+    if (exact && fabs(totalSX - 1.0) <= 1e-9 && fabs(totalSY - 1.0) <= 1e-9 &&
+        fabs(warp.perspectiveX) <= 1e-9 && fabs(warp.shearY) <= 1e-9 &&
+        fabs(warp.scaleY - 1.0) <= 1e-9 && fabs(warp.offsetX) <= 1e-9 && fabs(warp.offsetY) <= 1e-9) {
+        barTransform3D = CATransform3DIdentity;
+    }
+    FQXSetViewGeometry3D(tabBar, barTransform3D, center, exact);
+
+    // Mirror the exact same projective 3D warp onto _feedContentOverlay around the live capsule center
+    // so all Dock icons and captions move in pixel lockstep with the real deformed glass capsule.
+    if (self->_feedContentOverlay && self->_bar) {
+        DKDockGlassWarp ovWarp = DKDockGlassProject(self->_dockMotion.frame,
+                                                    CGRectGetWidth(capsule),
+                                                    CGRectGetHeight(capsule),
+                                                    1.0);
+        CGFloat ovOffX = CGRectGetMidX(capsule) - CGRectGetMidX(self->_bar.bounds);
+        CGFloat ovOffY = CGRectGetMidY(capsule) - CGRectGetMidY(self->_bar.bounds);
+        CATransform3D ovXform = FQXCATransform3DFromMatrix(FQXComposeDockGlassMatrix3D(1.0, 1.0, ovOffX, ovOffY, ovWarp));
+        if (exact && fabs(ovWarp.perspectiveX) <= 1e-9 && fabs(ovWarp.shearY) <= 1e-9 &&
+            fabs(ovWarp.scaleY - 1.0) <= 1e-9 && fabs(ovWarp.offsetX) <= 1e-9 && fabs(ovWarp.offsetY) <= 1e-9) {
+            ovXform = CATransform3DIdentity;
+        }
+        if (exact ? !CATransform3DEqualToTransform(self->_feedContentOverlay.layer.transform, ovXform)
+                  : !FQXTransform3DNear(self->_feedContentOverlay.layer.transform, ovXform)) {
+            self->_feedContentOverlay.layer.transform = ovXform;
+        }
+    }
+    [self deformSelectionLensWithCapsule:capsule scaleY:sy];
+
+    DKDisplayedDock pose = {
+        self->_dockMotion.frame.progress,
+        self->_dockMotion.frame.shellY,
+        (double)tabBar.bounds.size.width * (double)totalSX,
+        (double)center.y
+    };
+    if (!self->_hasDockPose || pose.width != self->_lastDockPose.width || pose.centerY != self->_lastDockPose.centerY ||
+        pose.progress != self->_lastDockPose.progress || pose.shellY != self->_lastDockPose.shellY) {
+        self->_previousDockPose = self->_hasDockPose ? self->_lastDockPose : pose;
+        self->_lastDockPose = pose;
+    }
+    self->_hasDockPose = YES;
+    self->_dockRenderedPlatterRectInBar = capsule;
+
+    BOOL dockInteractive = self->_nativeDockActive &&
+        DKFeedDockControlAcceptsTouchWithHysteresis((double)iconAlpha,
+                                                    (double)MIN(CGRectGetWidth(capsule), CGRectGetHeight(capsule)),
+                                                    self->_feedBarInteractive ? 1 : 0) != 0;
+    self->_feedBarInteractive = dockInteractive;
+    if (tabBar.accessibilityElementsHidden == dockInteractive) tabBar.accessibilityElementsHidden = !dockInteractive;
+    if (tabBar.userInteractionEnabled != dockInteractive) tabBar.userInteractionEnabled = dockInteractive;
+
+    BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
+                        self->_detachedButton != nil &&
+                        !CGRectIsEmpty(self->_feedDetachedAtRest));
+    BOOL cameraInteractive = NO;
+    if (hasDetached) {
+        CGFloat safeScale = MAX(0.0001, cameraScale);
+        CGFloat diameter = CGRectGetWidth(self->_feedDetachedAtRest) * safeScale;
+        CGFloat detScaleY = safeScale * (CGFloat)fmax(0.92, fmin(1.08, warp.scaleY));
+        CGFloat detShiftY = (CGFloat)(warp.offsetY * yScale * 0.55);
+        CGPoint detCenter = CGPointMake(cameraCenter.x, cameraCenter.y + detShiftY);
+        CATransform3D camTransform3D = (exact && fabs(safeScale - 1.0) <= 1e-9 && fabs(detScaleY - 1.0) <= 1e-9)
+            ? CATransform3DIdentity
+            : CATransform3DMakeScale(safeScale, detScaleY, 1.0);
+        FQXSetViewGeometry3D(self->_detachedButton, camTransform3D, detCenter, exact);
+        CGFloat glyphRatio = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai)
+            ? 1.0
+            : MAX(0.5, MIN(1.35, iconScale / safeScale));
+        [self->_detachedButton setFeedGlyphScale:glyphRatio];
+        FQXSetViewAlphaIfNeeded(self->_detachedButton, cameraAlpha);
+        cameraInteractive = self->_nativeDockActive &&
+            DKFeedDockControlAcceptsTouchWithHysteresis((double)cameraAlpha,
+                                                        (double)diameter,
+                                                        self->_feedCameraInteractive ? 1 : 0) != 0;
+        if (self->_detachedButton.accessibilityElementsHidden == cameraInteractive) {
+            self->_detachedButton.accessibilityElementsHidden = !cameraInteractive;
+        }
+        if (self->_detachedButton.userInteractionEnabled != cameraInteractive) {
+            self->_detachedButton.userInteractionEnabled = cameraInteractive;
+        }
+    }
+    self->_feedCameraInteractive = cameraInteractive;
+    self->_feedControlsHidden = (!dockInteractive && !cameraInteractive);
+}
+
+- (void)applySiriaiSurface:(DKSiriaiLiquidGeometry)shape exact:(BOOL)exact {
+    UITabBar *tabBar = self->_nativeDockBar;
+    UIView *bar = self->_bar;
+    if (!tabBar || !bar) return;
+    CGFloat glassAlpha = (CGFloat)shape.glassAlpha;
+    UIView *platter = FQXFindDockPlatter(tabBar);
+    if (platter) {
+        if (exact ? (platter.alpha != glassAlpha) : (fabs(platter.alpha - glassAlpha) > 1e-4)) {
+            platter.alpha = glassAlpha;
+        }
+        FQXSetViewAlphaIfNeeded(tabBar, 1.0);
+    } else {
+        FQXSetViewAlphaIfNeeded(tabBar, glassAlpha);
+    }
+
+    float rawFill = (float)fmax(0.0, fmin(1.0, shape.whiteAmount * shape.surfaceAlpha * (1.0 + 0.04 * shape.luminousSheen)));
+    if (rawFill <= 0.0005f) {
+        [self stopSiriaiBreath];
+        self->_siriaiBreathTakeoverScale = 1.0;
+        if (self->_siriaiMinimumFillLayer && self->_siriaiMinimumFillLayer.opacity != 0.0f) {
+            self->_siriaiMinimumFillLayer.opacity = 0.0f;
+        }
+        return;
+    }
+
+    CALayer *container = bar.layer;
+    if (!self->_nativeDockActive || tabBar.hidden || !tabBar.window || !container) {
+        [self->_siriaiMinimumFillLayer removeFromSuperlayer];
+        return;
+    }
+    if (!self->_siriaiMinimumFillLayer) {
+        CALayer *fill = [CALayer layer];
+        fill.cornerCurve = kCACornerCurveCircular;
+        self->_siriaiMinimumFillLayer = fill;
+    }
+    CALayer *aboveLayer = (self->_feedContentOverlay && self->_feedContentOverlay.superview == bar)
+        ? self->_feedContentOverlay.layer : tabBar.layer;
+    if (self->_siriaiMinimumFillLayer.superlayer != container) {
+        [container insertSublayer:self->_siriaiMinimumFillLayer above:aboveLayer];
+    }
+    BOOL lightPage = ![self isDarkDock];
+    [self syncSiriaiMinimumFillColorWithSheen:shape.luminousSheen lightPage:lightPage];
+
+    CGRect capsule = self->_dockRenderedPlatterRectInBar;
+    CGPoint pos = CGPointMake(CGRectGetMidX(capsule), CGRectGetMidY(capsule));
+    if (exact ? !CGPointEqualToPoint(self->_siriaiMinimumFillLayer.position, pos)
+              : !FQXPointNear(self->_siriaiMinimumFillLayer.position, pos)) {
+        self->_siriaiMinimumFillLayer.position = pos;
+    }
+    CGRect fillBounds = CGRectMake(0.0, 0.0, (CGFloat)shape.width, (CGFloat)shape.height);
+    if (!CGRectEqualToRect(self->_siriaiMinimumFillLayer.bounds, fillBounds)) {
+        self->_siriaiMinimumFillLayer.bounds = fillBounds;
+    }
+    CGFloat radius = (CGFloat)shape.cornerRadius;
+    if (fabs(self->_siriaiMinimumFillLayer.cornerRadius - radius) > 1e-3) {
+        self->_siriaiMinimumFillLayer.cornerRadius = radius;
+    }
+    CGFloat border = MIN(0.5, (CGFloat)shape.height * 0.16);
+    if (fabs(self->_siriaiMinimumFillLayer.borderWidth - border) > 1e-3) {
+        self->_siriaiMinimumFillLayer.borderWidth = border;
+    }
+    if (self->_feedFollowing || self->_siriaiFadingLine || shape.whiteAmount < 0.95 || shape.surfaceAlpha < 0.95) {
+        [self stopSiriaiBreath];
+    }
+    float fillAlpha = (float)fmax(0.0, fmin(1.0, (double)rawFill * self->_siriaiBreathTakeoverScale));
+    if (exact ? (self->_siriaiMinimumFillLayer.opacity != fillAlpha)
+              : (fabsf(self->_siriaiMinimumFillLayer.opacity - fillAlpha) > 1e-4f)) {
+        self->_siriaiMinimumFillLayer.opacity = fillAlpha;
+    }
+}
+
+- (void)publishFeedDockTopExact:(BOOL)exact {
+    UIView *bar = self->_bar;
+    if (!bar || !bar.window || !self->_nativeDockActive) return;
+    CGFloat top = CGRectGetMinY(self->_dockRenderedPlatterRectInBar);
+    BOOL sameTop = exact ? (top == self->_publishedDockTop) : (fabs(top - self->_publishedDockTop) < 0.025);
+    BOOL publish = !sameTop || (exact && !self->_publishedDockExact);
+    self->_publishedDockExact = exact;
+    if (!publish) return;
+    self->_publishedDockTop = top;
+    FQXNotifyDramaControlsOfDockTopChange(bar);
+}
+
+- (void)applySiriaiMotion:(double)progress exact:(BOOL)exact materialOnly:(BOOL)materialOnly {
+    UIView *bar = self->_bar;
+    CGFloat width = CGRectGetWidth(self->_feedCapsuleAtRest);
+    CGFloat height = CGRectGetHeight(self->_feedCapsuleAtRest);
+    if (!bar || width <= 0.0 || height <= 0.0) return;
+
+    BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
+                        self->_detachedButton != nil &&
+                        !CGRectIsEmpty(self->_feedDetachedAtRest));
+    CGRect group = self->_feedCapsuleAtRest;
+    if (hasDetached) group = CGRectUnion(group, self->_feedDetachedAtRest);
+    CGFloat x = CGRectGetMinX(group);
+    CGFloat y = CGRectGetMinY(group);
+    CGFloat camDiam = hasDetached ? CGRectGetWidth(self->_feedDetachedAtRest) : 0.0;
+    CGFloat gap = hasDetached ? self->_feedGap : 0.0;
+    CGFloat bottomLimit = MAX(height + 4.0, CGRectGetMaxY(bar.bounds) - y);
+
+    DKSiriaiLiquidGeometry shape = DKSiriaiLiquidShape(width, height, camDiam, gap, bottomLimit,
+                                                       progress, self->_siriaiMaterialProgress,
+                                                       self->_dockMotion.frame.directionBlend,
+                                                       self->_dockMotion.frame.strain);
+    DKSiriaiLiquidApplyRebound(&shape, self->_feedOvertravel, CGRectGetWidth(group), camDiam, bottomLimit);
+    if (shape.width <= 0.0 || shape.height <= 0.0) return;
+
+    CGRect capsule = CGRectMake(x + (CGFloat)shape.centerX - (CGFloat)shape.width * 0.5,
+                                y + (CGFloat)shape.centerY - (CGFloat)shape.height * 0.5,
+                                (CGFloat)shape.width,
+                                (CGFloat)shape.height);
+    CGFloat sx = MAX(1e-4, (CGFloat)(shape.width / width));
+    CGFloat sy = MAX(1e-4, (CGFloat)(shape.height / height));
+    BOOL lightPage = ![self isDarkDock];
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [UIView performWithoutAnimation:^{
+        if (!materialOnly) {
+            [self applyFeedFrameWithCapsule:capsule
+                                     scaleX:sx
+                                     scaleY:sy
+                               cameraCenter:CGPointMake(x + (CGFloat)shape.cameraX, y + (CGFloat)shape.cameraY)
+                                cameraScale:(CGFloat)shape.cameraScale
+                                cameraAlpha:(CGFloat)shape.cameraAlpha
+                                  iconAlpha:(CGFloat)shape.iconAlpha
+                                  iconScale:(CGFloat)shape.iconScale
+                                      exact:exact];
+        }
+        [self applySiriaiSurface:shape exact:exact];
+        if (materialOnly) return;
+        DKTikTokLiquidOptics edges = {0};
+        edges.shadowRadius = 7.0;
+        edges.shadowOffsetY = 2.0;
+        [self applyDockOptics:edges lightPage:lightPage glassAlpha:(CGFloat)shape.glassAlpha exact:exact];
+
+        CGRect liveCapsule = self->_dockRenderedPlatterRectInBar;
+        CGPoint liveTarget = CGPointMake(CGRectGetMidX(liveCapsule), CGRectGetMidY(liveCapsule));
+        [self applyFeedSlotsAtTarget:liveTarget
+                              scaleX:sx
+                           iconScale:shape.iconScale
+                           iconBaseY:shape.iconOffsetY
+                        captionBaseY:shape.captionOffsetY
+                     captionRelScale:shape.captionScale
+                        captionAlpha:(CGFloat)shape.captionAlpha
+                           iconAlpha:(CGFloat)shape.iconAlpha
+                            iconLagY:(self->_dockMotion.frame.iconLagY * shape.iconAlpha)
+                       capsuleHeight:CGRectGetHeight(liveCapsule)
+                               exact:exact];
+        [self publishFeedDockTopExact:exact];
+    }];
+    [CATransaction commit];
+}
+
+- (void)applyFeedMotionExact:(double)progress exact:(BOOL)exact {
+    UITabBar *tabBar = self->_nativeDockBar;
+    UIView *bar = self->_bar;
+    CGFloat width = CGRectGetWidth(self->_feedCapsuleAtRest);
+    CGFloat height = CGRectGetHeight(self->_feedCapsuleAtRest);
+    if (!tabBar || !bar || width <= 0.0 || height <= 0.0) return;
+
+    double geometry = fmin(1.0, fmax(0.0, progress));
+    self->_feedProgress = geometry;
+    self->_submittedDockFrame = self->_dockMotion.frame;
+    self->_submittedMaterial = self->_siriaiMaterialProgress;
+    self->_submittedBreath = self->_siriaiBreathTakeoverScale;
+
+    if (self->_appliedCollapseMode == FQXDockCollapseModeSiriai) {
+        [self applySiriaiMotion:geometry exact:exact materialOnly:NO];
+        return;
+    }
+
+    // TikTok liquid glass interaction mode (DYe 2.0.3 physics + optics + centered detached circle)
+    BOOL hasDetached = (self->_detachedHostIndex != NSNotFound &&
+                        self->_detachedButton != nil &&
+                        !CGRectIsEmpty(self->_feedDetachedAtRest));
+    CGFloat camDiam = hasDetached ? CGRectGetWidth(self->_feedDetachedAtRest) : 0.0;
+    CGFloat gap = hasDetached ? self->_feedGap : 0.0;
+    CGFloat x = CGRectGetMinX(self->_feedCapsuleAtRest);
+    CGFloat y = CGRectGetMinY(self->_feedCapsuleAtRest);
+    CGFloat bottomLimit = MAX(height + 4.0, CGRectGetMaxY(bar.bounds) - y);
+    BOOL lightPage = ![self isDarkDock];
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    CGFloat compactW = (self->_feedCompactCapsuleWidth > 1.0)
+        ? self->_feedCompactCapsuleWidth
+        : (CGFloat)DKFeedCompactCapsuleWidth(width, camDiam, gap, (unsigned)MAX((NSUInteger)1, self->_dockLastItemCount ?: self->_feedDockSlots.count));
+    DKTikTokLiquidOptics optics = {0};
+    DKTikTokDockGeometry shape = DKTikTokDockShapeLiquid(width,
+                                                         height,
+                                                         compactW,
+                                                         camDiam,
+                                                         gap,
+                                                         MAX(0.70, self->_feedBaseScaleY),
+                                                         bottomLimit,
+                                                         geometry + self->_feedOvertravel,
+                                                         0.0,
+                                                         0.0,
+                                                         self->_dockMotion.frame.directionBlend,
+                                                         lightPage ? 1 : 0,
+                                                         reduceMotion ? 1 : 0,
+                                                         &optics);
+    if (shape.capsuleWidth <= 0.0 || shape.capsuleHeight <= 0.0) return;
+
+    CGRect capsule = CGRectMake(x + (CGFloat)shape.capsuleCenterX - (CGFloat)shape.capsuleWidth * 0.5,
+                                y + (CGFloat)shape.capsuleCenterY - (CGFloat)shape.capsuleHeight * 0.5,
+                                (CGFloat)shape.capsuleWidth,
+                                (CGFloat)shape.capsuleHeight);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [UIView performWithoutAnimation:^{
+        [self applyFeedFrameWithCapsule:capsule
+                                 scaleX:(CGFloat)shape.scaleX
+                                 scaleY:(CGFloat)shape.scaleY
+                           cameraCenter:CGPointMake(x + (CGFloat)shape.cameraX, y + (CGFloat)shape.cameraY)
+                            cameraScale:(CGFloat)shape.cameraScale
+                            cameraAlpha:1.0
+                              iconAlpha:1.0
+                              iconScale:(CGFloat)shape.iconScale
+                                  exact:exact];
+        if (self->_siriaiMinimumFillLayer && self->_siriaiMinimumFillLayer.opacity != 0.0f) {
+            [self stopSiriaiBreath];
+            self->_siriaiMinimumFillLayer.opacity = 0.0f;
+        }
+        UIView *platter = FQXFindDockPlatter(tabBar);
+        if (platter && (exact ? (platter.alpha != 1.0) : (fabs(platter.alpha - 1.0) > 1e-4))) {
+            platter.alpha = 1.0;
+        }
+        FQXSetViewAlphaIfNeeded(tabBar, 1.0);
+        [self applyDockOptics:optics lightPage:lightPage glassAlpha:1.0 exact:exact];
+
+        CGRect liveCapsule = self->_dockRenderedPlatterRectInBar;
+        CGPoint liveTarget = CGPointMake(CGRectGetMidX(liveCapsule), CGRectGetMidY(liveCapsule));
+        [self applyFeedSlotsAtTarget:liveTarget
+                              scaleX:(CGFloat)shape.scaleX
+                           iconScale:shape.iconScale
+                           iconBaseY:shape.iconOffsetY
+                        captionBaseY:shape.captionOffsetY
+                     captionRelScale:shape.captionScale
+                        captionAlpha:(CGFloat)shape.captionAlpha
+                           iconAlpha:1.0
+                            iconLagY:self->_dockMotion.frame.iconLagY
+                       capsuleHeight:CGRectGetHeight(liveCapsule)
+                               exact:exact];
+        [self publishFeedDockTopExact:exact];
+    }];
+    [CATransaction commit];
+}
+
+- (void)applyFeedMotion:(double)progress {
+    [self applyFeedMotionExact:progress exact:NO];
+}
+
+- (void)prepareFeedDisplayLink {
+    if (self->_feedDisplayLink) return;
+    self->_feedLastFrame = 0.0;
+    FQXFeedSpringTarget *target = [FQXFeedSpringTarget new];
+    target.owner = self;
+    CADisplayLink *link = [CADisplayLink displayLinkWithTarget:target selector:@selector(advance:)];
+    link.paused = YES;
+    FQXConfigureHighRefreshDisplayLink(link);
+    [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    self->_feedDisplayLink = link;
+}
+
+- (void)startFeedDisplayLink {
+    if (!self->_nativeDockActive || !FQXViewVisibleToWindow(self->_bar)) return;
+    [self prepareFeedDisplayLink];
+    if (self->_feedDisplayLink.paused) {
+        self->_feedLastFrame = 0.0;
+        self->_feedDisplayLink.paused = NO;
+    }
+    if ([self feedMotionDefersLayout]) {
+        self->_feedWasDeferringLayout = YES;
+    }
+}
+
+- (void)pauseFeedDisplayLink {
+    if (self->_feedDisplayLink && !self->_feedDisplayLink.paused) {
+        self->_feedDisplayLink.paused = YES;
+    }
+    self->_feedLastFrame = 0.0;
+}
+
+- (void)scheduleSiriaiFadeIfNeeded {
+    NSUInteger ticket = ++self->_siriaiFadeGeneration;
+    NSUInteger session = self->_feedSessionGeneration;
+    __weak FQXTabBarInteraction *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(DKSiriaiFadeDelay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        FQXTabBarInteraction *s = weakSelf;
+        if (!s || s->_appliedCollapseMode != FQXDockCollapseModeSiriai || !s->_nativeDockActive) return;
+        if (!DKSiriaiCanAcceptFadeTicket((unsigned long)ticket, (unsigned long)s->_siriaiFadeGeneration,
+                                         (unsigned long)session, (unsigned long)s->_feedSessionGeneration,
+                                         s->_feedFollowing ? 1 : 0, s->_siriaiHidesLine ? 1 : 0,
+                                         s->_feedCompact ? 1 : 0)) {
+            return;
+        }
+        [s stopSiriaiBreath];
+        s->_siriaiFadingLine = YES;
+        [s startFeedDisplayLink];
+    });
+}
+
+- (void)syncSiriaiHideLinePreference {
+    if (self->_appliedCollapseMode != FQXDockCollapseModeSiriai) return;
+    BOOL hideLine = FQXHotPrefsSnapshot().dockSiriaiHideLine;
+    if (hideLine != self->_siriaiHidesLine) {
+        BOOL wasFading = self->_siriaiFadingLine || self->_siriaiMaterialProgress > DKSiriaiWhiteProgress;
+        self->_siriaiHidesLine = hideLine;
+        self->_siriaiFadingLine = NO;
+        self->_siriaiFadeGeneration++;
+        if (wasFading && !hideLine && !self->_feedFollowing && self->_feedCompact && self->_nativeDockActive) {
+            [self startFeedDisplayLink];
+        }
+        if (self->_nativeDockActive && ![self feedPhysicsActive] && self->_feedCompact && hideLine) {
+            [self scheduleSiriaiFadeIfNeeded];
+        }
+    }
+}
+
+- (void)finishFeedMotion {
+    [self pauseFeedDisplayLink];
+    self->_feedDragTarget = self->_feedCompact ? 1.0 : 0.0;
+    self->_feedOvertravel = 0.0;
+    BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    DKDockMotionReset(&self->_dockMotion, siri ? 1 : 0, self->_feedDragTarget);
+    self->_siriaiBreathTakeoverScale = 1.0;
+    self->_siriaiMaterialProgress = (siri && self->_feedCompact)
+        ? [self feedRestMaterialTarget:YES] : 1.0;
+    [self applyFeedMotionExact:(self->_feedCompact ? 1.0 : 0.0) exact:YES];
+    NSUInteger session = ++self->_feedSessionGeneration;
+    if (siri) {
+        double matWhite = DKSiriaiSmoothstep(1.0, DKSiriaiWhiteProgress, self->_siriaiMaterialProgress);
+        double surfaceAlpha = 1.0 - DKSiriaiSmoothstep(DKSiriaiWhiteProgress, DKSiriaiHiddenProgress, self->_siriaiMaterialProgress);
+        BOOL breathEligible = DKSiriaiBreathEligible(self->_feedCompact ? 1 : 0,
+                                                     self->_feedFollowing ? 1 : 0,
+                                                     self->_siriaiFadingLine ? 1 : 0,
+                                                     self->_nativeDockActive ? 0 : 1,
+                                                     UIAccessibilityIsReduceMotionEnabled() ? 1 : 0,
+                                                     self->_feedProgress,
+                                                     0.0,
+                                                     surfaceAlpha,
+                                                     matWhite) != 0;
+        [self syncSiriaiBreathEligible:breathEligible
+                           baseOpacity:(self->_siriaiMinimumFillLayer ? self->_siriaiMinimumFillLayer.opacity : 0.0f)];
+        if (self->_siriaiHidesLine && self->_feedCompact && !self->_siriaiFadingLine) {
+            [self scheduleSiriaiFadeIfNeeded];
+        }
+    } else {
+        [self stopSiriaiBreath];
+    }
+    __weak FQXTabBarInteraction *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        FQXTabBarInteraction *s = weakSelf;
+        if (!s || session != s->_feedSessionGeneration || !s->_nativeDockActive || [s feedMotionDefersLayout]) return;
+        if (s->_feedNeedsPostMotionSync) {
+            s->_feedNeedsPostMotionSync = NO;
+            if (s->_bar && s->_nativeDockBar.window) {
+                [s syncSelectionExclusivityAnimated:NO];
+                [s ensureDockZOrderInBar:s->_bar];
+            }
+        }
+    });
+}
+
+- (void)advanceFeedSpring:(CADisplayLink *)link {
+    if (link != self->_feedDisplayLink || ![self usesFeedMotion] || !self->_nativeDockActive ||
+        !FQXViewVisibleToWindow(self->_bar)) {
+        [self finishFeedMotion];
+        return;
+    }
+    double dt = DKDockFrameDelta(&self->_feedLastFrame, link.timestamp, link.targetTimestamp);
+    BOOL siriai = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    double goal = self->_feedFollowing ? self->_feedDragTarget : (self->_feedCompact ? 1.0 : 0.0);
+    double prevGeometry = self->_feedProgress;
+    BOOL reduceMotion = UIAccessibilityIsReduceMotionEnabled();
+    if (reduceMotion) {
+        DKDockMotionReset(&self->_dockMotion, siriai ? 1 : 0, goal);
+    }
+    double presentationTime = (link.targetTimestamp > link.timestamp)
+        ? link.targetTimestamp : (link.timestamp + dt);
+    DKDockFrame frame = DKDockMotionStepTimed(&self->_dockMotion, dt, presentationTime);
+    double geometry = fmin(1.0, fmax(0.0, frame.progress));
+    self->_feedProgress = geometry;
+    self->_feedOvertravel = frame.progress - geometry;
+
+    double expectedMaterial = 1.0;
+    if (siriai) {
+        expectedMaterial = (goal >= 0.999 && geometry >= 0.985)
+            ? (self->_siriaiFadingLine ? DKSiriaiHiddenProgress : DKSiriaiWhiteProgress)
+            : 1.0;
+        self->_siriaiMaterialProgress = DKSiriaiMaterialStep(self->_siriaiMaterialProgress,
+                                                             prevGeometry,
+                                                             geometry,
+                                                             goal,
+                                                             self->_siriaiFadingLine ? 1 : 0,
+                                                             reduceMotion ? 1 : 0,
+                                                             dt);
+        if (reduceMotion) {
+            self->_siriaiBreathTakeoverScale = 1.0;
+        } else if (!self->_siriaiFadingLine && fabs(self->_siriaiBreathTakeoverScale - 1.0) > 5e-4) {
+            self->_siriaiBreathTakeoverScale = DKSiriaiBreathTakeoverStep(self->_siriaiBreathTakeoverScale, dt);
+        }
+    } else {
+        self->_siriaiMaterialProgress = 1.0;
+        self->_siriaiBreathTakeoverScale = 1.0;
+    }
+
+    BOOL poseChanged = !self->_hasDockPose || DKDockVisibleFrameChanged(self->_submittedDockFrame, frame) != 0;
+    BOOL materialChanged = fabs(self->_siriaiMaterialProgress - self->_submittedMaterial) > 0.00025 ||
+                           fabs(self->_siriaiBreathTakeoverScale - self->_submittedBreath) > 0.0005;
+    BOOL matSettled = !siriai || fabs(self->_siriaiMaterialProgress - expectedMaterial) <= 1e-5;
+    BOOL breathSettled = !siriai || self->_siriaiFadingLine || fabs(self->_siriaiBreathTakeoverScale - 1.0) <= 5e-4;
+    BOOL settled = (frame.settled != 0) && matSettled && breathSettled;
+
+    if (settled && !self->_feedFollowing) {
+        [self finishFeedMotion];
+        return;
+    }
+    if (poseChanged) {
+        [self applyFeedMotionExact:geometry exact:NO];
+    } else if (siriai && materialChanged) {
+        self->_submittedMaterial = self->_siriaiMaterialProgress;
+        self->_submittedBreath = self->_siriaiBreathTakeoverScale;
+        [self applySiriaiMotion:geometry exact:NO materialOnly:YES];
+    }
+    if (settled) {
+        [self pauseFeedDisplayLink];
+        return;
+    }
+    BOOL nowDeferring = [self feedMotionDefersLayout];
+    if (self->_feedWasDeferringLayout && !nowDeferring && self->_feedNeedsPostMotionSync) {
+        NSUInteger session = self->_feedSessionGeneration;
+        __weak FQXTabBarInteraction *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            FQXTabBarInteraction *s = weakSelf;
+            if (!s || session != s->_feedSessionGeneration || !s->_nativeDockActive || [s feedMotionDefersLayout]) return;
+            if (s->_feedNeedsPostMotionSync) {
+                s->_feedNeedsPostMotionSync = NO;
+                if (s->_bar && s->_nativeDockBar.window) {
+                    [s syncSelectionExclusivityAnimated:NO];
+                    [s ensureDockZOrderInBar:s->_bar];
+                }
+            }
+        });
+    }
+    self->_feedWasDeferringLayout = nowDeferring;
+}
+
+- (BOOL)beginFeedDragAtWindowPoint:(CGPoint)originInWindow caught:(BOOL *)caughtMotion {
+    if (caughtMotion) *caughtMotion = NO;
+    if (![self feedReady]) return NO;
+    [self stopSiriaiBreath];
+    self->_feedSessionGeneration++;
+
+    BOOL active = self->_hasDockPose && self->_feedDisplayLink && !self->_feedDisplayLink.paused;
+    DKDisplayedDock latest = self->_lastDockPose;
+    double progress = self->_feedProgress + self->_feedOvertravel;
+    double shellY = self->_dockMotion.frame.shellY;
+    if (active && self->_nativeDockBar) {
+        CALayer *presented = self->_nativeDockBar.layer.presentationLayer;
+        if (presented) {
+            DKDisplayedDock shown = DKDockReadPresentation(self->_previousDockPose, latest,
+                                                           (double)presented.bounds.size.width * (double)presented.transform.m11,
+                                                           (double)presented.position.y);
+            progress = shown.progress;
+            shellY = shown.shellY;
+        }
+    }
+    UIView *bar = self->_bar;
+    CGRect cap = CGRectIsEmpty(self->_dockRenderedPlatterRectInBar)
+        ? self->_feedCapsuleAtRest : self->_dockRenderedPlatterRectInBar;
+    CGPoint grip = (bar && bar.window) ? [bar convertPoint:originInWindow fromView:bar.window] : CGPointZero;
+    double xFrac = (CGRectGetWidth(cap) > 1.0)
+        ? ((grip.x - CGRectGetMinX(cap)) / CGRectGetWidth(cap)) : 0.5;
+    self->_gripWindowX = originInWindow.x;
+    self->_gripWidth = (bar && bar.window)
+        ? MAX(1.0, CGRectGetWidth([bar convertRect:cap toView:bar.window]))
+        : MAX(1.0, CGRectGetWidth(cap));
+    self->_gripFraction = fmin(1.0, fmax(0.0, xFrac));
+
+    DKDockMotionBegin(&self->_dockMotion, progress, shellY, self->_gripFraction);
+    self->_feedProgress = fmin(1.0, fmax(0.0, progress));
+    self->_grabOvertravel = self->_feedOvertravel = progress - self->_feedProgress;
+
+    BOOL siriai = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    BOOL keepSiriaiFaded = siriai && self->_feedCompact && self->_siriaiHidesLine &&
+                           (self->_siriaiFadingLine || self->_siriaiMaterialProgress > DKSiriaiWhiteProgress);
+    if (!keepSiriaiFaded) {
+        self->_siriaiFadingLine = NO;
+        self->_siriaiFadeGeneration++;
+    }
+    self->_feedFollowing = YES;
+    self->_feedDragTarget = progress;
+    [self startFeedDisplayLink];
+    if (caughtMotion) *caughtMotion = active;
+    return YES;
+}
+
+- (void)updateFeedDragTarget:(CGFloat)target
+             rawTranslationY:(CGFloat)rawTranslationY
+                   velocityY:(CGFloat)velocityY
+                     windowX:(CGFloat)windowX
+                   timestamp:(NSTimeInterval)timestamp {
+    if (!self->_feedFollowing) return;
+    BOOL siriai = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    double adjTarget = (double)target + self->_grabOvertravel * exp(-MAX(0.0, fabs(rawTranslationY) - DKFeedDeadZone) / 8.0);
+    double clamped = fmax(siriai ? -0.040 : -0.08, fmin(siriai ? 1.025 : 1.08, adjTarget));
+    if (UIAccessibilityIsReduceMotionEnabled()) clamped = fmax(0.0, fmin(1.0, clamped));
+    self->_feedDragTarget = clamped;
+    double gripNow = self->_gripFraction + (self->_gripWidth > 1.0 ? ((windowX - self->_gripWindowX) / self->_gripWidth) : 0.0);
+    DKDockMotionInput(&self->_dockMotion, clamped, (double)rawTranslationY, (double)velocityY, gripNow, timestamp);
+    if (clamped < 1.0 && siriai && self->_siriaiFadingLine) {
+        self->_siriaiFadingLine = NO;
+        self->_siriaiFadeGeneration++;
+    }
+    [self startFeedDisplayLink];
+}
+
+- (void)endFeedDragCompact:(BOOL)compact velocityY:(CGFloat)velocityY cancelReturn:(BOOL)cancelReturn {
+    if (!self->_feedFollowing) return;
+    DKDockMotionRelease(&self->_dockMotion, compact ? 1.0 : 0.0, (double)velocityY, cancelReturn ? 1 : 0);
+    [self setFeedCompact:compact animated:YES];
+}
+
+- (void)setFeedCompact:(BOOL)compact animated:(BOOL)animated {
+    if (![self usesFeedMotion] || !self->_nativeDockBar) return;
+    BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
+    BOOL wasFollowing = self->_feedFollowing;
+    if (wasFollowing || !compact) {
+        [self stopSiriaiBreath];
+        self->_siriaiFadingLine = compact && siri && self->_siriaiHidesLine && self->_feedProgress >= 0.99 &&
+                                  (self->_siriaiFadingLine || self->_siriaiMaterialProgress > DKSiriaiWhiteProgress);
+        self->_siriaiFadeGeneration++;
+    }
+    double expectedMat = (siri && compact) ? [self feedRestMaterialTarget:YES] : 1.0;
+    double goal = compact ? 1.0 : 0.0;
+    BOOL breathSettled = !siri || self->_siriaiFadingLine || fabs(self->_siriaiBreathTakeoverScale - 1.0) <= 5e-4;
+    if (self->_feedCompact == compact && !wasFollowing && animated && !self->_dockMotion.held &&
+        self->_dockMotion.macroGoal == goal &&
+        ((self->_feedDisplayLink && !self->_feedDisplayLink.paused) ||
+         (self->_feedProgress == goal && self->_feedOvertravel == 0.0 && self->_dockMotion.frame.settled &&
+          breathSettled && fabs(self->_siriaiMaterialProgress - expectedMat) <= 1e-5))) {
+        return;
+    }
+    if (!wasFollowing || self->_dockMotion.held) {
+        DKDockMotionRelease(&self->_dockMotion, goal, 0.0, 0);
+    }
+    self->_feedCompact = compact;
+    self->_feedFollowing = NO;
+
+    if (!animated || !self->_nativeDockBar.window || UIAccessibilityIsReduceMotionEnabled() ||
+        (self->_feedProgress == goal && self->_feedOvertravel == 0.0 &&
+         self->_dockMotion.frame.settled && breathSettled &&
+         fabs(self->_siriaiMaterialProgress - expectedMat) <= 1e-5)) {
+        [self finishFeedMotion];
+        return;
+    }
+    [self startFeedDisplayLink];
+}
+
+- (void)reconcileFeedIdle:(BOOL)hasActivePan {
+    self->_feedLastFrame = 0.0;
+    if (!hasActivePan) [self resetDirectDockPan];
+    if (hasActivePan || ![self usesFeedMotion] || !self->_nativeDockBar) return;
+    if (self->_feedFollowing) {
+        [self endFeedDragCompact:self->_feedCompact velocityY:0.0 cancelReturn:YES];
+    } else if (self->_appliedCollapseMode == FQXDockCollapseModeSiriai && self->_feedCompact && ![self feedPhysicsActive]) {
+        double matWhite = DKSiriaiSmoothstep(1.0, DKSiriaiWhiteProgress, self->_siriaiMaterialProgress);
+        double surfaceAlpha = 1.0 - DKSiriaiSmoothstep(DKSiriaiWhiteProgress, DKSiriaiHiddenProgress, self->_siriaiMaterialProgress);
+        BOOL breathEligible = DKSiriaiBreathEligible(1, 0, self->_siriaiFadingLine ? 1 : 0,
+                                                     self->_nativeDockActive ? 0 : 1,
+                                                     UIAccessibilityIsReduceMotionEnabled() ? 1 : 0,
+                                                     self->_feedProgress, 0.0, surfaceAlpha, matWhite) != 0;
+        [self syncSiriaiBreathEligible:breathEligible
+                           baseOpacity:(self->_siriaiMinimumFillLayer ? self->_siriaiMinimumFillLayer.opacity : 0.0f)];
+    }
+}
+
+- (void)settleFeedMotionImmediate {
+    if (![self usesFeedMotion]) return;
+    [self resetDirectDockPan];
+    if (self->_feedFollowing) {
+        self->_feedFollowing = NO;
+    }
+    if ([self feedPhysicsActive] || self->_feedOvertravel != 0.0 || !self->_dockMotion.frame.settled) {
+        [self finishFeedMotion];
+    }
+}
+
+- (void)refreshForCollapseModeChange {
+    FQXDockCollapseMode desired = FQXFeedMotionSupported() ? FQXCurrentDockCollapseMode() : FQXDockCollapseModeOff;
+    if (desired != self->_appliedCollapseMode) {
+        [self cleanupFeedMotionVisuals];
+        self->_appliedCollapseMode = desired;
+        [self resetFeedPhysicsStateForMode:desired];
+        self->_dockSignature = nil;
+        if (self->_bar) [self syncDirectDockPanInBar:self->_bar];
+        if (self->_nativeDockBar && self->_buttons.count) {
+            [self syncDockItems];
+            if (self->_bar && self->_proxy) {
+                [self layoutNativeDockInBar:self->_bar proxy:self->_proxy forceMeasure:YES];
+            }
+        }
+    } else if (desired == FQXDockCollapseModeSiriai) {
+        [self syncSiriaiHideLinePreference];
+        if (![self feedPhysicsActive]) {
+            [self applyFeedMotionExact:self->_feedProgress exact:YES];
+        }
+    }
 }
 
 - (BOOL)usesNativeSegmentedSelector {
@@ -2655,6 +6590,9 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
 }
 
 - (UIUserInterfaceStyle)desiredDockGlassStyle {
+    if (FQXDockMaterialUsesVideoLightBase((int)FQXCurrentDockMaterialMode())) {
+        return UIUserInterfaceStyleLight;
+    }
     // Match the page's optical backdrop polarity (Dark on full-screen video/night, Light on
     // bright pages). On iOS 26/27, forcing Light override on a dark video page makes
     // UIGlassEffectStyleClear render Light-mode's milky-white luminosity veil, whereas Dark
@@ -2736,20 +6674,68 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         UIStackView *titles = self->_dockTitleOverlay;
         CGRect platter = self->_dockRenderedPlatterRectInBar;
         if (titles && self->_nativeDockActive && !CGRectIsEmpty(platter)) {
-            CGFloat scale = tabBar.transform.a;
-            CGFloat fontSize = 15.5 * scale;
-            CGRect frame = CGRectInset(platter, 4.0 * scale, 0.0);
-            if (!CGRectEqualToRect(titles.frame, frame)) titles.frame = frame;
-            if (titles.semanticContentAttribute != tabBar.semanticContentAttribute)
-                titles.semanticContentAttribute = tabBar.semanticContentAttribute;
-            for (UILabel *label in titles.arrangedSubviews) {
-                if (fabs(label.font.pointSize - fontSize) > 0.05)
-                    label.font = [UIFont systemFontOfSize:fontSize weight:label.highlighted ? UIFontWeightSemibold : UIFontWeightMedium];
+            BOOL feedTextOnly = ([self usesFeedMotion] && !self->_dockIconOverlay && [self dockDisplayMode] == 2);
+            if (feedTextOnly) {
+                CGFloat fontSize = 15.5 * self->_feedBaseScaleY;
+                if (titles.semanticContentAttribute != tabBar.semanticContentAttribute)
+                    titles.semanticContentAttribute = tabBar.semanticContentAttribute;
+                for (UILabel *label in titles.arrangedSubviews) {
+                    if (fabs(label.font.pointSize - fontSize) > 0.05)
+                        label.font = [UIFont systemFontOfSize:fontSize weight:label.highlighted ? UIFontWeightSemibold : UIFontWeightMedium];
+                }
+            } else {
+                CGFloat scale = (tabBar.layer.transform.m22 > 0.05) ? tabBar.layer.transform.m22 : 1.0;
+                BOOL captions = self->_dockIconOverlay != nil;
+                BOOL compact = [objc_getAssociatedObject(self->_proxy, &FQXDockCompactKey) boolValue];
+                CGFloat fontSize = (captions ? 10.5 : 15.5) * scale;
+                CGRect track = CGRectInset(platter, 4.0 * scale, 0.0);
+                CGRect frame = captions ? CGRectOffset(track, 0, (compact ? 6.0 : 11.5) * scale) : track;
+                CGFloat titleAlpha = captions && compact ? 0.0 : 1.0;
+                if (!CGAffineTransformIsIdentity(titles.transform)) titles.transform = CGAffineTransformIdentity;
+                if (titles.alpha != titleAlpha) titles.alpha = titleAlpha;
+                if (!CGRectEqualToRect(titles.frame, frame)) titles.frame = frame;
+                if (titles.semanticContentAttribute != tabBar.semanticContentAttribute)
+                    titles.semanticContentAttribute = tabBar.semanticContentAttribute;
+                for (UILabel *label in titles.arrangedSubviews) {
+                    if (fabs(label.font.pointSize - fontSize) > 0.05)
+                        label.font = [UIFont systemFontOfSize:fontSize weight:label.highlighted ? UIFontWeightSemibold : UIFontWeightMedium];
+                }
             }
             NSArray<UIView *> *siblings = bar.subviews;
             NSUInteger index = [siblings indexOfObjectIdenticalTo:titles];
             if (index == NSNotFound || index < [siblings indexOfObjectIdenticalTo:tabBar])
                 [bar insertSubview:titles aboveSubview:tabBar];
+            UIStackView *icons = self->_dockIconOverlay;
+            if (icons) {
+                CGFloat scale = (tabBar.layer.transform.m22 > 0.05) ? tabBar.layer.transform.m22 : 1.0;
+                BOOL compact = [objc_getAssociatedObject(self->_proxy, &FQXDockCompactKey) boolValue];
+                CGRect track = CGRectInset(platter, 4.0 * scale, 0.0);
+                CGFloat iconH = (compact ? 23.6 : 22.0) * scale;
+                CGRect iconFrame = CGRectMake(track.origin.x,
+                    CGRectGetMidY(track) - iconH * 0.5 - (compact ? 0.0 : 7.0) * scale,
+                    track.size.width, iconH);
+                if (!CGRectEqualToRect(icons.frame, iconFrame)) icons.frame = iconFrame;
+                icons.semanticContentAttribute = titles.semanticContentAttribute;
+                if (icons.superview != bar ||
+                    [bar.subviews indexOfObjectIdenticalTo:icons] < [bar.subviews indexOfObjectIdenticalTo:tabBar])
+                    [bar insertSubview:icons aboveSubview:tabBar];
+            }
+        }
+        UIView *feedOverlay = self->_feedContentOverlay;
+        if (feedOverlay && [self usesFeedMotion]) {
+            if (feedOverlay.superview != bar ||
+                [bar.subviews indexOfObjectIdenticalTo:feedOverlay] < [bar.subviews indexOfObjectIdenticalTo:tabBar]) {
+                [bar insertSubview:feedOverlay aboveSubview:tabBar];
+            }
+        }
+        CALayer *siriaiFill = self->_siriaiMinimumFillLayer;
+        if (siriaiFill && siriaiFill.superlayer == bar.layer) {
+            CALayer *aboveLayer = (feedOverlay && feedOverlay.superview == bar) ? feedOverlay.layer : tabBar.layer;
+            NSUInteger fillIdx = [bar.layer.sublayers indexOfObjectIdenticalTo:siriaiFill];
+            NSUInteger aboveIdx = [bar.layer.sublayers indexOfObjectIdenticalTo:aboveLayer];
+            if (fillIdx != NSNotFound && aboveIdx != NSNotFound && fillIdx < aboveIdx) {
+                [bar.layer insertSublayer:siriaiFill above:aboveLayer];
+            }
         }
     }
 
@@ -2788,6 +6774,8 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
 - (void)triggerHostNavigationForHostIndex:(NSUInteger)hostIdx
                            fallbackButton:(UIButton *)fallbackBtn
                                    source:(NSString *)source {
+    if (self->_routingHostDockNavigation || !self->_bar.window) return;
+    self->_routingHostDockNavigation = YES;
     FQXMarkDockTouchActivity(0.30);
     NSUInteger beforeSel = [self currentSelectedIndex];
     UIButton *hostBtn = (hostIdx < self->_buttons.count && [self->_buttons[hostIdx] isKindOfClass:UIButton.class])
@@ -2862,9 +6850,15 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     }
 
     NSUInteger finalSel = [self currentSelectedIndex];
-    [self syncSelectionExclusivityAnimated:YES];
-    [self ensureDockZOrderInBar:self->_bar];
-    FQXScheduleCYLGlassResample(self->_bar, self->_proxy);
+    self->_routingHostDockNavigation = NO;
+    if (hostIdx != beforeSel && [self usesFeedMotion]) {
+        self->_feedLastSelectedIndex = finalSel;
+        [[FQXFeedDockPanController shared] resetFeedGesture];
+        [self resetDirectDockPan];
+        if (self->_feedCompact || self->_feedProgress > 0.005 || self->_feedOvertravel != 0.0) {
+            [self setFeedCompact:NO animated:(self->_nativeDockBar.window != nil)];
+        }
+    }
 
     BOOL isDetachedSource = [source hasPrefix:@"detached"];
     if (isDetachedSource) {
@@ -2899,36 +6893,35 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         if (laterSelf && laterSelf->_nativeDockActive) {
             [laterSelf syncSelectionExclusivityAnimated:YES];
             [laterSelf ensureDockZOrderInBar:laterSelf->_bar];
+            FQXScheduleCYLGlassResample(laterSelf->_bar, laterSelf->_proxy);
         }
     });
 }
 
 - (NSInteger)dockDisplayMode {
-    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-    id stored = [ud objectForKey:BottomDisplayModePrefKey];
-    if (stored && [stored respondsToSelector:@selector(integerValue)]) {
-        NSInteger v = [stored integerValue];
-        if (v >= 0 && v <= 2) return v;
-    }
-    return [ud boolForKey:@"FanqieX.BottomIconsOnly.1"] ? 1 : 0;
+    return FQXHotPrefsSnapshot().dockDisplayMode;
 }
 
 - (CGFloat)dockIconPointSize {
-    id stored = [NSUserDefaults.standardUserDefaults objectForKey:@"FanqieX.BottomIconPointSize.1"];
-    if ([stored respondsToSelector:@selector(doubleValue)]) {
-        CGFloat v = (CGFloat)[stored doubleValue];
-        if (v >= 16.0 && v <= 34.0) return v;
-    }
-    return 27.0;
+    return FQXHotPrefsSnapshot().dockIconPointSize;
 }
 
 - (void)applyDockItemImagesToItems:(NSArray<UITabBarItem *> *)items {
     if (items.count == 0) return;
     BOOL isDark = [self isDarkDock];
-    self->_dockAppliedInkState = isDark ? 1 : 0;
+    FQXDockMaterialMode mode = FQXCurrentDockMaterialMode();
+    BOOL lightBase = (FQXDockMaterialUsesVideoLightBase((int)mode) != 0);
+    NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
+    BOOL roseSel = (effSel != FQXSelectionTintStyleDefault);
+    NSInteger iconStyle = FQXCurrentDockIconStyle();
+    self->_dockAppliedInkState = (isDark ? 1 : 0) | ((NSInteger)mode << 1) | (effSel << 5) | (iconStyle << 8);
     CGFloat white = isDark ? 1.0 : 0.0;
-    UIColor *selectedInk = [UIColor colorWithWhite:white alpha:1.0];
-    UIColor *normalInk = [UIColor colorWithWhite:white alpha:(isDark ? 0.68 : 0.86)];
+    UIColor *selectedInk = (lightBase || roseSel)
+        ? FQXVideoInkUIColor(1.0)
+        : [UIColor colorWithWhite:white alpha:1.0];
+    UIColor *normalInk = lightBase
+        ? FQXVideoInkUIColor(0.80)
+        : [UIColor colorWithWhite:white alpha:(isDark ? 0.68 : 0.86)];
     NSInteger displayMode = [self dockDisplayMode];
     BOOL textOnly = displayMode == 2;
     for (UILabel *label in self->_dockTitleOverlay.arrangedSubviews) {
@@ -2946,7 +6939,21 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         UIButton *btn = (hostIdx < buttons.count && [buttons[hostIdx] isKindOfClass:UIButton.class]) ? buttons[hostIdx] : nil;
         // Preserve UIKit's item footprint for hit testing and selection, with the
         // actual text above the lens so its moving highlight cannot obscure it.
-        if (textOnly) {
+        if (self->_dockIconOverlay) {
+            UIImageView *glyph = (UIImageView *)self->_dockIconOverlay.arrangedSubviews[i];
+            UIImage *normal = FQXDockGlyph(title, btn, 19.0, NO, normalInk);
+            glyph.image = normal ?: FQXDockTitleImage(title, normalInk, NO);
+            glyph.highlightedImage = FQXDockGlyph(title, btn, 19.0, YES, selectedInk)
+                                    ?: FQXDockTitleImage(title, selectedInk, YES);
+            UILabel *caption = (UILabel *)self->_dockTitleOverlay.arrangedSubviews[i];
+            caption.text = normal ? title : @"";
+        }
+        if ([self usesFeedMotion]) {
+            UIImage *placeholder = FQXDockItemImage(title, btn, displayMode, ptSize, YES, UIColor.clearColor)
+                                   ?: FQXDockTitleImage(title, UIColor.clearColor, YES);
+            item.image = placeholder;
+            item.selectedImage = placeholder;
+        } else if (textOnly || self->_dockIconOverlay) {
             if (!item.image) {
                 UIImage *placeholder = FQXDockTitleImage(title, UIColor.clearColor, YES);
                 item.image = placeholder;
@@ -2956,6 +6963,9 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
             item.image = FQXDockItemImage(title, btn, displayMode, ptSize, NO, normalInk);
             item.selectedImage = FQXDockItemImage(title, btn, displayMode, ptSize, YES, selectedInk);
         }
+    }
+    if ([self usesFeedMotion]) {
+        [self syncFeedDockSlotVisuals];
     }
     if (self->_detachedHostIndex != NSNotFound &&
         (NSUInteger)self->_detachedHostIndex < buttons.count &&
@@ -2975,14 +6985,20 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     if (!self->_detachedButton || self->_detachedHostIndex == NSNotFound) return;
     FQXDockMaterialMode mode = FQXCurrentDockMaterialMode();
     BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
-    BOOL wantsClear = (mode == FQXDockMaterialIOS18Gaussian) && !reduce;
+    BOOL isVideoBase = (mode == FQXDockMaterialVideoBase);
+    BOOL isRoseMistGlass = (mode == FQXDockMaterialRoseMistGlass);
+    BOOL lightBase = isVideoBase || isRoseMistGlass;
+    NSInteger surfaceStyle = isVideoBase ? 1 : (isRoseMistGlass ? 2 : 0);
+    NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
+    BOOL wantsClear = (mode == FQXDockMaterialIOS18Gaussian || isVideoBase) && !reduce;
     UIVisualEffect *effect = wantsClear ? nil : FQXMakeDockEffectForMode(mode, glassDark, YES, reduce);
-    NSInteger stamp = reduce ? 999 : ((FQXGlassDarkTintEnabled() ? 1000 : 0) + (glassDark ? 100 : 0) + (NSInteger)mode + 1);
+    NSInteger stamp = (reduce ? 8000 : 0) + (effSel * 2000) + (FQXGlassDarkTintEnabled() ? 1000 : 0) + (glassDark ? 100 : 0) + (NSInteger)mode + 1;
     UIColor *selColor = FQXDockSelectionColorForMode(mode, [self isDarkDock]);
+    [self->_detachedButton applySurfaceStyle:surfaceStyle selectionTintStyle:effSel];
     [self->_detachedButton applyGlassEffect:effect
-                           interfaceStyle:self->_dockAppliedStyle
+                           interfaceStyle:lightBase ? UIUserInterfaceStyleLight : self->_dockAppliedStyle
                            selectionColor:selColor
-                       reduceTransparency:reduce
+                       reduceTransparency:(reduce && !isVideoBase && !isRoseMistGlass)
                                styleStamp:stamp];
     FQXApplyDockBackdropBlur(self->_detachedButton.glassView,
                              self->_detachedButton.glassView.contentView,
@@ -2994,6 +7010,117 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
                              DockBlurPrefKey);
 }
 
+- (void)syncCustomDockSelectedPillForSlot:(NSUInteger)capPos
+                                 animated:(BOOL)animated
+                              nativeFound:(BOOL)nativeFound {
+    UITabBar *tabBar = self->_nativeDockBar;
+    NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
+    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    BOOL showCustom = (effSel != FQXSelectionTintStyleDefault) && !nativeFound &&
+                      platter != nil && capPos != NSNotFound && capPos < tabBar.items.count;
+    if (!showCustom) {
+        if (self->_dockCustomSelectedPill) {
+            [self->_dockCustomSelectedPill removeFromSuperview];
+            self->_dockCustomSelectedPill = nil;
+        }
+        return;
+    }
+
+    UIView *host = [platter isKindOfClass:UIVisualEffectView.class]
+        ? ((UIVisualEffectView *)platter).contentView : platter;
+    CGRect hb = host.bounds;
+    if (CGRectGetWidth(hb) < 40.0 || CGRectGetHeight(hb) < 24.0) return;
+
+    NSUInteger count = MAX((NSUInteger)1, tabBar.items.count);
+    CGFloat slotW = CGRectGetWidth(hb) / (CGFloat)count;
+    CGFloat insetX = 3.5;
+    CGFloat insetY = 3.5;
+    CGRect target = CGRectMake(round(((CGFloat)capPos * slotW + insetX) * 2.0) / 2.0,
+                               insetY,
+                               MAX(24.0, round((slotW - insetX * 2.0) * 2.0) / 2.0),
+                               MAX(24.0, CGRectGetHeight(hb) - insetY * 2.0));
+
+    BOOL created = NO;
+    UIVisualEffectView *pill = self->_dockCustomSelectedPill;
+    if (!pill) {
+        pill = [[UIVisualEffectView alloc] initWithEffect:nil];
+        pill.userInteractionEnabled = NO;
+        pill.isAccessibilityElement = NO;
+        pill.accessibilityElementsHidden = YES;
+        pill.backgroundColor = UIColor.clearColor;
+        pill.contentView.backgroundColor = UIColor.clearColor;
+        pill.clipsToBounds = NO;
+        objc_setAssociatedObject(pill, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        self->_dockCustomSelectedPill = pill;
+        created = YES;
+    }
+    BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
+    if (pill.overrideUserInterfaceStyle != UIUserInterfaceStyleLight) {
+        pill.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    }
+    if (effSel == FQXSelectionTintStyleRoseMistGlass) {
+        if (!pill.effect || [pill.effect isKindOfClass:UIBlurEffect.class]) {
+            pill.effect = FQXMakeGlassEffect(reduce ? 0 : 1, YES, nil);
+        }
+    } else if (pill.effect) {
+        pill.effect = nil;
+    }
+
+    // Mount above outer platter backing (if any) and strictly BELOW all tab item views so icons & titles stay crisp.
+    UIView *backing = objc_getAssociatedObject(platter, FQXPlatterVideoBaseViewKey);
+    UIView *firstItemView = nil;
+    for (UIView *sub in host.subviews) {
+        if (sub == pill || sub == backing) continue;
+        if ([objc_getAssociatedObject(sub, FQXOwnedGlassElementKey) boolValue]) continue;
+        NSString *sc = NSStringFromClass(sub.class) ?: @"";
+        BOOL looksLikeBackdrop = ([sub isKindOfClass:UIVisualEffectView.class] &&
+                                  CGRectGetWidth(sub.bounds) >= CGRectGetWidth(hb) * 0.85) ||
+                                 [sc containsString:@"Backdrop"] ||
+                                 [sc containsString:@"Background"];
+        if (!looksLikeBackdrop) {
+            firstItemView = sub;
+            break;
+        }
+    }
+    if (firstItemView) {
+        if (pill.superview != host) {
+            [host insertSubview:pill belowSubview:firstItemView];
+        } else {
+            NSUInteger pIdx = [host.subviews indexOfObjectIdenticalTo:pill];
+            NSUInteger iIdx = [host.subviews indexOfObjectIdenticalTo:firstItemView];
+            if (pIdx != NSNotFound && iIdx != NSNotFound && pIdx > iIdx) {
+                [host insertSubview:pill belowSubview:firstItemView];
+            }
+        }
+    } else if (backing && backing.superview == host) {
+        if (pill.superview != host) {
+            [host insertSubview:pill aboveSubview:backing];
+        }
+    } else if (pill.superview != host) {
+        [host insertSubview:pill atIndex:0];
+    }
+
+    BOOL shouldAnimate = animated && !created && !CGRectIsEmpty(pill.frame) &&
+                         pill.window != nil && !UIAccessibilityIsReduceMotionEnabled();
+    void (^applyFrame)(void) = ^{
+        pill.frame = target;
+        FQXApplyCornerConfiguration(pill, 0.0, NO);
+        FQXSyncVideoSelectedPillOverlayInView(pill, effSel);
+    };
+    if (shouldAnimate && !CGRectEqualToRect(pill.frame, target)) {
+        [UIView animateWithDuration:0.26
+                              delay:0.0
+             usingSpringWithDamping:0.82
+              initialSpringVelocity:0.25
+                            options:(UIViewAnimationOptionBeginFromCurrentState |
+                                     UIViewAnimationOptionAllowUserInteraction)
+                         animations:applyFrame
+                         completion:nil];
+    } else {
+        [UIView performWithoutAnimation:applyFrame];
+    }
+}
+
 - (void)syncSelectionExclusivityAnimated:(BOOL)animated {
     UITabBar *tabBar = self->_nativeDockBar;
     if (!tabBar || !tabBar.items.count) return;
@@ -3001,9 +7128,29 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     NSUInteger capPos = self->_capsuleHostIndices.count
         ? [self->_capsuleHostIndices indexOfObject:@(hostSel)]
         : hostSel;
+    if (self->_feedDockSlots.count) {
+        CGFloat baseScale = MAX(0.70, MIN(1.30, self->_feedBaseScaleY > 0.05 ? self->_feedBaseScaleY : 1.0));
+        for (FQXFeedDockSlotView *slot in self->_feedDockSlots) {
+            BOOL selected = (slot.slotIndex == capPos);
+            if (slot.hasIcon && slot.iconView.highlighted != selected) {
+                slot.iconView.highlighted = selected;
+            }
+            if (slot.hasCaption && slot.captionLabel.highlighted != selected) {
+                slot.captionLabel.highlighted = selected;
+                CGFloat fontPt = (slot.isPrimaryTitle ? 15.5 : 10.5) * baseScale;
+                slot.captionLabel.font = [UIFont systemFontOfSize:fontPt
+                                                           weight:(selected ? UIFontWeightSemibold : UIFontWeightMedium)];
+            }
+        }
+    }
     NSUInteger slot = 0;
     for (UILabel *label in self->_dockTitleOverlay.arrangedSubviews) {
-        BOOL selected = slot++ == capPos;
+        BOOL selected = slot == capPos;
+        if (self->_dockIconOverlay) {
+            UIImageView *glyph = (UIImageView *)self->_dockIconOverlay.arrangedSubviews[slot];
+            glyph.highlighted = selected;
+        }
+        ++slot;
         if (label.highlighted != selected) {
             label.highlighted = selected;
             label.font = [UIFont systemFontOfSize:label.font.pointSize weight:selected ? UIFontWeightSemibold : UIFontWeightMedium];
@@ -3013,6 +7160,8 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         self->_detachedButton &&
         hostSel == (NSUInteger)self->_detachedHostIndex) {
         FQXSetNativeTabSelectionLensVisible(tabBar, NO, 0);
+        self->_dockSelectionLensHidden = YES;
+        [self syncCustomDockSelectedPillForSlot:NSNotFound animated:NO nativeFound:NO];
         if (tabBar.selectedItem != nil) {
             tabBar.selectedItem = nil;
         }
@@ -3029,7 +7178,12 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
             tabBar.selectedItem = desiredItem;
         }
     }
-    FQXSetNativeTabSelectionLensVisible(tabBar, YES, 0);
+    if (self->_dockSelectionLensHidden) {
+        FQXSetNativeTabSelectionLensVisible(tabBar, YES, 0);
+        self->_dockSelectionLensHidden = NO;
+    }
+    BOOL nativeFound = FQXSyncNativeTabSelectionVideoPill(tabBar, FQXEffectiveDockSelectionTintStyle(), CGRectGetWidth(tabBar.bounds), 0);
+    [self syncCustomDockSelectedPillForSlot:capPos animated:animated nativeFound:nativeFound];
 }
 
 - (BOOL)syncDockItems {
@@ -3048,8 +7202,13 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     NSInteger detIdx = FQXDockDetachedResolveIndexWithReason(allTitles, &detachedReason);
     self->_detachedHostIndex = detIdx;
 
-    NSMutableString *sig = [NSMutableString stringWithFormat:@"dm=%ld|pt=%.1f|det=%ld|",
-                            (long)displayMode, ptSize, (long)(detIdx == NSNotFound ? -1 : detIdx)];
+    NSUInteger selected = [self currentSelectedIndex];
+    NSString *current = selected < allTitles.count ? allTitles[selected] : nil;
+    BOOL usesFeed = [self usesFeedMotion];
+    BOOL captions = !usesFeed && displayMode == 0 && ([current isEqualToString:@"短剧"] || [current isEqualToString:@"视频"]) &&
+        FQXHotPrefsSnapshot().dockLegacyScrollZoom;
+    NSMutableString *sig = [NSMutableString stringWithFormat:@"dm=%ld|pt=%.1f|det=%ld|captions=%d|feed=%d|",
+                            (long)displayMode, ptSize, (long)(detIdx == NSNotFound ? -1 : detIdx), captions, usesFeed];
     NSMutableArray<NSString *> *capsuleTitles = [NSMutableArray arrayWithCapacity:allTitles.count];
     NSMutableArray<NSNumber *> *capsuleIndices = [NSMutableArray arrayWithCapacity:allTitles.count];
     for (NSUInteger i = 0; i < allTitles.count; ++i) {
@@ -3072,7 +7231,11 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         self->_dockSignature = [sig copy];
         [self->_dockTitleOverlay removeFromSuperview];
         self->_dockTitleOverlay = nil;
-        if (displayMode == 2) {
+        [self->_dockCustomSelectedPill removeFromSuperview];
+        self->_dockCustomSelectedPill = nil;
+        [self->_dockIconOverlay removeFromSuperview];
+        self->_dockIconOverlay = nil;
+        if (!usesFeed && (displayMode == 2 || captions)) {
             UIStackView *titles = [[UIStackView alloc] initWithFrame:CGRectZero];
             titles.hidden = !self->_nativeDockActive;
             titles.userInteractionEnabled = NO;
@@ -3080,7 +7243,20 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
             titles.axis = UILayoutConstraintAxisHorizontal;
             titles.distribution = UIStackViewDistributionFillEqually;
             titles.alignment = UIStackViewAlignmentCenter;
+            if (captions) {
+                UIStackView *icons = [[UIStackView alloc] initWithFrame:CGRectZero];
+                icons.hidden = titles.hidden;
+                icons.userInteractionEnabled = NO;
+                icons.accessibilityElementsHidden = YES;
+                icons.distribution = UIStackViewDistributionFillEqually;
+                self->_dockIconOverlay = icons;
+            }
             for (NSString *title in capsuleTitles) {
+                if (captions) {
+                    UIImageView *glyph = [UIImageView new];
+                    glyph.contentMode = UIViewContentModeScaleAspectFit;
+                    [self->_dockIconOverlay addArrangedSubview:glyph];
+                }
                 UILabel *label = [UILabel new];
                 label.text = title;
                 label.textAlignment = NSTextAlignmentCenter;
@@ -3153,7 +7329,6 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         [self->_detachedButton syncUnreadBadgeFromHostButton:detBtn];
     }
 
-    if (!rebuilt) [self syncSelectionExclusivityAnimated:(tabBar.window != nil)];
     return rebuilt;
 }
 
@@ -3166,7 +7341,15 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     BOOL hasDetached = (self->_detachedHostIndex != NSNotFound && self->_detachedButton != nil);
     NSUInteger itemCount = tabBar.items.count;
     CGFloat barW = CGRectGetWidth(bar.bounds);
+    BOOL usesFeed = [self usesFeedMotion];
+    if (usesFeed && bar.window && CGRectGetWidth(bar.window.bounds) >= CGRectGetHeight(bar.window.bounds)) {
+        [[FQXFeedDockPanController shared] resetFeedGesture];
+        [self setFeedCompact:NO animated:NO];
+    }
+    BOOL compact = !usesFeed && [objc_getAssociatedObject(proxy, &FQXDockCompactKey) boolValue];
     BOOL barWidthChanged = fabs(barW - self->_dockLastBarWidth) > 0.5;
+    if (barWidthChanged || hasDetached != self->_dockLastDetachedActive || itemCount != self->_dockLastItemCount)
+        self->_expandedDockFraction = CGSizeZero;
     if (forceMeasure || barWidthChanged || hasDetached != self->_dockLastDetachedActive || itemCount != self->_dockLastItemCount) {
         self->_dockPlatterMeasured = NO;
         self->_dockPlatterInset = 21.0;
@@ -3188,6 +7371,7 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         }
     }
 
+    if (compact && self->_expandedDockFraction.height > 0) liftY = self->_lastDockLiftY;
     BOOL geometryChanged = forceMeasure || !self->_dockPlatterMeasured || barWidthChanged ||
                            hasDetached != self->_dockLastDetachedActive ||
                            itemCount != self->_dockLastItemCount ||
@@ -3199,8 +7383,28 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
 
     BOOL isDark = (self->_dockAppliedStyle == UIUserInterfaceStyleDark);
     if (!geometryChanged) {
+        BOOL feedAnimating = usesFeed && [self feedMotionDefersLayout];
+        if (feedAnimating && self->_feedDockSlots.count == itemCount) {
+            return;
+        }
         UIView *platter = FQXFindDockPlatter(tabBar);
         FQXApplyNativeDockMaterial(tabBar, platter, isDark);
+        if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
+            self->_dockPlatterInBar = [platter convertRect:platter.bounds toView:tabBar];
+        }
+        if (usesFeed) {
+            if (self->_feedDockSlots.count != itemCount) {
+                [self prepareFeedDockItemsWithPlatter:platter];
+            }
+            [self syncDirectDockPanInBar:bar];
+            if (bar.window && self->_nativeDockActive) [self prepareFeedDisplayLink];
+            [self syncSiriaiHideLinePreference];
+            if (hasDetached) [self syncDetachedDockMaterial:isDark];
+            [self syncSelectionExclusivityAnimated:NO];
+            [self ensureDockZOrderInBar:bar];
+            [self applyFeedMotionExact:self->_feedProgress exact:![self feedPhysicsActive]];
+            return;
+        }
         if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
             self->_dockRenderedPlatterRectInBar = [platter convertRect:platter.bounds toView:bar];
         }
@@ -3210,6 +7414,19 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         [self syncSelectionExclusivityAnimated:NO];
         [self ensureDockZOrderInBar:bar];
         return;
+    }
+
+    if (!CATransform3DIsIdentity(tabBar.layer.transform)) {
+        tabBar.layer.transform = CATransform3DIdentity;
+    }
+    if (self->_feedContentOverlay && !CATransform3DIsIdentity(self->_feedContentOverlay.layer.transform)) {
+        self->_feedContentOverlay.layer.transform = CATransform3DIdentity;
+    }
+    if (self->_detachedButton) {
+        if (!CATransform3DIsIdentity(self->_detachedButton.layer.transform)) {
+            self->_detachedButton.layer.transform = CATransform3DIdentity;
+        }
+        [self->_detachedButton setFeedGlyphScale:1.0];
     }
 
     CGFloat barH = MAX(CGRectGetHeight(bar.bounds), CGRectGetHeight(proxyFrame) + 12.0);
@@ -3262,6 +7479,17 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     FQXApplyNativeDockMaterial(tabBar, platter, isDark);
 
     CGFloat finalScale = MAX(0.70, MIN(1.30, targetH / MAX(20.0, self->_dockPlatterHeight)));
+    // Small UITabBars stop growing at their intrinsic platter width. Anchor both
+    // compact axes to the previous *visible* group, including its optional circle.
+    CGFloat scaleX = finalScale;
+    if (compact && self->_expandedDockFraction.height > 0 && platter) {
+        CGRect measured = [platter convertRect:platter.bounds toView:tabBar];
+        if (measured.size.width > 0 && measured.size.height > 0) {
+            finalScale = targetH * self->_expandedDockFraction.height / measured.size.height;
+            CGFloat extra = hasDetached ? round(measured.size.height * finalScale) + gap : 0.0;
+            scaleX = MAX(1.0, targetW * self->_expandedDockFraction.width - extra) / measured.size.width;
+        }
+    }
     if (hasDetached) {
         CGRect pf = (platter && CGRectGetHeight(platter.bounds) > 10.0)
             ? [platter convertRect:platter.bounds toView:tabBar]
@@ -3270,7 +7498,7 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         // width (doing so caused the left capsule to physically collide with the right circle).
         CGFloat pfW = (CGRectGetWidth(pf) > 20.0) ? CGRectGetWidth(pf) : (availCapsuleW / finalScale);
         CGFloat pfH = (CGRectGetHeight(pf) > 10.0) ? CGRectGetHeight(pf) : MAX(20.0, self->_dockPlatterHeight);
-        CGFloat realCapsuleW = pfW * finalScale;
+        CGFloat realCapsuleW = pfW * scaleX;
         CGFloat realCapsuleH = pfH * finalScale;
         circleD = round(realCapsuleH);
 
@@ -3283,6 +7511,7 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
             if (totalGroupW > maxGroupW && (pfW + pfH) > 1.0) {
                 CGFloat shrinkScale = (maxGroupW - gap) / (pfW + pfH);
                 finalScale = MAX(0.64, MIN(finalScale, shrinkScale));
+                scaleX = finalScale;
                 realCapsuleW = pfW * finalScale;
                 realCapsuleH = pfH * finalScale;
                 circleD = round(realCapsuleH);
@@ -3309,14 +7538,14 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         }
         CGFloat effectiveMidY = CGRectGetMidY(proxyFrame) - liftY;
         CGFloat capsuleMidX = groupMinX + realCapsuleW * 0.5;
-        CGPoint center = CGPointMake(capsuleMidX - self->_dockPlatterMidOffsetX * finalScale,
+        CGPoint center = CGPointMake(capsuleMidX - self->_dockPlatterMidOffsetX * scaleX,
                                      effectiveMidY - self->_dockPlatterMidOffsetY * finalScale);
         if (fabs(tabBar.center.x - center.x) > 0.25 || fabs(tabBar.center.y - center.y) > 0.25) {
             tabBar.center = center;
         }
-        CGAffineTransform xform = CGAffineTransformMakeScale(finalScale, finalScale);
-        if (!CGAffineTransformEqualToTransform(tabBar.transform, xform)) {
-            tabBar.transform = xform;
+        CATransform3D xform3D = CATransform3DMakeScale(scaleX, finalScale, 1.0);
+        if (!CATransform3DEqualToTransform(tabBar.layer.transform, xform3D)) {
+            tabBar.layer.transform = xform3D;
         }
 
         CGRect circleFrame = CGRectMake(circleMinX,
@@ -3364,14 +7593,14 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
             self->_detachedButton.hidden = YES;
         }
         CGFloat effectiveMidY = CGRectGetMidY(proxyFrame) - liftY;
-        CGPoint center = CGPointMake(CGRectGetMidX(proxyFrame) - self->_dockPlatterMidOffsetX * finalScale,
+        CGPoint center = CGPointMake(CGRectGetMidX(proxyFrame) - self->_dockPlatterMidOffsetX * scaleX,
                                      effectiveMidY - self->_dockPlatterMidOffsetY * finalScale);
         if (fabs(tabBar.center.x - center.x) > 0.25 || fabs(tabBar.center.y - center.y) > 0.25) {
             tabBar.center = center;
         }
-        CGAffineTransform xform = CGAffineTransformMakeScale(finalScale, finalScale);
-        if (!CGAffineTransformEqualToTransform(tabBar.transform, xform)) {
-            tabBar.transform = xform;
+        CATransform3D xform3D = CATransform3DMakeScale(scaleX, finalScale, 1.0);
+        if (!CATransform3DEqualToTransform(tabBar.layer.transform, xform3D)) {
+            tabBar.layer.transform = xform3D;
         }
         if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
             self->_dockRenderedPlatterRectInBar = [platter convertRect:platter.bounds toView:bar];
@@ -3384,10 +7613,48 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
     }
 
     [self syncSelectionExclusivityAnimated:NO];
+    self->_dockPlatterInBar = (platter && CGRectGetHeight(platter.bounds) > 10.0)
+        ? [platter convertRect:platter.bounds toView:tabBar] : CGRectZero;
+    self->_feedBaseScaleX = scaleX;
+    self->_feedBaseScaleY = finalScale;
+    self->_feedHostCenterAtRest = tabBar.center;
+    self->_feedCapsuleAtRest = self->_dockRenderedPlatterRectInBar;
+    if (hasDetached) {
+        self->_feedDetachedAtRest = self->_detachedButton.frame;
+        self->_feedGap = MAX(8.0, CGRectGetMinX(self->_feedDetachedAtRest) - CGRectGetMaxX(self->_feedCapsuleAtRest));
+    } else {
+        self->_feedDetachedAtRest = CGRectZero;
+        self->_feedGap = 0.0;
+    }
+    self->_feedCompactCapsuleWidth = (CGFloat)DKFeedCompactCapsuleWidth(
+        CGRectGetWidth(self->_feedCapsuleAtRest),
+        hasDetached ? CGRectGetWidth(self->_feedDetachedAtRest) : 0.0,
+        hasDetached ? self->_feedGap : 0.0,
+        (unsigned)MAX((NSUInteger)1, itemCount));
+    if (!compact && targetW > 0 && targetH > 0) {
+        CGRect group = self->_dockRenderedPlatterRectInBar;
+        if (hasDetached) group = CGRectUnion(group, self->_detachedButton.frame);
+        self->_expandedDockFraction = CGSizeMake(group.size.width / targetW, group.size.height / targetH);
+    }
     self->_dockLastProxyFrame = proxyFrame;
     self->_lastDockLiftY = liftY;
     self->_dockLastItemCount = itemCount;
     self->_dockLastDetachedActive = hasDetached;
+    [self syncDirectDockPanInBar:bar];
+    if (usesFeed) {
+        if (bar.window && self->_nativeDockActive) [self prepareFeedDisplayLink];
+        [self prepareFeedDockItemsWithPlatter:platter];
+        [self ensureDockZOrderInBar:bar];
+        [self syncSiriaiHideLinePreference];
+        if (![self feedPhysicsActive]) {
+            self->_feedProgress = self->_feedCompact ? 1.0 : 0.0;
+            if (self->_appliedCollapseMode == FQXDockCollapseModeSiriai) {
+                self->_siriaiMaterialProgress = [self feedRestMaterialTarget:self->_feedCompact];
+            }
+        }
+        [self applyFeedMotionExact:self->_feedProgress exact:![self feedPhysicsActive]];
+    }
+    FQXNotifyDramaControlsOfDockTopChange(bar);
 }
 
 - (void)setLegacyDockOverlay:(UIView *)overlay {
@@ -3401,8 +7668,13 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
 }
 
 - (void)setNativeDockVisible:(BOOL)visible restoreProxy:(BOOL)restoreProxy {
+    BOOL wasVisible = self->_nativeDockActive;
     BOOL showDetached = visible && (self->_detachedHostIndex != NSNotFound) && (self->_detachedButton != nil);
     self->_nativeDockActive = visible;
+    if (!visible && wasVisible && [self usesFeedMotion]) {
+        [[FQXFeedDockPanController shared] resetFeedGesture];
+        [self setFeedCompact:NO animated:NO];
+    }
     // The modal transition must never animate the exchange between two sets of glyphs.
     [UIView performWithoutAnimation:^{
         if (visible || restoreProxy) {
@@ -3414,8 +7686,21 @@ static void FQXSetNativeTabSelectionLensVisible(UIView *root, BOOL visible, NSIn
         }
         if (self->_nativeDockBar && self->_nativeDockBar.hidden == visible)
             self->_nativeDockBar.hidden = !visible;
+        if (self->_feedContentOverlay && self->_feedContentOverlay.hidden == visible)
+            self->_feedContentOverlay.hidden = !visible;
+        if (!visible) {
+            [self stopSiriaiBreath];
+            if (self->_siriaiMinimumFillLayer && self->_siriaiMinimumFillLayer.opacity != 0.0f) {
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];
+                self->_siriaiMinimumFillLayer.opacity = 0.0f;
+                [CATransaction commit];
+            }
+        }
         if (self->_dockTitleOverlay && self->_dockTitleOverlay.hidden == visible)
             self->_dockTitleOverlay.hidden = !visible;
+        if (self->_dockIconOverlay && self->_dockIconOverlay.hidden == visible)
+            self->_dockIconOverlay.hidden = !visible;
         if (self->_detachedButton && self->_detachedButton.hidden == showDetached)
             self->_detachedButton.hidden = !showDetached;
         if (visible) [self ensureDockZOrderInBar:self->_bar];
@@ -3447,13 +7732,14 @@ static const char FQXDockTouchBeganKey = 0;
 - (void)handleDockTapRescue:(UITapGestureRecognizer *)gr {
     if (gr.state != UIGestureRecognizerStateEnded) return;
     if (!self->_nativeDockActive || gr != self->_dockTapRescueGesture) return;
+    if (self->_directDragActive || self->_feedFollowing) return;
     UIView *bar = self->_bar;
     UITabBar *tabBar = self->_nativeDockBar;
     UIWindow *window = bar.window;
     NSNumber *touchBegan = objc_getAssociatedObject(gr, &FQXDockTouchBeganKey);
     if (!window || !touchBegan || gr.view != tabBar || tabBar.superview != bar) return;
 
-    CGRect platterRect = self->_dockRenderedPlatterRectInBar;
+    CGRect platterRect = FQXDisplayedDockRect(tabBar, bar, self->_dockRenderedPlatterRectInBar);
     if (CGRectGetWidth(platterRect) < 40.0 || CGRectGetHeight(platterRect) < 20.0) return;
     CGPoint ptInBar = [gr locationInView:bar];
     if (FQXNativeDockAtPoint(self, bar, ptInBar) != tabBar) return;
@@ -3479,6 +7765,7 @@ static const char FQXDockTouchBeganKey = 0;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.035 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         FQXTabBarInteraction *s = weakSelf;
         if (!s || !s->_nativeDockActive || s->_bar != bar || s->_nativeDockBar != tabBar ||
+            s->_directDragActive || s->_feedFollowing ||
             bar.window != window || tabBar.superview != bar ||
             objc_getAssociatedObject(gr, &FQXDockTouchBeganKey) != touchBegan ||
             s->_lastNativeTabSelectTime >= touchBegan.doubleValue) return;
@@ -3496,7 +7783,8 @@ static const char FQXDockTouchBeganKey = 0;
 }
 
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item {
-    if (!self->_nativeDockActive || tabBar != self->_nativeDockBar || tabBar.superview != self->_bar || !tabBar.window) return;
+    if (self->_routingHostDockNavigation || !self->_nativeDockActive ||
+        tabBar != self->_nativeDockBar || tabBar.superview != self->_bar || !tabBar.window) return;
     FQXMarkDockTouchActivity(0.30);
     NSUInteger idx = [tabBar.items indexOfObjectIdenticalTo:item];
     if (idx == NSNotFound) return;
@@ -3507,7 +7795,20 @@ static const char FQXDockTouchBeganKey = 0;
     NSNumber *touchBegan = objc_getAssociatedObject(self->_dockTapRescueGesture, &FQXDockTouchBeganKey);
     if (touchBegan && self->_lastNativeTabSelectTime >= touchBegan.doubleValue && now - self->_lastNativeTabSelectTime < 0.25) return;
     self->_lastNativeTabSelectTime = now;
-    [self triggerHostNavigationForHostIndex:hostIdx fallbackButton:nil source:@"native_tabbar_did_select"];
+    // The host switch can lay out or replace the UIKit Dock that delivered this callback.
+    __weak FQXTabBarInteraction *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        FQXTabBarInteraction *interaction = weakSelf;
+        if (!interaction || interaction->_lastNativeTabSelectTime != now ||
+            !interaction->_nativeDockActive || interaction->_nativeDockBar != tabBar ||
+            tabBar.superview != interaction->_bar || !tabBar.window) return;
+        NSArray<UITabBarItem *> *items = tabBar.items;
+        if (idx >= items.count || items[idx] != item) return;
+        NSArray<NSNumber *> *indices = interaction->_capsuleHostIndices;
+        NSUInteger currentHostIdx = idx < indices.count ? indices[idx].unsignedIntegerValue : idx;
+        if (currentHostIdx != hostIdx || hostIdx >= interaction->_buttons.count) return;
+        [interaction triggerHostNavigationForHostIndex:hostIdx fallbackButton:nil source:@"native_tabbar_did_select"];
+    });
 }
 
 - (void)onNativeValueChanged:(UIControl *)sender {
@@ -3538,6 +7839,13 @@ static const char FQXDockTouchBeganKey = 0;
              native:(UIView *)native
                lens:(UIVisualEffectView *)lens {
     if (self->_bar != bar) {
+        [[FQXFeedDockPanController shared] resetFeedGesture];
+        [self cleanupFeedMotionVisuals];
+        self->_appliedCollapseMode = FQXDockCollapseModeOff;
+        [self resetFeedPhysicsStateForMode:FQXDockCollapseModeOff];
+        self->_feedLastSelectedIndex = NSNotFound;
+        self->_feedCapsuleAtRest = CGRectZero;
+        self->_feedDetachedAtRest = CGRectZero;
         [self setNativeDockVisible:NO restoreProxy:YES];
         if (self->_dockTapRescueGesture.view) {
             [self->_dockTapRescueGesture.view removeGestureRecognizer:self->_dockTapRescueGesture];
@@ -3549,6 +7857,10 @@ static const char FQXDockTouchBeganKey = 0;
         self->_nativeDockBar = nil;
         [self->_dockTitleOverlay removeFromSuperview];
         self->_dockTitleOverlay = nil;
+        [self->_dockCustomSelectedPill removeFromSuperview];
+        self->_dockCustomSelectedPill = nil;
+        [self->_dockIconOverlay removeFromSuperview];
+        self->_dockIconOverlay = nil;
         [self->_detachedButton removeFromSuperview];
         self->_detachedButton = nil;
         self->_capsuleHostIndices = nil;
@@ -3582,9 +7894,20 @@ static const char FQXDockTouchBeganKey = 0;
     }
     [self setLegacyDockOverlay:overlay];
 
-    BOOL compact = (overlay && overlay.hidden) || (proxy.contentView && proxy.contentView.hidden);
+    BOOL hostVisible = FQXViewVisibleToWindow(proxy);
     BOOL hiddenProxy = proxy.hidden || CGRectGetWidth(proxy.frame) < 60.0 || CGRectGetHeight(proxy.frame) < 30.0;
-    if (compact || hiddenProxy || buttons.count < 2 || !FQXGlassEnabled() || [self usesNativeSegmentedSelector]) {
+    BOOL circle = overlay.hidden || proxy.contentView.hidden;
+    if (!hostVisible || circle || hiddenProxy || buttons.count < 2 || !FQXGlassEnabled() || [self usesNativeSegmentedSelector]) {
+        if (!hostVisible) {
+            // When SSTabBar or any ancestor has alpha<=0 or hidden==YES, repair162's LXupdate
+            // invokes LXrestore -> teardown on the same pass. Never allocate _nativeDockBar or
+            // dirty proxy/bar layout while invisible, breaking the 250Hz teardown/rebuild freeze loop.
+            [self pauseFeedDisplayLink];
+            if (self->_nativeDockActive) {
+                [self setNativeDockVisible:NO restoreProxy:YES];
+            }
+            return;
+        }
         [self setNativeDockVisible:NO restoreProxy:YES];
         FQXApplyDockProxyMaterial(bar, proxy, lens);
         if ([native isKindOfClass:UISegmentedControl.class]) {
@@ -3595,6 +7918,69 @@ static const char FQXDockTouchBeganKey = 0;
             }
         }
         return;
+    }
+
+    FQXDockCollapseMode desiredCollapseMode = FQXFeedMotionSupported() ? FQXCurrentDockCollapseMode() : FQXDockCollapseModeOff;
+    if (desiredCollapseMode != self->_appliedCollapseMode) {
+        [[FQXFeedDockPanController shared] resetFeedGesture];
+        [self cleanupFeedMotionVisuals];
+        self->_appliedCollapseMode = desiredCollapseMode;
+        [self resetFeedPhysicsStateForMode:desiredCollapseMode];
+        self->_dockSignature = nil;
+        if (FQXDockCollapseModeUsesFeedMotion(desiredCollapseMode)) {
+            [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+        }
+    }
+
+    NSUInteger curSelIdx = [self currentSelectedIndex];
+    if (self->_feedLastSelectedIndex != curSelIdx) {
+        BOOL wasColdStart = (self->_feedLastSelectedIndex == NSNotFound);
+        if ([self usesFeedMotion]) {
+            if (!wasColdStart) {
+                [[FQXFeedDockPanController shared] resetFeedGesture];
+                [self resetDirectDockPan];
+                [self stopSiriaiBreath];
+                self->_siriaiFadeGeneration++;
+                self->_feedSessionGeneration++;
+                self->_siriaiFadingLine = NO;
+                self->_feedFollowing = NO;
+                self->_feedDragTarget = 0.0;
+                if (self->_feedCompact || self->_feedProgress > 0.005 || self->_feedOvertravel != 0.0) {
+                    [self setFeedCompact:NO animated:YES];
+                }
+            } else {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+                });
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+                });
+            }
+        }
+        self->_feedLastSelectedIndex = curSelIdx;
+    }
+
+    if (self->_nativeDockActive && self->_dockPlatterMeasured && self->_nativeDockBar &&
+        self->_nativeDockBar.superview == bar && [self usesFeedMotion]) {
+        BOOL feedAnimating = [self feedMotionDefersLayout];
+        if (feedAnimating && self->_feedDockSlots.count == self->_nativeDockBar.items.count) {
+            CGRect pf = proxy.frame;
+            BOOL proxyStable = fabs(CGRectGetMinX(pf) - CGRectGetMinX(self->_dockLastProxyFrame)) <= 0.5 &&
+                               fabs(CGRectGetMinY(pf) - CGRectGetMinY(self->_dockLastProxyFrame)) <= 0.5 &&
+                               fabs(CGRectGetWidth(pf) - CGRectGetWidth(self->_dockLastProxyFrame)) <= 0.5 &&
+                               fabs(CGRectGetHeight(pf) - CGRectGetHeight(self->_dockLastProxyFrame)) <= 0.5;
+            UIUserInterfaceStyle desiredStyleFast = [self desiredDockGlassStyle];
+            FQXDockMaterialMode curDockModeFast = FQXCurrentDockMaterialMode();
+            NSInteger curDockSelFast = FQXEffectiveDockSelectionTintStyle();
+            NSInteger curDockIconFast = FQXCurrentDockIconStyle();
+            NSInteger desiredInkFast = ([self isDarkDock] ? 1 : 0) | ((NSInteger)curDockModeFast << 1) | (curDockSelFast << 5) | (curDockIconFast << 8);
+            if (proxyStable && self->_dockAppliedStyle == desiredStyleFast &&
+                self->_dockAppliedInkState == desiredInkFast) {
+                self->_feedNeedsPostMotionSync = YES;
+                return;
+            }
+        }
     }
 
     if (!self->_nativeDockBar) {
@@ -3631,7 +8017,10 @@ static const char FQXDockTouchBeganKey = 0;
         }
     }
 
-    NSInteger desiredInk = [self isDarkDock] ? 1 : 0;
+    FQXDockMaterialMode curDockMode = FQXCurrentDockMaterialMode();
+    NSInteger curDockSel = FQXEffectiveDockSelectionTintStyle();
+    NSInteger curDockIcon = FQXCurrentDockIconStyle();
+    NSInteger desiredInk = ([self isDarkDock] ? 1 : 0) | ((NSInteger)curDockMode << 1) | (curDockSel << 5) | (curDockIcon << 8);
     BOOL inkChanged = (self->_dockAppliedInkState != desiredInk);
     BOOL itemsRebuilt = [self syncDockItems];
     if (inkChanged && !itemsRebuilt) {
@@ -3661,8 +8050,7 @@ static const char FQXDockTouchBeganKey = 0;
         }
     }
 
-    // Do NOT apply glass to proxy while expanded: nativeDockBar (+ detached circle) is the sole
-    // material owner. Proxy switches to FQXDockMaterialOwnerProxy cleanly on collapse/fallback.
+    // Keep the same material and navigation controls mounted in both feed sizes.
     if (self->_nativeDockActive) {
         [self layoutNativeDockInBar:bar proxy:proxy forceMeasure:itemsRebuilt];
         [self setNativeDockVisible:YES restoreProxy:NO];
@@ -3677,7 +8065,16 @@ static const char FQXDockTouchBeganKey = 0;
 }
 
 - (void)teardown {
+    [[FQXFeedDockPanController shared] resetFeedGesture];
+    [self cleanupFeedMotionVisuals];
+    self->_appliedCollapseMode = FQXDockCollapseModeOff;
+    [self resetFeedPhysicsStateForMode:FQXDockCollapseModeOff];
+    self->_feedLastSelectedIndex = NSNotFound;
+    self->_feedCapsuleAtRest = CGRectZero;
+    self->_feedDetachedAtRest = CGRectZero;
     [self setNativeDockVisible:NO restoreProxy:YES];
+    [self->_dockCustomSelectedPill removeFromSuperview];
+    self->_dockCustomSelectedPill = nil;
     if (self->_dockTapRescueGesture.view) {
         [self->_dockTapRescueGesture.view removeGestureRecognizer:self->_dockTapRescueGesture];
     }
@@ -3688,6 +8085,8 @@ static const char FQXDockTouchBeganKey = 0;
     self->_nativeDockBar = nil;
     [self->_dockTitleOverlay removeFromSuperview];
     self->_dockTitleOverlay = nil;
+    [self->_dockIconOverlay removeFromSuperview];
+    self->_dockIconOverlay = nil;
     [self->_detachedButton removeFromSuperview];
     self->_detachedButton = nil;
     self->_capsuleHostIndices = nil;
@@ -3701,6 +8100,9 @@ static const char FQXDockTouchBeganKey = 0;
     self->_lastNativeTabSelectTime = 0.0;
     self->_dockAppliedStyle = UIUserInterfaceStyleUnspecified;
     self->_dockAppliedInkState = -1;
+    self->_feedSlotVisualsSig = nil;
+    self->_dockSelectionLensHidden = NO;
+    self->_feedNeedsPostMotionSync = NO;
 }
 
 @end
@@ -3999,6 +8401,123 @@ static void FQXResetLabelTransformAndFont(UILabel *label, UIFont *lockedFont) {
     }
 }
 
+static const char FQXK_DramaTabSavedNormalColorKey = 0;
+#define DramaTabSavedNormalColorKey ((const void *)&FQXK_DramaTabSavedNormalColorKey)
+static const char FQXK_DramaTabSavedSelectedColorKey = 0;
+#define DramaTabSavedSelectedColorKey ((const void *)&FQXK_DramaTabSavedSelectedColorKey)
+
+static void FQXApplyDramaTabVideoInk(UIView *tabs) {
+    if (!tabs) return;
+    BOOL lightBase = (FQXDramaButtonSurfaceStyleMode() != FQXDramaButtonSurfaceDefaultGlass);
+    BOOL roseSel = (FQXEffectiveDramaSelectionTintStyle() != FQXSelectionTintStyleDefault);
+    UIColor *darkNormal = FQXVideoInkUIColor(0.80);
+    UIColor *darkSelected = FQXVideoInkUIColor(1.0);
+
+    // Save/update tab-level colors
+    UIColor *savedNorm = objc_getAssociatedObject(tabs, DramaTabSavedNormalColorKey);
+    UIColor *savedSel = objc_getAssociatedObject(tabs, DramaTabSavedSelectedColorKey);
+    if (lightBase || roseSel) {
+        if (!savedNorm) {
+            UIColor *curN = FQXObjGet(tabs, "titleColor");
+            if ([curN isKindOfClass:UIColor.class]) {
+                objc_setAssociatedObject(tabs, DramaTabSavedNormalColorKey, curN, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                savedNorm = curN;
+            }
+        }
+        if (!savedSel) {
+            UIColor *curS = FQXObjGet(tabs, "titleSelectedColor");
+            if ([curS isKindOfClass:UIColor.class]) {
+                objc_setAssociatedObject(tabs, DramaTabSavedSelectedColorKey, curS, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                savedSel = curS;
+            }
+        }
+        if (lightBase) {
+            FQXSafeSetObjProp(tabs, "titleColor", "setTitleColor:", darkNormal);
+        } else if (savedNorm) {
+            FQXSafeSetObjProp(tabs, "titleColor", "setTitleColor:", savedNorm);
+        }
+        FQXSafeSetObjProp(tabs, "titleSelectedColor", "setTitleSelectedColor:", darkSelected);
+    } else {
+        if (savedNorm) {
+            FQXSafeSetObjProp(tabs, "titleColor", "setTitleColor:", savedNorm);
+            objc_setAssociatedObject(tabs, DramaTabSavedNormalColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (savedSel) {
+            FQXSafeSetObjProp(tabs, "titleSelectedColor", "setTitleSelectedColor:", savedSel);
+            objc_setAssociatedObject(tabs, DramaTabSavedSelectedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    NSArray *ds = FQXObjGet(tabs, "dataSource");
+    if ([ds isKindOfClass:NSArray.class]) {
+        for (NSUInteger i = 0; i < ds.count && i < 24; ++i) {
+            id model = ds[i];
+            BOOL isSel = FQXBoolGet(model, "isSelected", NO);
+            UIColor *mSavedNorm = objc_getAssociatedObject(model, DramaTabSavedNormalColorKey);
+            UIColor *mSavedSel = objc_getAssociatedObject(model, DramaTabSavedSelectedColorKey);
+            if (lightBase || roseSel) {
+                if (!mSavedNorm) {
+                    UIColor *cn = FQXObjGet(model, "titleNormalColor");
+                    if ([cn isKindOfClass:UIColor.class]) {
+                        objc_setAssociatedObject(model, DramaTabSavedNormalColorKey, cn, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        mSavedNorm = cn;
+                    }
+                }
+                if (!mSavedSel) {
+                    UIColor *cs = FQXObjGet(model, "titleSelectedColor");
+                    if ([cs isKindOfClass:UIColor.class]) {
+                        objc_setAssociatedObject(model, DramaTabSavedSelectedColorKey, cs, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        mSavedSel = cs;
+                    }
+                }
+                UIColor *effNorm = lightBase ? darkNormal : (mSavedNorm ?: FQXObjGet(model, "titleNormalColor"));
+                UIColor *effSel = darkSelected;
+                if (effNorm) FQXSafeSetObjProp(model, "titleNormalColor", "setTitleNormalColor:", effNorm);
+                FQXSafeSetObjProp(model, "titleSelectedColor", "setTitleSelectedColor:", effSel);
+                UIColor *curColor = isSel ? effSel : effNorm;
+                if (curColor) FQXSafeSetObjProp(model, "titleCurrentColor", "setTitleCurrentColor:", curColor);
+            } else {
+                if (mSavedNorm) {
+                    FQXSafeSetObjProp(model, "titleNormalColor", "setTitleNormalColor:", mSavedNorm);
+                    objc_setAssociatedObject(model, DramaTabSavedNormalColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                if (mSavedSel) {
+                    FQXSafeSetObjProp(model, "titleSelectedColor", "setTitleSelectedColor:", mSavedSel);
+                    objc_setAssociatedObject(model, DramaTabSavedSelectedColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                UIColor *curColor = isSel ? mSavedSel : mSavedNorm;
+                if (curColor) FQXSafeSetObjProp(model, "titleCurrentColor", "setTitleCurrentColor:", curColor);
+            }
+        }
+    }
+
+    UICollectionView *cv = FQXObjGet(tabs, "collectionView");
+    if ([cv isKindOfClass:UICollectionView.class]) {
+        for (UICollectionViewCell *cell in cv.visibleCells) {
+            NSIndexPath *ip = [cv indexPathForCell:cell];
+            BOOL isSel = NO;
+            if (ip && [ds isKindOfClass:NSArray.class] && ip.item >= 0 && (NSUInteger)ip.item < ds.count) {
+                isSel = FQXBoolGet(ds[(NSUInteger)ip.item], "isSelected", NO);
+            }
+            UILabel *lbl = FQXObjGet(cell, "titleLabel");
+            UILabel *maskLbl = FQXObjGet(cell, "maskTitleLabel");
+            for (UILabel *l in @[lbl ?: NSNull.null, maskLbl ?: NSNull.null]) {
+                if (![l isKindOfClass:UILabel.class]) continue;
+                UIColor *lSaved = objc_getAssociatedObject(l, DramaTabSavedNormalColorKey);
+                if (lightBase || (roseSel && isSel)) {
+                    if (!lSaved && l.textColor) {
+                        objc_setAssociatedObject(l, DramaTabSavedNormalColorKey, l.textColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    }
+                    l.textColor = isSel ? darkSelected : darkNormal;
+                } else if (lSaved) {
+                    l.textColor = lSaved;
+                    objc_setAssociatedObject(l, DramaTabSavedNormalColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        }
+    }
+}
+
 static void FQXStabilizeDramaCategoryTabs(UIView *tabs) {
     if (!FQXGlassEnabled() || !FQXDramaHeaderForTabs(tabs)) return;
     FQXSafeSetBoolProp(tabs, "isTitleLabelZoomEnabled", "setTitleLabelZoomEnabled:", NO);
@@ -4027,6 +8546,7 @@ static void FQXStabilizeDramaCategoryTabs(UIView *tabs) {
             FQXResetLabelTransformAndFont(FQXObjGet(cell, "maskTitleLabel"), lockedFont);
         }
     }
+    FQXApplyDramaTabVideoInk(tabs);
 }
 
 static void FQXInitDramaCompactOrigMaps(void) {
@@ -4453,6 +8973,8 @@ static void FQXEnsureDramaCompactLayoutForCollectionView(UICollectionView *cv, U
 }
 
 static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__autoreleasing *outSource);
+static UIView *FQXFindDramaListContainerForFeed(id feedVC);
+static void FQXSelectDramaTabIndex(id feedVC, NSInteger targetIndex);
 
 @interface FQXDramaTopCapsuleInteraction : NSObject <UIGestureRecognizerDelegate> {
 @public
@@ -4463,6 +8985,7 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
     FQXFlexGlassView *_pillGlass;
     UILongPressGestureRecognizer *_pressGesture;
     UILongPressGestureRecognizer *_dragGesture;
+    UITapGestureRecognizer *_tapGesture;
     FQXTopCapsuleTouchMode _mode;
     NSInteger _lastSelectedIndex;
     BOOL _paging;
@@ -4478,7 +9001,8 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
 - (CGRect)itemRectForIndex:(NSInteger)index;
 - (CGFloat)anchorXForIndex:(NSInteger)index;
 - (CGRect)pillRectForAnchorX:(CGFloat)anchorX;
-- (void)updatePillForSwipeFromIndex:(NSInteger)leftIndex toIndex:(NSInteger)rightIndex ratio:(CGFloat)ratio;
+- (void)updatePillForNativeSwipe;
+- (void)settlePillAtIndex:(NSInteger)index;
 @end
 
 @implementation FQXDramaTopCapsuleInteraction
@@ -4525,14 +9049,22 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
 
 - (void)applyMaterialToOuter:(UIVisualEffectView *)outer isDark:(BOOL)isDark {
     if (!outer || !self->_pillGlass) return;
+    NSInteger surfMode = FQXDramaButtonSurfaceStyleMode();
+    BOOL videoBase = (surfMode == FQXDramaButtonSurfaceVideoBase);
+    BOOL roseMistGlass = (surfMode == FQXDramaButtonSurfaceRoseMistGlass);
+    BOOL lightBase = videoBase || roseMistGlass;
+    NSInteger effSel = FQXEffectiveDramaSelectionTintStyle();
+    BOOL softRoseSel = (effSel == FQXSelectionTintStyleSoftRoseMist);
+    BOOL glassRoseSel = (effSel == FQXSelectionTintStyleRoseMistGlass);
     BOOL darkTint = FQXGlassDarkTintEnabled();
     BOOL blurDark = darkTint ? isDark : FQXAppIsInNightMode();
-    FQXApplyBackdropBlur(outer, outer.contentView, nil, outer.bounds, -1, blurDark, DramaHeaderBlurPrefKey);
+    if (videoBase) {
+        FQXClearDockBackdropBlur(outer);
+    } else {
+        FQXApplyBackdropBlur(outer, outer.contentView, nil, outer.bounds, -1, blurDark, DramaHeaderBlurPrefKey);
+    }
     BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
-    // Follow the page's optical backdrop polarity (Dark on video feed, Light on bright subtabs).
-    // Forcing Light override over dark video causes iOS 26/27 Clear glass to paint a white haze,
-    // while Dark override + tintColor == nil keeps the capsule crystal-clear and colorless.
-    UIUserInterfaceStyle uiStyle = isDark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    UIUserInterfaceStyle uiStyle = lightBase ? UIUserInterfaceStyleLight : (isDark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
     if (outer.overrideUserInterfaceStyle != uiStyle) {
         outer.overrideUserInterfaceStyle = uiStyle;
     }
@@ -4542,31 +9074,44 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
     if (outer.backgroundColor && ![outer.backgroundColor isEqual:UIColor.clearColor]) {
         outer.backgroundColor = UIColor.clearColor;
     }
-    if (outer.contentView.backgroundColor && ![outer.contentView.backgroundColor isEqual:UIColor.clearColor]) {
+    if (!videoBase && outer.contentView.backgroundColor && ![outer.contentView.backgroundColor isEqual:UIColor.clearColor]) {
         outer.contentView.backgroundColor = UIColor.clearColor;
     }
 
-    // Avoid double-stacking two untinted UIGlassEffectStyleClear surfaces at rest (which compounds
-    // into a milky-white solid oval on the selected tab). At rest when darkTint is OFF, keep outer
-    // as the sole Clear Liquid Glass and render a clean recessed non-white capsule indicator; during
-    // active press/drag/horizontal swipe, materialize live interactive Clear glass on pillGlass immediately.
-    BOOL pillInteractiveLens = darkTint || reduce || self->_paging || (self->_mode != FQXTopCapsuleTouchIdle);
+    BOOL pillInteractiveLens = glassRoseSel || (!softRoseSel && (darkTint || reduce || self->_paging || (self->_mode != FQXTopCapsuleTouchIdle)));
     NSInteger scalePct = FQXDramaHeaderButtonScalePercent();
-    NSInteger stamp = (isDark ? 2 : 1) | (reduce ? 4 : 0) | (darkTint ? 8 : 0) | (pillInteractiveLens ? 16 : 0) | (scalePct << 5);
+    NSInteger stamp = (isDark ? 2 : 1) | (reduce ? 4 : 0) | (darkTint ? 8 : 0) |
+                      (pillInteractiveLens ? 16 : 0) | ((surfMode & 3) << 13) |
+                      ((effSel & 3) << 15) | (scalePct << 5);
     NSNumber *applied = objc_getAssociatedObject(outer, FQXDramaTopGlassStampKey);
-    BOOL outerLost = (!outer.effect || [outer.effect isKindOfClass:UIBlurEffect.class]);
-    if (applied && applied.integerValue == stamp && !outerLost) {
+    BOOL outerLost = videoBase
+        ? (outer.effect != nil)
+        : (!outer.effect || [outer.effect isKindOfClass:UIBlurEffect.class]);
+    BOOL pillLost = glassRoseSel && (!self->_pillGlass.effect || [self->_pillGlass.effect isKindOfClass:UIBlurEffect.class]);
+    if (applied && applied.integerValue == stamp && !outerLost && !pillLost) {
+        FQXSyncPlatterSurfaceBacking(outer, surfMode);
+        FQXSyncVideoSelectedPillOverlayInView(self->_pillGlass, effSel);
         if (!pillInteractiveLens) [self syncRestingPillCorners];
+        FQXApplyDramaTabVideoInk(self->_tabsView);
         return;
     }
     objc_setAssociatedObject(outer, FQXDramaTopGlassStampKey, @(stamp), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
     NSInteger glassStyle = reduce ? 0 : 1;
-    UIColor *outerTint = (!reduce && darkTint && isDark) ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil;
-    UIVisualEffect *outerEffect = FQXMakeGlassEffect(glassStyle, NO, outerTint);
+    UIColor *outerTint = roseMistGlass
+        ? FQXRoseMistGlassBaseTintUIColor()
+        : ((!reduce && darkTint && isDark) ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil);
+    UIVisualEffect *outerEffect = videoBase ? nil : FQXMakeGlassEffect(glassStyle, NO, outerTint);
     UIVisualEffect *pillEffect = nil;
     UIColor *pillContentFill = UIColor.clearColor;
-    if (pillInteractiveLens) {
+    if (softRoseSel) {
+        pillEffect = nil;
+        pillContentFill = UIColor.clearColor;
+    } else if (glassRoseSel) {
+        // Real interactive iOS 26 Liquid Glass lens underneath our translucent 5-stop rose-mist gradient.
+        pillEffect = FQXMakeGlassEffect(glassStyle, YES, nil);
+        pillContentFill = UIColor.clearColor;
+    } else if (pillInteractiveLens) {
         UIColor *pillTint = nil;
         if (darkTint) {
             pillTint = [UIColor colorWithWhite:0.0 alpha:(isDark ? 0.45 : 0.10)];
@@ -4574,10 +9119,9 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
             pillTint = [UIColor colorWithWhite:(isDark ? 1.0 : 0.0) alpha:0.12];
         }
         pillEffect = FQXMakeGlassEffect(glassStyle, YES, pillTint);
+    } else if (videoBase) {
+        pillContentFill = [UIColor colorWithWhite:0.0 alpha:0.085];
     } else {
-        // On dark/black video letterboxing (#1D1D1D), dark-on-dark fill is invisible; use a
-        // subtle translucent neutral highlight matching native dark-mode selection optics while
-        // keeping light backgrounds softly recessed with zero white haze.
         pillContentFill = isDark
             ? [UIColor colorWithWhite:1.0 alpha:0.16]
             : [UIColor colorWithWhite:0.0 alpha:0.08];
@@ -4586,13 +9130,16 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
     void (^changes)(void) = ^{
         outer.overrideUserInterfaceStyle = uiStyle;
         outer.effect = outerEffect;
+        FQXSyncPlatterSurfaceBacking(outer, surfMode);
         self->_pillGlass.overrideUserInterfaceStyle = uiStyle;
         self->_pillGlass.effect = pillEffect;
         self->_pillGlass.backgroundColor = UIColor.clearColor;
         self->_pillGlass.contentView.backgroundColor = pillContentFill;
+        FQXSyncVideoSelectedPillOverlayInView(self->_pillGlass, effSel);
         if (!pillInteractiveLens) {
             [self syncRestingPillCorners];
         }
+        FQXApplyDramaTabVideoInk(self->_tabsView);
     };
     if (applied && !pillInteractiveLens && !self->_paging && self->_mode == FQXTopCapsuleTouchIdle) {
         [UIView animateWithDuration:0.12
@@ -4788,12 +9335,10 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
         return CGRectZero;
     }
     NSIndexPath *ip = [NSIndexPath indexPathForItem:index inSection:0];
-    UICollectionViewCell *cell = [cv cellForItemAtIndexPath:ip];
-    if (cell && !cell.hidden && CGRectGetWidth(cell.frame) >= 6.0) {
-        return cell.frame;
-    }
     UICollectionViewLayoutAttributes *attr = [cv layoutAttributesForItemAtIndexPath:ip];
-    return (attr && CGRectGetWidth(attr.frame) >= 6.0) ? attr.frame : CGRectZero;
+    if (attr) return CGRectGetWidth(attr.frame) >= 6.0 ? attr.frame : CGRectZero;
+    UICollectionViewCell *cell = [cv cellForItemAtIndexPath:ip];
+    return cell && !cell.hidden && CGRectGetWidth(cell.frame) >= 6.0 ? cell.frame : CGRectZero;
 }
 
 - (CGFloat)anchorXForIndex:(NSInteger)index {
@@ -4804,7 +9349,7 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
     double labelMidX = 0.0;
     if (cv && index >= 0 && [cv numberOfSections] > 0 && index < [cv numberOfItemsInSection:0]) {
         UICollectionViewCell *cell = [cv cellForItemAtIndexPath:[NSIndexPath indexPathForItem:index inSection:0]];
-        if (cell && !cell.hidden && cell.alpha > 0.05) {
+        if (cell && !cell.hidden && cell.alpha > 0.05 && CGRectEqualToRect(cell.frame, itemRect)) {
             UILabel *lbl = FQXObjGet(cell, "titleLabel");
             if ([lbl isKindOfClass:UILabel.class] && lbl.superview && CGRectGetWidth(lbl.bounds) >= 6.0) {
                 CGPoint p = [lbl.superview convertPoint:lbl.center toView:cv];
@@ -4818,76 +9363,61 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
     return (CGFloat)FQXResolveDramaItemAnchorX(CGRectGetMinX(itemRect), CGRectGetWidth(itemRect), hasLabel, labelMidX);
 }
 
-- (void)updatePillForSwipeFromIndex:(NSInteger)leftIndex toIndex:(NSInteger)rightIndex ratio:(CGFloat)ratio {
+- (void)updatePillForNativeSwipe {
     if (!self->_pillGlass || !self->_outerGlass || !self->_collectionView) return;
     if (self->_mode != FQXTopCapsuleTouchIdle) return;
 
     NSInteger count = ([self->_collectionView numberOfSections] > 0) ? [self->_collectionView numberOfItemsInSection:0] : 0;
-    if (count <= 0) return;
-
-    // Prefer single-source hardware contentScrollView geometry when available so dual callbacks
-    // (categoryView:scrollingFrom... and refreshLeftCellModel:...) never disagree on ratio/direction
-    // and rubber-band overscroll at page boundaries never wobbles the capsule.
-    UIScrollView *pagerSV = FQXObjGet(self->_tabsView, "contentScrollView");
-    if ([pagerSV isKindOfClass:UIScrollView.class] && pagerSV.scrollEnabled && CGRectGetWidth(pagerSV.bounds) > 100.0) {
-        CGFloat pageW = CGRectGetWidth(pagerSV.bounds);
-        CGFloat maxPage = (CGFloat)MAX(0, count - 1);
-        CGFloat continuous = MAX(0.0, MIN(maxPage, pagerSV.contentOffset.x / pageW));
-        NSInteger lo = (NSInteger)floor(continuous);
-        if (lo >= count - 1) {
-            leftIndex = MAX(0, count - 2);
-            rightIndex = count - 1;
-            ratio = 1.0;
-        } else {
-            leftIndex = lo;
-            rightIndex = lo + 1;
-            ratio = continuous - (CGFloat)lo;
-        }
-    }
-
-    CGFloat clamped = MAX(0.0, MIN(1.0, ratio));
+    if (count < 2) return;
+    UIScrollView *pagerSV = FQXObjGet(FQXObjGet(self->_tabsView, "listContainer"), "scrollView") ?:
+        FQXObjGet(self->_tabsView, "contentScrollView");
+    // Host selection can emit scroll callbacks for a programmatic jump over hidden tabs.
+    if (![pagerSV isKindOfClass:UIScrollView.class] || !pagerSV.scrollEnabled ||
+        !(pagerSV.isDragging || pagerSV.isDecelerating || self->_paging)) return;
+    CGFloat pageW = CGRectGetWidth(pagerSV.bounds);
+    if (pageW <= 100.0) return;
+    CGFloat continuous = MAX(0.0, MIN((CGFloat)(count - 1), pagerSV.contentOffset.x / pageW));
+    NSInteger leftIndex = MIN((NSInteger)floor(continuous), count - 2);
+    NSInteger rightIndex = leftIndex + 1;
+    CGFloat ratio = continuous - (CGFloat)leftIndex;
     CGRect leftRect = [self itemRectForIndex:leftIndex];
     CGRect rightRect = [self itemRectForIndex:rightIndex];
-    if (CGRectGetWidth(leftRect) < 6.0 && CGRectGetWidth(rightRect) < 6.0) return;
-
-    BOOL activeSwipe = (clamped > 0.012 && clamped < 0.988);
-    CGFloat effectiveRatio = activeSwipe ? clamped : ((clamped >= 0.988) ? 1.0 : 0.0);
-    NSInteger landed = (effectiveRatio >= 0.5 && CGRectGetWidth(rightRect) >= 6.0) ? rightIndex : leftIndex;
+    if (CGRectGetWidth(leftRect) < 6.0 || CGRectGetWidth(rightRect) < 6.0) return;
+    if (ratio <= 0.012 || ratio >= 0.988) {
+        if (self->_paging) [self settlePillAtIndex:(ratio >= 0.988 ? rightIndex : leftIndex)];
+        return;
+    }
 
     BOOL wasPaging = self->_paging;
-    self->_paging = activeSwipe;
-    if (activeSwipe) {
-        self->_lastSwipeTime = CACurrentMediaTime();
-        self->_pendingTapIndex = NSNotFound;
-        self->_pendingTapExpiry = 0.0;
-    } else {
-        self->_lastSwipeTime = 0.0;
-        if (landed >= 0) {
-            // Lock landed index across the ~55ms window before JXCategoryBaseView updates
-            // dataSource.isSelected / commitSelectedTabIndex: so syncWithTabs: never snaps
-            // the pill back toward the previous tab and back again at the end of a swipe.
-            self->_lastSelectedIndex = landed;
-            self->_pendingTapIndex = landed;
-            self->_pendingTapExpiry = CACurrentMediaTime() + 0.35;
-        }
-    }
+    self->_paging = YES;
+    self->_lastSwipeTime = CACurrentMediaTime();
+    self->_pendingTapIndex = NSNotFound;
+    self->_pendingTapExpiry = 0.0;
 
-    CGFloat anchorX = 0.0;
-    if (CGRectGetWidth(leftRect) >= 6.0 && CGRectGetWidth(rightRect) >= 6.0) {
-        CGFloat lx = [self anchorXForIndex:leftIndex];
-        CGFloat rx = [self anchorXForIndex:rightIndex];
-        anchorX = lx + (rx - lx) * effectiveRatio;
-    } else if (CGRectGetWidth(leftRect) >= 6.0) {
-        anchorX = [self anchorXForIndex:leftIndex];
-    } else {
-        anchorX = [self anchorXForIndex:rightIndex];
-    }
+    CGFloat lx = [self anchorXForIndex:leftIndex];
+    CGFloat rx = [self anchorXForIndex:rightIndex];
+    CGFloat anchorX = lx + (rx - lx) * ratio;
     self->_anchorX = anchorX;
     [self->_pillGlass.layer removeAllAnimations];
     [self placePill:[self pillRectForAnchorX:anchorX] animated:NO];
-    if (wasPaging != activeSwipe) {
+    if (!wasPaging) {
         [self applyMaterialToOuter:self->_outerGlass isDark:[self currentResolvedDarkState]];
     }
+}
+
+- (void)settlePillAtIndex:(NSInteger)index {
+    BOOL wasPaging = self->_paging;
+    self->_paging = NO;
+    self->_lastSwipeTime = 0.0;
+    if (CGRectGetWidth([self itemRectForIndex:index]) < 6.0) index = [self currentHostSelectedIndex];
+    BOOL changed = self->_lastSelectedIndex != NSNotFound && self->_lastSelectedIndex != index;
+    self->_lastSelectedIndex = index;
+    // Preserve the committed position while the title models catch up.
+    self->_pendingTapIndex = index;
+    self->_pendingTapExpiry = index == NSNotFound ? 0.0 : CACurrentMediaTime() + 0.35;
+    if (wasPaging) [self->_pillGlass.layer removeAllAnimations];
+    [self placePillAtIndex:index animated:changed && !wasPaging];
+    if (wasPaging) [self applyMaterialToOuter:self->_outerGlass isDark:[self currentResolvedDarkState]];
 }
 
 - (void)placePillAtIndex:(NSInteger)sel animated:(BOOL)animated {
@@ -4934,41 +9464,52 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
         if (CGRectGetWidth(itemRect) < 6.0) return;
         self->_paging = NO;
         self->_lastSwipeTime = 0.0;
-        self->_pendingTapIndex = idx;
-        self->_pendingTapExpiry = CACurrentMediaTime() + 0.35;
         self->_mode = FQXTopCapsuleTouchPressing;
         [self applyMaterialToOuter:self->_outerGlass isDark:[self currentResolvedDarkState]];
-        self->_anchorX = [self anchorXForIndex:idx];
-        [self placePill:[self pillRectForAnchorX:self->_anchorX] animated:YES];
     } else if (gr.state == UIGestureRecognizerStateEnded ||
                gr.state == UIGestureRecognizerStateCancelled ||
                gr.state == UIGestureRecognizerStateFailed) {
         if (self->_mode != FQXTopCapsuleTouchPressing) return;
-        BOOL endedCleanly = (gr.state == UIGestureRecognizerStateEnded);
-        if (!endedCleanly) {
-            self->_pendingTapIndex = NSNotFound;
-            self->_pendingTapExpiry = 0.0;
-        } else {
-            self->_pendingTapExpiry = CACurrentMediaTime() + 0.30;
-        }
         self->_mode = FQXTopCapsuleTouchIdle;
         [self applyMaterialToOuter:self->_outerGlass isDark:[self currentResolvedDarkState]];
-        if (!endedCleanly) {
-            [self placePillAtRestingAnimated:YES];
-            return;
-        }
-        __weak typeof(self) weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.32 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            typeof(self) s = weakSelf;
-            if (!s || s->_mode != FQXTopCapsuleTouchIdle || s->_paging) return;
-            if (s->_pendingTapIndex != NSNotFound && CACurrentMediaTime() >= s->_pendingTapExpiry) {
-                s->_pendingTapIndex = NSNotFound;
-                s->_pendingTapExpiry = 0.0;
-                [s placePillAtRestingAnimated:YES];
-            }
-        });
+        [self placePillAtRestingAnimated:YES];
     }
+}
+
+- (void)handleTap:(UITapGestureRecognizer *)gr {
+    UICollectionView *cv = self->_collectionView;
+    UIView *tabs = self->_tabsView;
+    UIVisualEffectView *outer = self->_outerGlass;
+    if (gr.state != UIGestureRecognizerStateEnded || !cv.window || cv.isDragging ||
+        !outer || outer.hidden || !CGRectContainsPoint(outer.bounds, [gr locationInView:outer])) return;
+
+    NSInteger index = [self itemIndexAtCollectionX:[gr locationInView:cv].x];
+    id feed = FQXObjGet(FQXDramaHeaderForTabs(tabs), "delegate");
+    NSArray *models = FQXObjGet(feed, "tabModels");
+    if (![models isKindOfClass:NSArray.class] || index < 0 || index >= (NSInteger)models.count ||
+        !FQXDramaCategoryModelVisible(models[index])) return;
+    id targetModel = models[index];
+
+    // UIKit may miss a cell after its layout has been compacted. Give its normal selection
+    // the first chance to finish, then send the same native click for the visible target.
+    __weak typeof(self) weakSelf = self;
+    __weak id weakFeed = feed;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        typeof(self) interaction = weakSelf;
+        id owner = weakFeed;
+        if (!interaction || !owner || !cv.window || interaction->_collectionView != cv ||
+            interaction->_mode != FQXTopCapsuleTouchIdle || !FQXDramaCategoryMasterEnabled() ||
+            FQXObjGet(owner, "simpleTabView") != tabs) return;
+        NSArray *currentModels = FQXObjGet(owner, "tabModels");
+        if (![currentModels isKindOfClass:NSArray.class] || index >= (NSInteger)currentModels.count ||
+            currentModels[index] != targetModel || !FQXDramaCategoryModelVisible(targetModel)) return;
+
+        UIView *container = FQXFindDramaListContainerForFeed(owner);
+        if (FQXIntGet(owner, "curTabIndex", -1) == index ||
+            FQXIntGet(container, "currentIndex", -1) == index ||
+            [interaction currentHostSelectedIndex] == index) return;
+        FQXSelectDramaTabIndex(owner, index);
+    });
 }
 
 - (void)updateDragAtGesture:(UILongPressGestureRecognizer *)gr animated:(BOOL)animated {
@@ -5045,6 +9586,7 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
 - (void)invalidate {
     if (self->_pressGesture.view) [self->_pressGesture.view removeGestureRecognizer:self->_pressGesture];
     if (self->_dragGesture.view) [self->_dragGesture.view removeGestureRecognizer:self->_dragGesture];
+    if (self->_tapGesture.view) [self->_tapGesture.view removeGestureRecognizer:self->_tapGesture];
     [self releaseSelectionOwnership];
     [self->_pillGlass removeFromSuperview];
     self->_pillGlass = nil;
@@ -5113,6 +9655,7 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
         self->_pressGesture = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handlePress:)];
         self->_pressGesture.minimumPressDuration = 0.0;
         self->_pressGesture.cancelsTouchesInView = NO;
+        self->_pressGesture.delaysTouchesEnded = NO;
         self->_pressGesture.delegate = self;
     }
     if (self->_pressGesture.view != cv) {
@@ -5123,11 +9666,23 @@ static BOOL FQXDramaHeaderHostIsDark(UIView *header, UIView *tabs, NSString *__a
         self->_dragGesture = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleDrag:)];
         self->_dragGesture.minimumPressDuration = 0.22;
         self->_dragGesture.cancelsTouchesInView = NO;
+        self->_dragGesture.delaysTouchesEnded = NO;
         self->_dragGesture.delegate = self;
     }
     if (self->_dragGesture.view != cv) {
         [self->_dragGesture.view removeGestureRecognizer:self->_dragGesture];
         [cv addGestureRecognizer:self->_dragGesture];
+    }
+    if (!self->_tapGesture) {
+        self->_tapGesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleTap:)];
+        self->_tapGesture.cancelsTouchesInView = NO;
+        self->_tapGesture.delaysTouchesEnded = NO;
+        self->_tapGesture.delegate = self;
+        [self->_tapGesture requireGestureRecognizerToFail:self->_dragGesture];
+    }
+    if (self->_tapGesture.view != cv) {
+        [self->_tapGesture.view removeGestureRecognizer:self->_tapGesture];
+        [cv addGestureRecognizer:self->_tapGesture];
     }
 
     UIView *header = FQXDramaHeaderForTabs(tabs);
@@ -5314,9 +9869,13 @@ static void FQXSyncDramaSearchButtonGlass(UIButton *searchBtn,
                                           NSString *darkSource,
                                           CGRect outerFrameInHeader) {
     if (!searchBtn) return;
+    NSInteger surfMode = FQXDramaButtonSurfaceStyleMode();
+    BOOL videoBase = (surfMode == FQXDramaButtonSurfaceVideoBase);
+    BOOL roseMistGlass = (surfMode == FQXDramaButtonSurfaceRoseMistGlass);
+    BOOL lightBase = videoBase || roseMistGlass;
     BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
     BOOL darkTint = FQXGlassDarkTintEnabled();
-    UIUserInterfaceStyle uiStyle = isDark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    UIUserInterfaceStyle uiStyle = lightBase ? UIUserInterfaceStyleLight : (isDark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
     if (searchBtn.overrideUserInterfaceStyle != uiStyle) {
         searchBtn.overrideUserInterfaceStyle = uiStyle;
     }
@@ -5327,9 +9886,6 @@ static void FQXSyncDramaSearchButtonGlass(UIButton *searchBtn,
         searchBtn.clipsToBounds = NO;
     }
 
-    // Replace UIButtonConfiguration's built-in glass background (which double-stacked when
-    // customized and inflated internal padding beyond headerBounds) with a single plain icon
-    // configuration + one FQXFlexGlassView matching the top capsule's exact Clear Liquid Glass.
     UIButtonConfiguration *cur = searchBtn.configuration;
     FQXFlexGlassView *circle = FQXEnsureDramaSearchCircleGlass(searchBtn);
     if (!circle) return;
@@ -5338,11 +9894,17 @@ static void FQXSyncDramaSearchButtonGlass(UIButton *searchBtn,
     }
 
     NSInteger scalePct = FQXDramaHeaderButtonScalePercent();
-    NSInteger stamp = (isDark ? 2 : 1) | (reduce ? 4 : 0) | (darkTint ? 8 : 0) | (scalePct << 5);
+    NSInteger stamp = (isDark ? 2 : 1) | (reduce ? 4 : 0) | (darkTint ? 8 : 0) | ((surfMode & 3) << 12) | (scalePct << 5);
     NSNumber *applied = objc_getAssociatedObject(searchBtn, FQXSearchBtnGlassStampKey);
-    BOOL effectMissing = (!circle.effect || [circle.effect isKindOfClass:UIBlurEffect.class]);
+    BOOL effectMissing = videoBase
+        ? (circle.effect != nil)
+        : (!circle.effect || [circle.effect isKindOfClass:UIBlurEffect.class]);
     BOOL configHasBgGlass = (cur && cur.background.visualEffect != nil);
-    if (applied && applied.integerValue == stamp && !effectMissing && !configHasBgGlass) return;
+    if (applied && applied.integerValue == stamp && !effectMissing && !configHasBgGlass) {
+        FQXSyncPlatterSurfaceBacking(circle, surfMode);
+        if (videoBase) FQXClearDockBackdropBlur(searchBtn);
+        return;
+    }
 
     if (cur) {
         UIImage *origImg = objc_getAssociatedObject(searchBtn, FQXSearchBtnOrigImageKey);
@@ -5351,7 +9913,7 @@ static void FQXSyncDramaSearchButtonGlass(UIButton *searchBtn,
             objc_setAssociatedObject(searchBtn, FQXSearchBtnOrigImageKey, origImg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         UIImage *iconImg = origImg ?: cur.image;
-        if (scalePct != 100) {
+        if (scalePct != 100 || lightBase) {
             CGFloat scale = (CGFloat)scalePct / 100.0;
             CGFloat symPt = round(MAX(14.0, MIN(29.0, 23.0 * scale)) * 2.0) / 2.0;
             UIImageSymbolConfiguration *symCfg =
@@ -5360,7 +9922,9 @@ static void FQXSyncDramaSearchButtonGlass(UIButton *searchBtn,
                                                                  scale:UIImageSymbolScaleMedium];
             UIImage *sym = [UIImage systemImageNamed:@"magnifyingglass" withConfiguration:symCfg];
             if (sym) {
-                UIColor *iconTint = isDark ? UIColor.whiteColor : [UIColor colorWithWhite:0.12 alpha:0.92];
+                UIColor *iconTint = lightBase
+                    ? FQXVideoInkUIColor(1.0)
+                    : (isDark ? UIColor.whiteColor : [UIColor colorWithWhite:0.12 alpha:0.92]);
                 iconImg = [sym imageWithTintColor:iconTint renderingMode:UIImageRenderingModeAlwaysOriginal];
             }
         }
@@ -5372,12 +9936,16 @@ static void FQXSyncDramaSearchButtonGlass(UIButton *searchBtn,
         cfg.baseBackgroundColor = UIColor.clearColor;
         searchBtn.configuration = cfg;
     }
-    UIColor *tint = (!reduce && darkTint && isDark) ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil;
-    UIVisualEffect *glassEffect = FQXMakeGlassEffect(reduce ? 0 : 1, YES, tint);
+    UIColor *tint = roseMistGlass
+        ? FQXRoseMistGlassBaseTintUIColor()
+        : ((!videoBase && !reduce && darkTint && isDark) ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil);
+    UIVisualEffect *glassEffect = videoBase ? nil : FQXMakeGlassEffect(reduce ? 0 : 1, YES, tint);
     circle.effect = glassEffect;
     circle.backgroundColor = UIColor.clearColor;
     circle.contentView.backgroundColor = UIColor.clearColor;
     FQXApplyCornerConfiguration(circle, 0.0, NO);
+    FQXSyncPlatterSurfaceBacking(circle, surfMode);
+    if (videoBase) FQXClearDockBackdropBlur(searchBtn);
     if (circle.superview != searchBtn) {
         [searchBtn insertSubview:circle atIndex:0];
     } else if (searchBtn.subviews.firstObject != circle) {
@@ -5456,18 +10024,18 @@ static NSInteger FQXCurrentDramaTabIndexForFeed(id feedVC, UIView *listContainer
     NSInteger total = [models isKindOfClass:NSArray.class] ? (NSInteger)models.count : 0;
     if (total <= 0) return NSNotFound;
 
+    // The page commit leads the title models when visible swipes arrive close together.
+    NSInteger lcIdx = FQXIntGet(listContainer, "currentIndex", -1);
+    if (lcIdx >= 0 && lcIdx < total) return lcIdx;
+    NSInteger curIdx = FQXIntGet(feedVC, "curTabIndex", -1);
+    if (curIdx >= 0 && curIdx < total) return curIdx;
+
     UIView *tabs = FQXObjGet(feedVC, "simpleTabView");
     NSArray *ds = FQXObjGet(tabs, "dataSource");
     if ([ds isKindOfClass:NSArray.class] && (NSInteger)ds.count == total) {
         for (NSInteger i = 0; i < total && i < 24; ++i) {
             if (FQXBoolGet(ds[(NSUInteger)i], "isSelected", NO)) return i;
         }
-    }
-    NSInteger curIdx = FQXIntGet(feedVC, "curTabIndex", -1);
-    if (curIdx >= 0 && curIdx < total) return curIdx;
-    if (listContainer) {
-        NSInteger lcIdx = FQXIntGet(listContainer, "currentIndex", -1);
-        if (lcIdx >= 0 && lcIdx < total) return lcIdx;
     }
     NSInteger tabSel = FQXIntGet(tabs, "selectedIndex", -1);
     if (tabSel >= 0 && tabSel < total) return tabSel;
@@ -5508,12 +10076,6 @@ static void FQXSelectDramaTabIndex(id feedVC, NSInteger targetIndex) {
                 ((void (*)(id, SEL, NSInteger))objc_msgSend)(listContainer, clickSel, targetIndex);
             }
         }
-    }
-    FQXDramaTopCapsuleInteraction *interaction = objc_getAssociatedObject(tabs, FQXDramaTopCapsuleKey);
-    if (interaction && interaction->_mode == FQXTopCapsuleTouchIdle) {
-        interaction->_paging = NO;
-        interaction->_lastSelectedIndex = targetIndex;
-        [interaction placePillAtIndex:targetIndex animated:YES];
     }
     UIView *header = FQXObjGet(feedVC, "headerView");
     if ([header isKindOfClass:UIView.class]) {
@@ -5872,7 +10434,11 @@ static void FQXAlignDramaHeaderCapsuleAndSearch(UIView *header) {
             FQXSyncDramaSearchButtonGlass(searchBtn, isDark, darkSource, CGRectZero);
             FQXFlexGlassView *circle = objc_getAssociatedObject(searchBtn, FQXSearchBtnCircleGlassKey);
             UIView *blurHost = circle ? circle.contentView : searchBtn;
-            FQXApplyBackdropBlur(searchBtn, blurHost, nil, blurHost.bounds, -1, blurDark, DramaHeaderBlurPrefKey);
+            if (FQXDramaButtonUsesVideoBase()) {
+                FQXClearDockBackdropBlur(searchBtn);
+            } else {
+                FQXApplyBackdropBlur(searchBtn, blurHost, nil, blurHost.bounds, -1, blurDark, DramaHeaderBlurPrefKey);
+            }
         }
         FQXDramaHeaderAlignInFlight = NO;
         return;
@@ -5891,13 +10457,8 @@ static void FQXAlignDramaHeaderCapsuleAndSearch(UIView *header) {
     if (maxCapsuleW < 100.0) maxCapsuleW = CGRectGetWidth(headerBounds) - 16.0;
     BOOL fitsInHeader = NO;
     if ([headerCV isKindOfClass:UICollectionView.class]) {
-        CGFloat contentW = headerCV.contentSize.width;
+        CGFloat contentW = headerCV.collectionViewLayout.collectionViewContentSize.width;
         fitsInHeader = (contentW > 1.0 && contentW <= maxCapsuleW + 1.0);
-        FQXSyncDramaScrollMaskSuppression(
-            header,
-            categories,
-            headerTabs,
-            FQXShouldSuppressDramaScrollMask(fitsInHeader ? 1 : 0, FQXGlassEnabled() ? 1 : 0) != 0);
         if (fitsInHeader) {
             if (headerCV.scrollEnabled) headerCV.scrollEnabled = NO;
             if (headerCV.clipsToBounds) headerCV.clipsToBounds = NO;
@@ -5914,13 +10475,19 @@ static void FQXAlignDramaHeaderCapsuleAndSearch(UIView *header) {
                 cvf.size.width = ceil(contentW);
                 headerCV.frame = cvf;
             }
-            if (fabs(headerCV.contentOffset.x) > 0.25) {
-                [headerCV setContentOffset:CGPointMake(0.0, headerCV.contentOffset.y) animated:NO];
+            CGFloat leadingOffset = -headerCV.adjustedContentInset.left;
+            if (fabs(headerCV.contentOffset.x - leadingOffset) > 0.25) {
+                [headerCV setContentOffset:CGPointMake(leadingOffset, headerCV.contentOffset.y) animated:NO];
             }
         } else {
             if (!headerCV.scrollEnabled) headerCV.scrollEnabled = YES;
             if (!headerCV.clipsToBounds) headerCV.clipsToBounds = YES;
         }
+        FQXSyncDramaScrollMaskSuppression(
+            header,
+            categories,
+            headerTabs,
+            FQXShouldSuppressDramaScrollMask(fitsInHeader ? 1 : 0, FQXGlassEnabled() ? 1 : 0) != 0);
     }
     FQXApplyCornerConfiguration(outer, 0.0, NO);
 
@@ -5950,6 +10517,11 @@ static void FQXAlignDramaHeaderCapsuleAndSearch(UIView *header) {
             CGFloat padX = FQXDramaCapsuleOuterHorizontalPad(scale);
             CGFloat desiredLeft = round((CGRectGetMinX(firstInCat) - padX) * 2.0) / 2.0;
             CGFloat desiredRight = round((CGRectGetMaxX(lastInCat) + padX) * 2.0) / 2.0;
+            if (!fitsInHeader) {
+                CGRect viewport = [headerCV convertRect:headerCV.bounds toView:categories];
+                desiredLeft = CGRectGetMinX(viewport);
+                desiredRight = CGRectGetMaxX(viewport);
+            }
             CGFloat desiredW = desiredRight - desiredLeft;
             if (desiredW > maxCapsuleW) {
                 CGFloat mid = (desiredLeft + desiredRight) * 0.5;
@@ -6030,7 +10602,11 @@ static void FQXAlignDramaHeaderCapsuleAndSearch(UIView *header) {
         FQXFlexGlassView *circle = FQXEnsureDramaSearchCircleGlass(searchBtn);
         if (circle) {
             FQXApplyCornerConfiguration(circle, 0.0, NO);
-            FQXApplyBackdropBlur(searchBtn, circle.contentView, nil, circle.contentView.bounds, -1, blurDark, DramaHeaderBlurPrefKey);
+            if (FQXDramaButtonUsesVideoBase()) {
+                FQXClearDockBackdropBlur(searchBtn);
+            } else {
+                FQXApplyBackdropBlur(searchBtn, circle.contentView, nil, circle.contentView.bounds, -1, blurDark, DramaHeaderBlurPrefKey);
+            }
         }
     }
 
@@ -6262,23 +10838,7 @@ static void HookDramaCommitTabIndex(id owner, SEL cmd, NSInteger index, int type
     }
     FQXDramaTopCapsuleInteraction *interaction = objc_getAssociatedObject(tabs, FQXDramaTopCapsuleKey);
     if (interaction && interaction->_mode == FQXTopCapsuleTouchIdle) {
-        BOOL wasPaging = interaction->_paging;
-        interaction->_paging = NO;
-        interaction->_lastSwipeTime = 0.0;
-        interaction->_pendingTapIndex = NSNotFound;
-        interaction->_pendingTapExpiry = 0.0;
-        NSInteger resolved = [interaction currentHostSelectedIndex];
-        NSInteger finalIdx = (resolved != NSNotFound) ? resolved : index;
-        BOOL indexChanged = (interaction->_lastSelectedIndex != NSNotFound && finalIdx != interaction->_lastSelectedIndex);
-        interaction->_lastSelectedIndex = finalIdx;
-        CGRect target = [interaction pillRectForAnchorX:[interaction anchorXForIndex:finalIdx]];
-        BOOL alreadyNear = fabs(CGRectGetMinX(interaction->_pillGlass.frame) - CGRectGetMinX(target)) <= 3.0;
-        if (wasPaging || alreadyNear) {
-            [interaction->_pillGlass.layer removeAllAnimations];
-            [interaction placePillAtIndex:finalIdx animated:NO];
-        } else {
-            [interaction placePillAtIndex:finalIdx animated:indexChanged];
-        }
+        [interaction settlePillAtIndex:index];
     }
     UIView *header = FQXObjGet(owner, "headerView");
     if ([header isKindOfClass:UIView.class]) {
@@ -6294,24 +10854,7 @@ static void HookDramaScrollBetweenTabs(id owner, SEL cmd, id tabs, id leftItem, 
         FQXStabilizeDramaCategoryTabs((UIView *)tabs);
     }
     FQXDramaTopCapsuleInteraction *interaction = objc_getAssociatedObject(tabs, FQXDramaTopCapsuleKey);
-    if (!interaction || interaction->_mode != FQXTopCapsuleTouchIdle) return;
-    if (leftIndex >= 0 && rightIndex >= 0 && leftIndex != rightIndex) {
-        [interaction updatePillForSwipeFromIndex:leftIndex toIndex:rightIndex ratio:ratio];
-    } else if (interaction->_paging && (ratio <= 0.012 || ratio >= 0.988)) {
-        NSInteger settled = (leftIndex >= 0) ? leftIndex : [interaction currentHostSelectedIndex];
-        interaction->_paging = NO;
-        interaction->_lastSwipeTime = 0.0;
-        if (settled != NSNotFound && settled >= 0) {
-            interaction->_lastSelectedIndex = settled;
-            interaction->_pendingTapIndex = settled;
-            interaction->_pendingTapExpiry = CACurrentMediaTime() + 0.35;
-            [interaction->_pillGlass.layer removeAllAnimations];
-            [interaction placePillAtIndex:settled animated:NO];
-        } else {
-            [interaction placePillAtRestingAnimated:NO];
-        }
-        [interaction applyMaterialToOuter:interaction->_outerGlass isDark:[interaction currentResolvedDarkState]];
-    }
+    [interaction updatePillForNativeSwipe];
 }
 
 static void (*OrigDramaTabsRefreshDataSource)(id, SEL);
@@ -6383,16 +10926,7 @@ static void HookDramaTabsRefreshLeftRight(UIView *tabs, SEL cmd, id leftModel, i
             }
         }
         FQXDramaTopCapsuleInteraction *interaction = objc_getAssociatedObject(tabs, FQXDramaTopCapsuleKey);
-        if (interaction && interaction->_mode == FQXTopCapsuleTouchIdle && leftModel && rightModel && leftModel != rightModel) {
-            NSArray *ds = FQXObjGet(tabs, "dataSource");
-            if ([ds isKindOfClass:NSArray.class]) {
-                NSUInteger leftIdx = [ds indexOfObjectIdenticalTo:leftModel];
-                NSUInteger rightIdx = [ds indexOfObjectIdenticalTo:rightModel];
-                if (leftIdx != NSNotFound && rightIdx != NSNotFound && leftIdx != rightIdx) {
-                    [interaction updatePillForSwipeFromIndex:(NSInteger)leftIdx toIndex:(NSInteger)rightIdx ratio:ratio];
-                }
-            }
-        }
+        [interaction updatePillForNativeSwipe];
     }
 }
 
@@ -6409,7 +10943,19 @@ static void HookDramaListContainerLayout(UIView *container, SEL cmd) {
     }
 }
 
+static void (*OrigDramaListContainerScrollStop)(id, SEL);
+static void HookDramaListContainerScrollStop(UIView *container, SEL cmd) {
+    OrigDramaListContainerScrollStop(container, cmd);
+    id feed = FQXObjGet(container, "delegate");
+    UIView *tabs = FQXObjGet(feed, "simpleTabView");
+    FQXDramaTopCapsuleInteraction *interaction = objc_getAssociatedObject(tabs, FQXDramaTopCapsuleKey);
+    if (interaction && interaction->_paging && interaction->_mode == FQXTopCapsuleTouchIdle) {
+        [interaction settlePillAtIndex:FQXCurrentDramaTabIndexForFeed(feed, container)];
+    }
+}
+
 static void FQXRefreshAllDramaControlsInWindows(void);
+static void FQXRefreshDramaControllerControls(UIViewController *vc);
 static void FQXRefreshAllDramaSeriesPills(void);
 
 static volatile int FQXDramaDefaultsRefreshScheduled = 0;
@@ -6490,25 +11036,87 @@ static void FQXRefreshShelfRootTabModels(void);
 static void FQXRefreshAllMineSidebars(void);
 static void FQXRefreshReaderHotCommentBadges(void);
 static void FQXRefreshAllDramaPlaybackOptions(void);
+static void FQXRefreshAllMineRedDots(void);
+static void FQXRefreshAllDramaDetailTopButtons(void);
+static void FQXRefreshAllDramaEpisodeSheets(void);
+static void FQXRefreshAllDramaProgressDots(void);
+static void FQXSyncDramaDetailTopButtonsForNavComponent(id component);
+static void FQXSyncDramaDetailTopButtonsForMoreItem(id item);
 
 #pragma mark - FQXDockMotion
+
+@interface FQXDockTrackingLayer : NSObject {
+@public
+    __weak UIView *view;
+    __weak UIView *owner, *anchor;
+    __weak UILabel *hostCaption;
+    FQXDockTrackingLayer *parent;
+    CGRect expanded, compact, grabbed, model;
+    CGFloat grabbedOpacity;
+    CFTimeInterval clock, originalOffset;
+    float originalSpeed;
+    BOOL caption, glyph, temporaryCaption;
+}
+@end
+@implementation FQXDockTrackingLayer
+@end
+
+@interface FQXDockTracking : NSObject {
+@public
+    NSMutableArray<FQXDockTrackingLayer *> *layers;
+    CGFloat start, progress, releaseVelocity, sampleProgress, measuredVelocity;
+    CFTimeInterval sampleTime;
+    BOOL hasMeasuredVelocity;
+    __weak FQXDockTrackingLayer *driver;
+    BOOL fromCompact, finishing;
+    __weak UIView *bar, *dock;
+    CGRect expandedFrame, compactFrame;
+    NSMapTable *resumeFrames;
+}
+@end
+static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling);
+@implementation FQXDockTracking
+- (void)dealloc {
+    if (layers.count) FQXReleaseTrackingLayers(self, NO);
+}
+@end
 
 @interface FQXDockMotion : NSObject
 + (void)prepareDock:(UIView *)dock inBar:(UIView *)bar;
 + (void)animateDock:(UIView *)dock fromFrame:(CGRect)frame compact:(BOOL)compact button:(UIView *)button;
++ (double)beginScrollZoomTracking:(UIView *)dock expandedFrame:(CGRect)expanded compactFrame:(CGRect)compact;
++ (void)updateScrollZoomTracking:(UIView *)dock progress:(double)progress;
++ (void)finishScrollZoomTracking:(UIView *)dock compact:(BOOL)target velocity:(double)velocity;
++ (void)cancelScrollZoomTracking:(UIView *)dock;
++ (void)setScrollZoomVelocity:(CGFloat)screenHeightsPerSecond forDock:(UIView *)dock;
++ (void)prepareScrollZoomDock:(UIView *)dock inBar:(UIView *)bar;
++ (void)setDock:(UIView *)dock compact:(BOOL)compact;
++ (void)animateDock:(UIView *)dock fromFrame:(CGRect)frame compact:(BOOL)compact;
 + (void)syncTabBar:(UIView *)bar
              proxy:(UIVisualEffectView *)proxy
            buttons:(NSArray<UIButton *> *)buttons
             native:(UIView *)native
               lens:(UIVisualEffectView *)lens;
 + (void)refreshAudioGlass;
++ (CGRect)renderedDockFrameForProxy:(UIView *)proxy;
++ (BOOL)proxyAllowsDramaCapsuleTouch:(UIView *)capsule atPoint:(CGPoint)point;
++ (void)refreshDockCollapseMode;
++ (void)invalidateDramaDockPage:(UIViewController *)page;
 + (void)refreshDramaControls;
 + (void)refreshDramaHeaderBlur;
 + (void)refreshDramaPinchClean;
 + (void)refreshCommentGlass;
 + (void)refreshCommentBlurStrength;
 + (void)refreshShareGlass;
++ (void)refreshAudioSheets;
++ (UIImage *)videoSelectedPillImageForSize:(CGSize)size;
++ (UIImage *)videoSelectedPillImageForSize:(CGSize)size translucentGlass:(BOOL)translucentGlass;
 + (void)refreshDramaPlaybackOptions;
++ (void)refreshDramaDetailTopButtons;
++ (void)refreshDramaActionScale;
++ (void)refreshDramaProgressDot;
++ (void)refreshDramaEpisodeSheets;
++ (void)refreshMineRedDots;
 + (void)refreshDockAppearance;
 + (void)refreshDockMaterial;
 + (void)refreshReaderHotCommentBadge;
@@ -6593,6 +11201,106 @@ static void FQXRefreshAllDramaPlaybackOptions(void);
         }
     }];
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
+// A native UITabBar can render a narrower platter than its view bounds.
+// Measure the visible anchor on its live layer, including in-flight reversal.
+static CALayer *FQXDockDisplayLayer(UIView *view, UIView *bar, BOOL live) {
+    return live && bar.layer.presentationLayer ? (view.layer.presentationLayer ?: view.layer) : view.layer;
+}
+
+static CGRect FQXDockAnchorRect(UIView *anchor, UIView *bar, BOOL live) {
+    CALayer *layer = FQXDockDisplayLayer(anchor, bar, live);
+    CALayer *parent = layer == anchor.layer ? bar.layer : bar.layer.presentationLayer;
+    return [layer convertRect:layer.bounds toLayer:parent];
+}
+
+static void FQXEnumerateDockSurfaces(UIView *dock, void (^visit)(UIView *, UIView *)) {
+    FQXTabBarInteraction *interaction = objc_getAssociatedObject(dock, TabInteractionKey);
+    if (interaction && interaction->_nativeDockActive) {
+        UITabBar *tab = interaction->_nativeDockBar;
+        visit(tab, FQXFindDockPlatter(tab) ?: tab);
+        if (interaction->_dockTitleOverlay) visit(interaction->_dockTitleOverlay, interaction->_dockTitleOverlay);
+        if (interaction->_dockIconOverlay) visit(interaction->_dockIconOverlay, interaction->_dockIconOverlay);
+        if (interaction->_detachedButton && !interaction->_detachedButton.hidden)
+            visit(interaction->_detachedButton, interaction->_detachedButton);
+    } else {
+        visit(dock, dock);
+        if (interaction && interaction->_overlay && !interaction->_overlay.hidden)
+            visit(interaction->_overlay, interaction->_overlay);
+    }
+}
+
+// Host fallback buttons can clear their title strings during layout. Keep only
+// their outgoing captions alive for the short fade, outside UIKit's title state.
+static const char FQXFallbackCaptionKey = 0;
+
+static NSArray<UILabel *> *FQXFallbackDockLabels(FQXTabBarInteraction *interaction) {
+    if (!interaction || interaction->_nativeDockActive || [interaction dockDisplayMode] != 0) return @[];
+    // The segmented renderer also draws its visible titles with these host
+    // buttons. Its own clear segment titles only supply accessibility labels.
+    NSMutableArray<UILabel *> *labels = [NSMutableArray arrayWithCapacity:interaction->_buttons.count];
+    for (UIButton *button in interaction->_buttons)
+        if ([button isKindOfClass:UIButton.class] && button.titleLabel) [labels addObject:button.titleLabel];
+    return labels;
+}
+
+static BOOL FQXDockLabelVisible(UILabel *label, UIView *bar) {
+    if (!label.text.length || !label.window) return NO;
+    UIColor *ink = nil;
+    if (label.attributedText.length)
+        ink = [label.attributedText attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL];
+    if (!ink) ink = label.highlighted && label.highlightedTextColor ? label.highlightedTextColor : label.textColor;
+    if (ink && CGColorGetAlpha(ink.CGColor) < 0.01) return NO;
+    for (UIView *view = label; view && view != bar; view = view.superview)
+        if (view.hidden || view.layer.opacity < 0.01) return NO;
+    return YES;
+}
+
+static void FQXPrepareFallbackTitles(FQXTabBarInteraction *interaction, UIView *bar) {
+    for (UILabel *label in FQXFallbackDockLabels(interaction)) {
+        UIView *prior = objc_getAssociatedObject(label, &FQXFallbackCaptionKey);
+        if (prior || !FQXDockLabelVisible(label, bar)) continue;
+        UIView *copy = [label snapshotViewAfterScreenUpdates:NO];
+        if (!copy) continue;
+        copy.frame = label.frame;
+        copy.userInteractionEnabled = NO;
+        copy.accessibilityElementsHidden = YES;
+        copy.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                                UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+        copy.hidden = YES;
+        copy.alpha = (label.layer.presentationLayer ?: label.layer).opacity;
+        [label.superview addSubview:copy];
+        objc_setAssociatedObject(label, &FQXFallbackCaptionKey, copy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void FQXAnimateFallbackTitles(FQXTabBarInteraction *interaction, UIView *bar, BOOL compact) {
+    for (UILabel *label in FQXFallbackDockLabels(interaction)) {
+        UIView *copy = objc_getAssociatedObject(label, &FQXFallbackCaptionKey);
+        BOOL visible = FQXDockLabelVisible(label, bar);
+        if (compact && !visible && copy && !UIAccessibilityIsReduceMotionEnabled()) {
+            copy.hidden = NO;
+            [UIView animateWithDuration:0.10 delay:0.0 options:UIViewAnimationOptionBeginFromCurrentState
+                             animations:^{ copy.alpha = 0.0; }
+                             completion:^(__unused BOOL finished) {
+                [copy removeFromSuperview];
+                if (objc_getAssociatedObject(label, &FQXFallbackCaptionKey) == copy)
+                    objc_setAssociatedObject(label, &FQXFallbackCaptionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }];
+        } else {
+            CGFloat from = copy ? (copy.layer.presentationLayer ?: copy.layer).opacity : 0.0;
+            [copy removeFromSuperview];
+            objc_setAssociatedObject(label, &FQXFallbackCaptionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (!compact && visible && !UIAccessibilityIsReduceMotionEnabled() && from < label.layer.opacity) {
+                CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+                fade.fromValue = @(from);
+                fade.toValue = @(label.layer.opacity);
+                fade.duration = 0.13;
+                [label.layer addAnimation:fade forKey:@"FanqieX.dock.caption"];
+            }
+        }
+    }
 }
 
 + (void)prepareDock:(UIView *)dock inBar:(UIView *)bar {
@@ -6690,6 +11398,660 @@ static void FQXRefreshAllDramaPlaybackOptions(void);
     [animator startAnimation];
 }
 
+// A reused host button may replace its UIImageView between icon+caption and icon-only.
+// Key by the button so its visible glyph can continue across that replacement.
+static void FQXEnumerateZoomGlyphs(FQXTabBarInteraction *interaction, UIView *surface,
+                                   void (^visit)(UIView *, UIImageView *)) {
+    if (!interaction) return;
+    if (surface == interaction->_dockIconOverlay) {
+        for (UIImageView *glyph in interaction->_dockIconOverlay.arrangedSubviews) visit(glyph, glyph);
+    } else if (!interaction->_nativeDockActive) {
+        for (UIButton *button in interaction->_buttons) {
+            if (![button isDescendantOfView:surface] || button.hidden) continue;
+            for (UIView *sub in button.subviews.reverseObjectEnumerator) {
+                if (![sub isKindOfClass:UIImageView.class] || sub.hidden || sub.alpha < 0.01) continue;
+                UIImageView *glyph = (UIImageView *)sub;
+                if (!glyph.image && !glyph.highlightedImage) continue;
+                visit(button, glyph);
+                break;
+            }
+        }
+    }
+}
+
+static CGRect FQXZoomGlyphRect(UIImageView *glyph, UIView *bar, BOOL live) {
+    CALayer *layer = FQXDockDisplayLayer(glyph, bar, live);
+    CGRect box = layer.bounds;
+    UIImage *image = (glyph.highlighted ? glyph.highlightedImage : nil) ?: glyph.image;
+    CGSize size = image.size;
+    if (size.width > 0 && size.height > 0 &&
+        (glyph.contentMode == UIViewContentModeScaleAspectFit || glyph.contentMode == UIViewContentModeCenter)) {
+        CGFloat scale = glyph.contentMode == UIViewContentModeCenter ? 1 :
+            MIN(box.size.width / size.width, box.size.height / size.height);
+        box = CGRectMake(CGRectGetMidX(box) - size.width * scale / 2,
+                         CGRectGetMidY(box) - size.height * scale / 2, size.width * scale, size.height * scale);
+    }
+    CALayer *parent = layer == glyph.layer ? bar.layer : bar.layer.presentationLayer;
+    return [layer convertRect:box toLayer:parent];
+}
+
++ (void)setScrollZoomVelocity:(CGFloat)screenHeightsPerSecond forDock:(UIView *)dock {
+    if (dock) objc_setAssociatedObject(dock, &FQXScrollZoomVelocityKey, @(screenHeightsPerSecond), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
++ (void)prepareScrollZoomDock:(UIView *)dock inBar:(UIView *)bar {
+    FQXDockTracking *tracking = objc_getAssociatedObject(dock, &FQXScrollZoomTrackingKey);
+    if (tracking && tracking->finishing) return; // finish already captured this exact drag sample
+    NSNumber *speed = objc_getAssociatedObject(dock, &FQXScrollZoomVelocityKey);
+    objc_setAssociatedObject(dock, &FQXScrollZoomVelocityKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!dock.window || UIAccessibilityIsReduceMotionEnabled()) {
+        objc_setAssociatedObject(dock, &FQXScrollZoomSnapshotKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    FQXTabBarInteraction *interaction = objc_getAssociatedObject(dock, TabInteractionKey);
+    FQXPrepareFallbackTitles(interaction, bar);
+    NSMapTable *start = [NSMapTable weakToStrongObjectsMapTable];
+    if (speed) [start setObject:speed forKey:bar];
+    FQXEnumerateDockSurfaces(dock, ^(UIView *view, UIView *anchor) {
+        if (view.superview != bar) return;
+        CALayer *live = view.layer.presentationLayer ?: view.layer;
+        [start setObject:@[[NSValue valueWithCGRect:FQXDockAnchorRect(anchor, bar, YES)], @(live.opacity)] forKey:view];
+        FQXEnumerateZoomGlyphs(interaction, view, ^(UIView *owner, UIImageView *glyph) {
+            [start setObject:[NSValue valueWithCGRect:FQXZoomGlyphRect(glyph, bar, YES)] forKey:owner];
+        });
+    });
+    objc_setAssociatedObject(dock, &FQXScrollZoomSnapshotKey, start, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
++ (void)setDock:(UIView *)dock compact:(BOOL)compact {
+    if ([objc_getAssociatedObject(dock, &FQXDockCompactKey) boolValue] != compact)
+        objc_setAssociatedObject(dock, &FQXDockCompactKey, compact ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+typedef struct {
+    double startTime, from, target, velocity, omega, damping;
+} FQXZoomSpring;
+
+static const double FQXZoomDuration = 0.60;
+
+// Solve the underdamped spring in absolute expanded(0)..compact(1) coordinates.
+// Its derivative survives a reversal even when UIKit has already laid out the new endpoint.
+static double FQXZoomSpringValue(FQXZoomSpring spring, double seconds, double *velocity) {
+    double decay = spring.omega * spring.damping;
+    double frequency = sqrt(spring.omega * spring.omega - decay * decay);
+    double displacement = spring.from - spring.target;
+    double sineTerm = (spring.velocity + decay * displacement) / frequency;
+    double cosine = cos(frequency * seconds), sine = sin(frequency * seconds);
+    double offset = displacement * cosine + sineTerm * sine;
+    double envelope = exp(-decay * seconds);
+    if (velocity)
+        *velocity = envelope * (frequency * (sineTerm * cosine - displacement * sine) - decay * offset);
+    return spring.target + envelope * offset;
+}
+
+static double FQXZoomSpringDuration(FQXZoomSpring spring) {
+    return FQXZoomDuration * (spring.target == 1 ? 19.0 : 19.4) / spring.omega;
+}
+
+static BOOL FQXConfigureZoomRelease(FQXZoomSpring *spring, double from, double velocity) {
+    double remaining = fabs(spring->target - from);
+    if (remaining <= 0.0001) return NO;
+    spring->from = from;
+    double far = MAX(0., MIN(1., (remaining - .25) / .65));
+    double slow = MAX(0., 1. - fabs(velocity) / 2.0);
+    spring->omega *= 1. - .40 * far * slow;
+    // Bound velocity in units of the *remaining* interval. The optical target
+    // may differ from the model by a pixel; extrapolating it hundreds of times
+    // near an endpoint would visibly throw both the platter and its glyphs.
+    double limit = .62 * spring->omega * remaining;
+    spring->velocity = MAX(-limit, MIN(limit, velocity));
+    return YES;
+}
+
+static NSArray<NSNumber *> *FQXZoomSamples(UIView *dock, BOOL compact, double speed, CFTimeInterval now,
+                                           FQXDockTracking *tracking, CFTimeInterval *duration) {
+    FQXZoomSpring spring = { now, compact ? 0 : 1, compact ? 1 : 0,
+        (compact ? 1 : -1) * MIN(3.5, MAX(0, speed)), compact ? 19.0 : 19.4, compact ? 0.67 : 0.65 };
+    NSValue *saved = objc_getAssociatedObject(dock, &FQXScrollZoomSpringKey);
+    BOOL moving = YES;
+    if (tracking) {
+        moving = FQXConfigureZoomRelease(&spring, tracking->progress, tracking->releaseVelocity);
+    } else if (saved) {
+        FQXZoomSpring prior;
+        [saved getValue:&prior size:sizeof(prior)];
+        double elapsed = now - prior.startTime;
+        if (prior.target != spring.target && elapsed >= 0 && elapsed < FQXZoomSpringDuration(prior)) {
+            double velocity;
+            double live = FQXZoomSpringValue(prior, elapsed, &velocity);
+            moving = FQXConfigureZoomRelease(&spring, live, velocity);
+        }
+    }
+    // An endpoint can still need subpixel renderer alignment, but it has no
+    // new logical travel. A subsequent grab must not inherit a full-size spring.
+    objc_setAssociatedObject(dock, &FQXScrollZoomSpringKey,
+        moving ? [NSValue valueWithBytes:&spring objCType:@encode(FQXZoomSpring)] : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    *duration = moving ? FQXZoomSpringDuration(spring) : .12;
+    if (!moving) return @[@0, @0.33, @0.64, @0.84, @0.95, @1];
+    NSUInteger intervals = (NSUInteger)ceil(*duration * 120.0);
+    NSMutableArray *progress = [NSMutableArray arrayWithCapacity:intervals + 1];
+    for (NSUInteger i = 0; i <= intervals; i++) {
+        double value = FQXZoomSpringValue(spring, *duration * i / intervals, NULL);
+        [progress addObject:@(i == intervals ? 1.0 : (value - spring.from) / (spring.target - spring.from))];
+    }
+    return progress;
+}
+
+static CGRect FQXZoomMixRect(CGRect from, CGRect to, double p) {
+    return CGRectMake(from.origin.x + (to.origin.x - from.origin.x) * p,
+                      from.origin.y + (to.origin.y - from.origin.y) * p,
+                      from.size.width + (to.size.width - from.size.width) * p,
+                      from.size.height + (to.size.height - from.size.height) * p);
+}
+
+static CAAnimationGroup *FQXZoomGeometryGroup(UIView *view, UIView *bar, CGRect to, CGRect parentTo,
+        NSArray<NSNumber *> *progress, NSArray<NSNumber *> *keyTimes, CFTimeInterval duration,
+        CGRect (^rectAt)(double), CGRect (^parentAt)(double)) {
+    CALayer *layer = view.layer;
+    CGPoint toCenter = CGPointMake(CGRectGetMidX(to), CGRectGetMidY(to));
+    UIView *parent = view.superview;
+    CGPoint anchor = [parent convertPoint:toCenter fromView:bar];
+    CGPoint axisX = [parent convertPoint:CGPointMake(toCenter.x + 1.0, toCenter.y) fromView:bar];
+    CGPoint axisY = [parent convertPoint:CGPointMake(toCenter.x, toCenter.y + 1.0) fromView:bar];
+    CGVector dx = CGVectorMake(axisX.x - anchor.x, axisX.y - anchor.y);
+    CGVector dy = CGVectorMake(axisY.x - anchor.x, axisY.y - anchor.y);
+    NSMutableArray *positions = [NSMutableArray arrayWithCapacity:progress.count];
+    NSMutableArray *transforms = [NSMutableArray arrayWithCapacity:progress.count];
+    for (NSNumber *sample in progress) {
+        CGRect rect = rectAt(sample.doubleValue);
+        CGPoint center = CGPointMake(CGRectGetMidX(rect), CGRectGetMidY(rect));
+        CGFloat sx = rect.size.width / to.size.width, sy = rect.size.height / to.size.height;
+        if (parentAt) {
+            CGRect outer = parentAt(sample.doubleValue);
+            CGFloat px = outer.size.width / parentTo.size.width, py = outer.size.height / parentTo.size.height;
+            center.x = CGRectGetMidX(parentTo) + (center.x - CGRectGetMidX(outer)) / px;
+            center.y = CGRectGetMidY(parentTo) + (center.y - CGRectGetMidY(outer)) / py;
+            sx /= px;
+            sy /= py;
+        }
+        CGFloat offsetX = center.x - toCenter.x, offsetY = center.y - toCenter.y;
+        CGPoint local = CGPointMake(anchor.x + dx.dx * offsetX + dy.dx * offsetY,
+                                    anchor.y + dx.dy * offsetX + dy.dy * offsetY);
+        CGPoint pos = CGPointMake(local.x + (layer.position.x - anchor.x) * sx,
+                                  local.y + (layer.position.y - anchor.y) * sy);
+        [positions addObject:[NSValue valueWithCGPoint:pos]];
+        [transforms addObject:[NSValue valueWithCATransform3D:CATransform3DScale(layer.transform, sx, sy, 1)]];
+    }
+    CAKeyframeAnimation *position = [CAKeyframeAnimation animationWithKeyPath:@"position"];
+    position.values = positions;
+    position.keyTimes = keyTimes;
+    position.duration = duration;
+    CAKeyframeAnimation *transform = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+    transform.values = transforms;
+    transform.keyTimes = keyTimes;
+    transform.duration = duration;
+    CAAnimationGroup *group = [CAAnimationGroup animation];
+    group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    group.duration = duration;
+    group.animations = @[position, transform];
+    return group;
+}
+
+static void FQXAnimateZoomRect(UIView *view, UIView *bar, CGRect from, CGRect to,
+                               CGRect parentFrom, CGRect parentTo, NSArray<NSNumber *> *progress, CFTimeInterval duration) {
+    CALayer *layer = view.layer;
+    [layer removeAnimationForKey:FQXDockGeometryAnimation];
+    if (!progress.count || CGRectIsEmpty(from) || CGRectIsEmpty(to)) return;
+    BOOL nested = !CGRectIsEmpty(parentFrom) && !CGRectIsEmpty(parentTo);
+    if (CGRectEqualToRect(from, to) && (!nested || CGRectEqualToRect(parentFrom, parentTo))) return;
+    CGRect (^outer)(double) = nil;
+    if (nested) outer = ^CGRect(double p) { return FQXZoomMixRect(parentFrom, parentTo, p); };
+    CAAnimationGroup *group = FQXZoomGeometryGroup(view, bar, to, parentTo, progress, nil, duration,
+        ^CGRect(double p) { return FQXZoomMixRect(from, to, p); }, outer);
+    // Leave beginTime implicit so every release group starts at this transaction's
+    // commit. Building sibling glyph keyframes must not consume their first frame.
+    [layer addAnimation:group forKey:FQXDockGeometryAnimation];
+}
+
+// Interactive geometry is installed once per drag. Scrubbing advances the local
+// clocks over a single millisecond; the host model frames and hit targets stay put.
+static const CFTimeInterval FQXTrackingInterval = 0.001;
+
+static CGRect FQXTrackingRect(FQXDockTrackingLayer *item, double start, double p) {
+    if (p == start) return item->grabbed;
+    return p < start ? FQXZoomMixRect(item->expanded, item->grabbed, p / start) :
+        FQXZoomMixRect(item->grabbed, item->compact, (p - start) / (1.0 - start));
+}
+
+static CGFloat FQXTrackingAlpha(FQXDockTrackingLayer *item, double start, double p) {
+    if (!item->caption || p == start) return item->grabbedOpacity;
+    // The reference captions disappear before the capsule reaches its small size.
+    double weight = MAX(0., 1. - p / 0.82), initial = MAX(0., 1. - start / 0.82);
+    if (p < start && initial < 1.)
+        return item->grabbedOpacity + (1. - item->grabbedOpacity) * (weight - initial) / (1. - initial);
+    return initial > 0 ? item->grabbedOpacity * weight / initial : weight;
+}
+
+static CGRect FQXMapTrackingRect(CGRect rect, CGRect source, CGRect destination, CGFloat widthScale, CGFloat heightScale) {
+    CGFloat mx = CGRectGetMidX(destination) + (CGRectGetMidX(rect) - CGRectGetMidX(source)) * destination.size.width / source.size.width;
+    CGFloat my = CGRectGetMidY(destination) + (CGRectGetMidY(rect) - CGRectGetMidY(source)) * destination.size.height / source.size.height;
+    CGSize size = CGSizeMake(rect.size.width * widthScale, rect.size.height * heightScale);
+    return CGRectMake(mx - size.width * .5, my - size.height * .5, size.width, size.height);
+}
+
+static FQXDockTrackingLayer *FQXAddTrackingLayer(FQXDockTracking *track, UIView *view, UIView *owner,
+        CGRect model, CGRect opposite, CGRect live, FQXDockTrackingLayer *parent, CFTimeInterval now) {
+    if (!view.window || CGRectIsEmpty(model) || CGRectIsEmpty(opposite)) return nil;
+    FQXDockTrackingLayer *item = [FQXDockTrackingLayer new];
+    item->view = view;
+    item->anchor = view;
+    item->owner = owner;
+    item->parent = parent;
+    item->model = model;
+    item->expanded = track->fromCompact ? opposite : model;
+    item->compact = track->fromCompact ? model : opposite;
+    item->grabbed = CGRectIsEmpty(live) ? model : live;
+    CALayer *layer = view.layer;
+    item->grabbedOpacity = (layer.presentationLayer ?: layer).opacity;
+    id resume = [track->resumeFrames objectForKey:owner];
+    if ([resume isKindOfClass:NSArray.class]) {
+        item->grabbed = [resume[0] CGRectValue];
+        item->grabbedOpacity = [resume[1] doubleValue];
+    } else if (resume) item->grabbed = [resume CGRectValue];
+    item->clock = [layer convertTime:now fromLayer:nil];
+    item->originalOffset = layer.timeOffset;
+    item->originalSpeed = layer.speed;
+    [track->layers addObject:item];
+    return item;
+}
+
+static void FQXAddTrackingCaption(FQXDockTracking *track, UIButton *button, NSString *title, UIView *bar,
+        FQXDockTrackingLayer *surface, CGRect source, CGRect destination, CFTimeInterval now) {
+    UILabel *label = button.titleLabel;
+    if (!label) return;
+    CGRect slot = [button convertRect:button.bounds toView:bar];
+    if (CGRectIsEmpty(slot)) return;
+    BOOL visible = FQXDockLabelVisible(label, bar);
+    // A custom module without any glyph keeps its only label at both sizes.
+    if (track->fromCompact && visible) return;
+    UIView *caption = label;
+    CGRect model, opposite, live;
+    if (!track->fromCompact) {
+        if (!visible) return;
+        model = FQXDockAnchorRect(label, bar, NO);
+        if (CGRectIsEmpty(model)) return;
+        CGRect relative = CGRectMake((model.origin.x-slot.origin.x)/slot.size.width,
+                                     (model.origin.y-slot.origin.y)/slot.size.height,
+                                     model.size.width/slot.size.width, model.size.height/slot.size.height);
+        objc_setAssociatedObject(button, &FQXExpandedCaptionRectKey, [NSValue valueWithCGRect:relative], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        opposite = FQXMapTrackingRect(model, source, destination, .90, .90);
+        live = FQXDockAnchorRect(label, bar, YES);
+    } else {
+        if (!title.length) return;
+        UILabel *copy = [UILabel new];
+        copy.userInteractionEnabled = NO;
+        copy.accessibilityElementsHidden = YES;
+        copy.text = title;
+        copy.font = label.font;
+        copy.textColor = (label.highlighted ? label.highlightedTextColor : nil) ?: label.textColor;
+        copy.textAlignment = NSTextAlignmentCenter;
+        CGRect expandedSlot = FQXMapTrackingRect(slot, source, destination,
+            destination.size.width/source.size.width, destination.size.height/source.size.height);
+        NSValue *cached = objc_getAssociatedObject(button, &FQXExpandedCaptionRectKey);
+        CGRect relative = cached ? cached.CGRectValue : CGRectMake(0, .55, 1, .36);
+        opposite = CGRectMake(expandedSlot.origin.x + relative.origin.x*expandedSlot.size.width,
+                              expandedSlot.origin.y + relative.origin.y*expandedSlot.size.height,
+                              relative.size.width*expandedSlot.size.width, relative.size.height*expandedSlot.size.height);
+        model = FQXMapTrackingRect(opposite, destination, source, .90, .90);
+        UIView *prior = objc_getAssociatedObject(label, &FQXFallbackCaptionKey);
+        live = prior && !prior.hidden ? FQXDockAnchorRect(prior, bar, YES) : model;
+        copy.alpha = prior && !prior.hidden ? (prior.layer.presentationLayer ?: prior.layer).opacity : 0;
+        [prior removeFromSuperview];
+        objc_setAssociatedObject(label, &FQXFallbackCaptionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        copy.frame = [button convertRect:model fromView:bar];
+        [button addSubview:copy];
+        caption = copy;
+    }
+    FQXDockTrackingLayer *item = FQXAddTrackingLayer(track, caption, label, model, opposite, live, surface, now);
+    if (item) {
+        item->caption = YES;
+        item->hostCaption = label;
+        item->temporaryCaption = caption != label;
+        if (item->temporaryCaption && ![track->resumeFrames objectForKey:label]) item->grabbedOpacity = caption.alpha;
+    } else if (caption != label) {
+        [caption removeFromSuperview];
+    }
+}
+
+static double FQXVisibleZoomProgress(double largeWidth, double smallWidth, double liveWidth, double fallback) {
+    double travel = smallWidth - largeWidth;
+    return fabs(travel) > .5 ? MAX(0., MIN(1., (liveWidth - largeWidth) / travel)) : fallback;
+}
+
+// A regrab can begin on the spring's overshoot. Its first drag segment then
+// starts at that displayed width, rather than at the nominal endpoint.
+static double FQXTrackingProgressForWidth(double large, double grabbed, double small,
+                                          double start, double width, double hint) {
+    double best = hint, error = CGFLOAT_MAX;
+    for (int segment = 0; segment < 2; segment++) {
+        double p0 = segment ? start : 0., p1 = segment ? 1. : start;
+        double a = segment ? grabbed : large, b = segment ? small : grabbed;
+        if (p1 <= p0 || fabs(b - a) <= .0001) continue;
+        double t = MIN(1., MAX(0., (width - a) / (b - a)));
+        double distance = fabs(width - (a + t * (b - a)));
+        double candidate = p0 + t * (p1 - p0);
+        if (distance < error - .0001 || (fabs(distance - error) <= .0001 && fabs(candidate - hint) < fabs(best - hint))) {
+            best = candidate;
+            error = distance;
+        }
+    }
+    return best;
+}
+
+static NSMapTable *FQXCaptureTrackingFrames(FQXDockTracking *track) {
+    NSMapTable *captured = [NSMapTable weakToStrongObjectsMapTable];
+    UIView *bar = track->bar;
+    FQXDockTrackingLayer *driver = track->driver;
+    BOOL live = driver && driver->anchor.layer.presentationLayer && bar.layer.presentationLayer;
+    if (live) {
+        CGRect frame = FQXDockAnchorRect(driver->anchor, bar, YES);
+        track->progress = FQXTrackingProgressForWidth(driver->expanded.size.width, driver->grabbed.size.width,
+            driver->compact.size.width, track->start, frame.size.width, track->progress);
+    }
+    for (FQXDockTrackingLayer *item in track->layers) {
+        UIView *owner = item->owner;
+        if (!owner) continue;
+        // All available presentation layers are from the last rendered scene.
+        // A new glyph/caption has no scene yet; project it at the same measured
+        // fraction instead of mixing in the not-yet-displayed final pan update.
+        BOOL displayed = live && item->view.layer.presentationLayer && item->anchor.layer.presentationLayer;
+        CGRect frame = displayed ? (item->glyph ? FQXZoomGlyphRect((UIImageView *)item->view, bar, YES) :
+                                                 FQXDockAnchorRect(item->anchor, bar, YES)) :
+                                   FQXTrackingRect(item, track->start, track->progress);
+        CGFloat alpha = displayed ? item->view.layer.presentationLayer.opacity : FQXTrackingAlpha(item, track->start, track->progress);
+        NSValue *rect = [NSValue valueWithCGRect:frame];
+        [captured setObject:item->glyph ? (id)rect : @[rect, @(alpha)] forKey:owner];
+    }
+    return captured;
+}
+
+static double FQXStartZoomTracking(UIView *dock, CGRect expanded, CGRect compact,
+                                   double heldProgress, NSMapTable *heldFrames) {
+    BOOL small = [objc_getAssociatedObject(dock, &FQXDockCompactKey) boolValue];
+    UIView *bar = dock.superview;
+    if (!dock.window || dock.hidden || CGRectIsEmpty(expanded) || CGRectIsEmpty(compact)) return small ? 1 : 0;
+    FQXTabBarInteraction *interaction = objc_getAssociatedObject(dock, TabInteractionKey);
+    FQXDockTracking *track = [FQXDockTracking new];
+    track->layers = [NSMutableArray array];
+    track->fromCompact = small;
+    track->bar = bar;
+    track->dock = dock;
+    track->expandedFrame = expanded;
+    track->compactFrame = compact;
+    track->resumeFrames = heldFrames;
+    track->start = heldFrames ? heldProgress : (small ? 1 : 0);
+    CFTimeInterval now = CACurrentMediaTime();
+    NSValue *spring = objc_getAssociatedObject(dock, &FQXScrollZoomSpringKey);
+    if (!heldFrames && spring) {
+        FQXZoomSpring prior;
+        [spring getValue:&prior size:sizeof(prior)];
+        double elapsed = now - prior.startTime;
+        if (elapsed >= 0 && elapsed < FQXZoomSpringDuration(prior))
+            track->start = MIN(1., MAX(0., FQXZoomSpringValue(prior, elapsed, NULL)));
+    }
+    CGRect source = small ? compact : expanded, destination = small ? expanded : compact;
+    CGFloat sx = destination.size.width/source.size.width, sy = destination.size.height/source.size.height;
+    CGFloat iconScale = small ? 1./.90 : .90;
+    FQXEnumerateDockSurfaces(dock, ^(UIView *view, UIView *anchor) {
+        if (view.hidden || view.superview != bar) return;
+        CGRect model = FQXDockAnchorRect(anchor, bar, NO);
+        CGRect opposite = FQXMapTrackingRect(model, source, destination,
+            interaction && view == interaction->_detachedButton ? sy : sx, sy);
+        BOOL isIcons = interaction && view == interaction->_dockIconOverlay;
+        BOOL isCaptions = interaction && interaction->_dockIconOverlay && view == interaction->_dockTitleOverlay;
+        if (isIcons || isCaptions) {
+            CGFloat otherScale = interaction->_nativeDockBar.transform.d * sy;
+            // Native icon+caption stacks use these same offsets at settled layout.
+            CGFloat shift = isIcons ? 7.0 : -5.5;
+            opposite.origin.y += (small ? -1 : 1) * shift * otherScale;
+            if (isIcons) {
+                CGFloat h = model.size.height * iconScale;
+                opposite.origin.y += (opposite.size.height - h) * .5;
+                opposite.size.height = h;
+            }
+        }
+        FQXDockTrackingLayer *surface = FQXAddTrackingLayer(track, view, view, model, opposite,
+            FQXDockAnchorRect(anchor, bar, YES), nil, now);
+        if (!surface) return;
+        surface->anchor = anchor;
+        if (view == dock || (interaction && view == interaction->_nativeDockBar)) {
+            track->driver = surface;
+            if (!heldFrames && anchor.layer.presentationLayer && bar.layer.presentationLayer)
+                track->start = FQXVisibleZoomProgress(surface->expanded.size.width, surface->compact.size.width,
+                                                     surface->grabbed.size.width, track->start);
+        }
+        surface->caption = isCaptions;
+        FQXEnumerateZoomGlyphs(interaction, view, ^(UIView *owner, UIImageView *glyph) {
+            CGRect box = FQXZoomGlyphRect(glyph, bar, NO);
+            CGRect target = FQXMapTrackingRect(box, model, opposite, iconScale, iconScale);
+            if ([owner isKindOfClass:UIButton.class] && [interaction dockDisplayMode] == 0) {
+                CGRect slot = [owner convertRect:owner.bounds toView:bar];
+                CGFloat slotY = CGRectGetMidY(destination) + (CGRectGetMidY(slot) - CGRectGetMidY(source)) * sy;
+                target.origin.y = slotY - target.size.height * .5 - (small ? destination.size.height * .12 : 0);
+                NSUInteger index = [interaction->_buttons indexOfObjectIdenticalTo:(UIButton *)owner];
+                FQXAddTrackingCaption(track, (UIButton *)owner, FQXDockButtonTitle((UIButton *)owner, bar, index),
+                                      bar, surface, source, destination, now);
+            }
+            FQXDockTrackingLayer *item = FQXAddTrackingLayer(track, glyph, owner, box, target,
+                FQXZoomGlyphRect(glyph, bar, YES), surface, now);
+            if (item) item->glyph = YES;
+        });
+    });
+    track->resumeFrames = nil;
+    track->progress = track->sampleProgress = track->start;
+    track->sampleTime = now;
+    if (!track->layers.count) return small ? 1 : 0;
+    NSMutableArray<NSNumber *> *samples = [NSMutableArray array];
+    for (NSUInteger i=0; i<=16; ++i) [samples addObject:@(i / 16.)];
+    if (![samples containsObject:@(track->start)]) {
+        [samples addObject:@(track->start)];
+        [samples sortUsingSelector:@selector(compare:)];
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (FQXDockTrackingLayer *item in track->layers) {
+        FQXDockTrackingLayer *parent = item->parent;
+        CGRect (^outer)(double) = nil;
+        if (parent) outer = ^CGRect(double p) { return FQXTrackingRect(parent, track->start, p); };
+        CAAnimationGroup *group = FQXZoomGeometryGroup(item->view, bar, item->model, parent ? parent->model : CGRectZero,
+            samples, samples, FQXTrackingInterval, ^CGRect(double p) { return FQXTrackingRect(item, track->start, p); }, outer);
+        if (item->caption) {
+            NSMutableArray *alphas = [NSMutableArray arrayWithCapacity:samples.count];
+            for (NSNumber *p in samples) [alphas addObject:@(FQXTrackingAlpha(item, track->start, p.doubleValue))];
+            CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+            fade.values = alphas;
+            fade.keyTimes = samples;
+            fade.duration = FQXTrackingInterval;
+            group.animations = [group.animations arrayByAddingObject:fade];
+        }
+        group.beginTime = item->clock;
+        group.fillMode = kCAFillModeBoth;
+        group.removedOnCompletion = NO;
+        CALayer *layer = item->view.layer;
+        [layer removeAnimationForKey:@"FanqieX.dock.caption"];
+        layer.speed = 0;
+        layer.timeOffset = item->clock + track->progress * FQXTrackingInterval;
+        [layer addAnimation:group forKey:FQXDockGeometryAnimation];
+    }
+    [CATransaction commit];
+    objc_setAssociatedObject(dock, &FQXScrollZoomSpringKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(dock, &FQXScrollZoomTrackingKey, track, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return track->progress;
+}
+
++ (double)beginScrollZoomTracking:(UIView *)dock expandedFrame:(CGRect)expanded compactFrame:(CGRect)compact {
+    FQXDockTracking *prior = objc_getAssociatedObject(dock, &FQXScrollZoomTrackingKey);
+    if (prior && !prior->finishing) return prior->progress;
+    if (!prior) return FQXStartZoomTracking(dock, expanded, compact, 0, nil);
+    // The previous target still has a queued layout. Regrab the visible frames
+    // now; its normal polish callback will rebase once on the committed model.
+    NSMapTable *frames = FQXCaptureTrackingFrames(prior);
+    double p = prior->progress;
+    [self cancelScrollZoomTracking:dock];
+    return FQXStartZoomTracking(dock, expanded, compact, p, frames);
+}
+
++ (void)updateScrollZoomTracking:(UIView *)dock progress:(double)p {
+    FQXDockTracking *track = objc_getAssociatedObject(dock, &FQXScrollZoomTrackingKey);
+    if (!track || track->finishing || !isfinite(p)) return;
+    p = MIN(1., MAX(0., p));
+    if (track->progress == p) return;
+    CFTimeInterval now = CACurrentMediaTime(), dt = now - track->sampleTime;
+    if (dt >= 1. / 240.) {
+        track->measuredVelocity = (p - track->sampleProgress) / dt;
+        track->hasMeasuredVelocity = YES;
+        track->sampleProgress = p;
+        track->sampleTime = now;
+    }
+    track->progress = p;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (FQXDockTrackingLayer *item in track->layers)
+        item->view.layer.timeOffset = item->clock + p * FQXTrackingInterval;
+    [CATransaction commit];
+}
+
+static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling) {
+    NSArray *labels = settling ? FQXFallbackDockLabels(objc_getAssociatedObject(track->dock, TabInteractionKey)) : nil;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (FQXDockTrackingLayer *item in track->layers) {
+        CALayer *layer = item->view.layer;
+        [layer removeAnimationForKey:FQXDockGeometryAnimation];
+        layer.timeOffset = item->originalOffset;
+        layer.speed = item->originalSpeed;
+        UILabel *label = item->hostCaption;
+        BOOL keepCaption = label && [labels containsObject:label] && label.window && track->bar;
+        if (label && !keepCaption) {
+            UIView *copy = objc_getAssociatedObject(label, &FQXFallbackCaptionKey);
+            [copy removeFromSuperview];
+            objc_setAssociatedObject(label, &FQXFallbackCaptionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (item->temporaryCaption) {
+            UIView *copy = item->view;
+            if (keepCaption) {
+                [track->bar addSubview:copy];
+                copy.frame = FQXTrackingRect(item, track->start, track->progress);
+                copy.alpha = FQXTrackingAlpha(item, track->start, track->progress);
+                objc_setAssociatedObject(label, &FQXFallbackCaptionKey, copy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            } else {
+                [copy removeFromSuperview];
+            }
+        }
+    }
+    [CATransaction commit];
+    [track->layers removeAllObjects];
+}
+
++ (void)finishScrollZoomTracking:(UIView *)dock compact:(BOOL)target velocity:(double)velocity {
+    FQXDockTracking *track = objc_getAssociatedObject(dock, &FQXScrollZoomTrackingKey);
+    if (!track || track->finishing) return;
+    track->finishing = YES;
+    double v = isfinite(velocity) ? MIN(6., MAX(-6., velocity)) : 0.;
+    if (CACurrentMediaTime() - track->sampleTime > .08) v = 0.;
+    else if (track->hasMeasuredVelocity) {
+        double seen = track->measuredVelocity;
+        v = v * seen > 0 ? copysign(MIN(fabs(v), fabs(seen)), v) : 0.;
+    }
+    track->releaseVelocity = v;
+    FQXTabBarInteraction *interaction = objc_getAssociatedObject(dock, TabInteractionKey);
+    FQXPrepareFallbackTitles(interaction, dock.superview);
+    NSMapTable *captured = FQXCaptureTrackingFrames(track);
+    for (FQXDockTrackingLayer *item in track->layers) {
+        if (!item->hostCaption || item->temporaryCaption) continue;
+        UIView *copy = objc_getAssociatedObject(item->hostCaption, &FQXFallbackCaptionKey);
+        copy.alpha = FQXTrackingAlpha(item, track->start, track->progress);
+    }
+    objc_setAssociatedObject(dock, &FQXScrollZoomSnapshotKey, captured, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (track->fromCompact == target)
+        [self animateDock:dock fromFrame:dock.frame compact:target];
+}
+
++ (void)cancelScrollZoomTracking:(UIView *)dock {
+    FQXDockTracking *track = objc_getAssociatedObject(dock, &FQXScrollZoomTrackingKey);
+    if (track) FQXReleaseTrackingLayers(track, NO);
+    if (track || objc_getAssociatedObject(dock, &FQXScrollZoomSpringKey)) {
+        FQXTabBarInteraction *interaction = objc_getAssociatedObject(dock, TabInteractionKey);
+        FQXEnumerateDockSurfaces(dock, ^(UIView *view, __unused UIView *anchor) {
+            [view.layer removeAnimationForKey:FQXDockGeometryAnimation];
+            [view.layer removeAnimationForKey:@"FanqieX.dock.caption"];
+            FQXEnumerateZoomGlyphs(interaction, view, ^(__unused UIView *owner, UIImageView *glyph) {
+                [glyph.layer removeAnimationForKey:FQXDockGeometryAnimation];
+            });
+        });
+        for (UILabel *label in FQXFallbackDockLabels(interaction)) {
+            UIView *copy = objc_getAssociatedObject(label, &FQXFallbackCaptionKey);
+            [copy removeFromSuperview];
+            objc_setAssociatedObject(label, &FQXFallbackCaptionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [label.layer removeAnimationForKey:@"FanqieX.dock.caption"];
+        }
+    }
+    objc_setAssociatedObject(dock, &FQXScrollZoomTrackingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(dock, &FQXScrollZoomSpringKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(dock, &FQXScrollZoomSnapshotKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(dock, &FQXScrollZoomVelocityKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+
++ (void)animateDock:(UIView *)dock fromFrame:(CGRect)frame compact:(BOOL)compact {
+    NSMapTable *start = objc_getAssociatedObject(dock, &FQXScrollZoomSnapshotKey);
+    objc_setAssociatedObject(dock, &FQXScrollZoomSnapshotKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIView *bar = dock.superview;
+    FQXTabBarInteraction *interaction = objc_getAssociatedObject(dock, TabInteractionKey);
+    FQXDockTracking *tracking = objc_getAssociatedObject(dock, &FQXScrollZoomTrackingKey);
+    if (tracking && !tracking->finishing) {
+        // UIKit delivered an older model change after the new gesture began.
+        // Rebase the paused tracks to that model without moving the visible Dock.
+        NSMapTable *frames = FQXCaptureTrackingFrames(tracking);
+        CGFloat p = tracking->progress;
+        CGRect expanded = tracking->expandedFrame, compactFrame = tracking->compactFrame;
+        [self cancelScrollZoomTracking:dock];
+        FQXStartZoomTracking(dock, expanded, compactFrame, p, frames);
+        return;
+    }
+    if (tracking) {
+        FQXReleaseTrackingLayers(tracking, YES);
+        objc_setAssociatedObject(dock, &FQXScrollZoomTrackingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    FQXAnimateFallbackTitles(interaction, bar, compact);
+    CFTimeInterval now = CACurrentMediaTime();
+    CFTimeInterval duration = 0;
+    NSArray *progress = dock.window && !UIAccessibilityIsReduceMotionEnabled() ?
+        FQXZoomSamples(dock, compact, [[start objectForKey:bar] doubleValue], now, tracking, &duration) : nil;
+    if (!progress) objc_setAssociatedObject(dock, &FQXScrollZoomSpringKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FQXEnumerateDockSurfaces(dock, ^(UIView *view, UIView *anchor) {
+        if (view.superview != bar) return;
+        CALayer *layer = view.layer;
+        [layer removeAnimationForKey:@"FanqieX.dock.caption"];
+        NSArray *saved = [start objectForKey:view];
+        CGRect from = saved ? [saved[0] CGRectValue] : (view == dock ? frame : CGRectZero);
+        CGRect to = FQXDockAnchorRect(anchor, bar, NO);
+        FQXAnimateZoomRect(view, bar, from, to, CGRectZero, CGRectZero, progress, duration);
+        FQXEnumerateZoomGlyphs(interaction, view, ^(UIView *owner, UIImageView *glyph) {
+            NSValue *oldGlyph = [start objectForKey:owner];
+            FQXAnimateZoomRect(glyph, bar, oldGlyph ? oldGlyph.CGRectValue : CGRectZero, FQXZoomGlyphRect(glyph, bar, NO),
+                               from, to, progress, duration);
+        });
+        if (progress && saved && fabs([saved[1] doubleValue] - layer.opacity) > 0.01) {
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fade.fromValue = saved[1];
+            fade.toValue = @(layer.opacity);
+            fade.duration = compact ? 0.10 : 0.13;
+            fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            [layer addAnimation:fade forKey:@"FanqieX.dock.caption"];
+        }
+    });
+}
+
 + (void)syncTabBar:(UIView *)bar
              proxy:(UIVisualEffectView *)proxy
            buttons:(NSArray<UIButton *> *)buttons
@@ -6702,6 +12064,7 @@ static void FQXRefreshAllDramaPlaybackOptions(void);
         return;
     }
     if (!buttons.count) {
+        [self cancelScrollZoomTracking:proxy];
         [interaction teardown];
         return;
     }
@@ -6713,6 +12076,76 @@ static void FQXRefreshAllDramaPlaybackOptions(void);
     [interaction syncWithBar:bar proxy:proxy buttons:buttons native:native lens:lens];
 }
 
++ (CGRect)renderedDockFrameForProxy:(UIView *)proxy {
+    FQXTabBarInteraction *interaction = objc_getAssociatedObject(proxy, TabInteractionKey);
+    if (interaction && interaction->_nativeDockActive &&
+        interaction->_bar == proxy.superview && !interaction->_nativeDockBar.hidden) {
+        if ([interaction usesFeedMotion] && !CGRectIsEmpty(interaction->_feedCapsuleAtRest)) {
+            return interaction->_feedCapsuleAtRest;
+        }
+        return interaction->_dockRenderedPlatterRectInBar;
+    }
+    return CGRectZero;
+}
+
++ (BOOL)proxyAllowsDramaCapsuleTouch:(UIView *)capsule atPoint:(CGPoint)point {
+    if (!capsule) return NO;
+    FQXTabBarInteraction *inter = objc_getAssociatedObject(capsule, TabInteractionKey);
+    UIView *bar = capsule.superview;
+    if (!inter || !inter->_nativeDockActive || inter->_bar != bar || !bar) {
+        return CGRectContainsPoint(capsule.bounds, point);
+    }
+    if (![inter usesFeedMotion]) {
+        return CGRectContainsPoint(capsule.bounds, point);
+    }
+    if (inter->_appliedCollapseMode == FQXDockCollapseModeSiriai && inter->_feedControlsHidden) {
+        return NO;
+    }
+    CGPoint ptInBar = [bar convertPoint:point fromView:capsule];
+    if (FQXPointIsInDockBottomEdgeStrip(inter, ptInBar)) {
+        return NO;
+    }
+    if (CGRectContainsPoint(FQXDisplayedDockRect(inter->_nativeDockBar, bar, inter->_dockRenderedPlatterRectInBar), ptInBar)) {
+        return YES;
+    }
+    if (inter->_detachedHostIndex != NSNotFound && inter->_detachedButton &&
+        inter->_detachedButton.superview == bar && !inter->_detachedButton.hidden &&
+        inter->_detachedButton.alpha > 0.01 && inter->_detachedButton.userInteractionEnabled) {
+        CGPoint ptInDet = FQXPointInDisplayedDock(inter->_detachedButton, bar, ptInBar);
+        if ([inter->_detachedButton pointInside:ptInDet withEvent:nil]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (void)refreshDockCollapseMode {
+    FQXInvalidateHotPrefsCache();
+    FQXDockCollapseMode mode = FQXCurrentDockCollapseMode();
+    [[FQXFeedDockPanController shared] resetFeedGesture];
+    if (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(mode)) {
+        [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+    }
+    for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
+        [inter refreshForCollapseModeChange];
+        [inter->_bar setNeedsLayout];
+    }
+    FQXRefreshAllDramaControlsInWindows();
+}
+
++ (void)invalidateDramaDockPage:(UIViewController *)page {
+    static char pendingKey;
+    if (objc_getAssociatedObject(page, &pendingKey)) return;
+    objc_setAssociatedObject(page, &pendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIViewController *weakPage = page;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *mountedPage = weakPage;
+        if (!mountedPage) return;
+        objc_setAssociatedObject(mountedPage, &pendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (mountedPage.viewIfLoaded.window) FQXRefreshDramaControllerControls(mountedPage);
+    });
+}
+
 + (void)refreshAudioGlass {
     FQXInvalidateHotPrefsCache();
     FQXRefreshAllAudioGlass();
@@ -6722,12 +12155,849 @@ static void FQXRefreshAllEpisodePanels(void);
 static void FQXRefreshAllVideoBackdropsInWindows(void);
 static void FQXRefreshVideoBackdropInController(UIViewController *vc);
 
+static NSHashTable<UIView *> *FQXTrackedDramaSurfaceOwners(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static NSHashTable<UIView *> *FQXTrackedDramaActionSurfaceOwners(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static const char FQXK_DramaSurfaceGlassRefKey = 0;
+#define DramaSurfaceGlassRefKey ((const void *)&FQXK_DramaSurfaceGlassRefKey)
+static const char FQXK_DramaSurfaceAppliedVideoBaseKey = 0;
+#define DramaSurfaceAppliedVideoBaseKey ((const void *)&FQXK_DramaSurfaceAppliedVideoBaseKey)
+static const char FQXK_DramaSurfaceSavedTextColKey = 0;
+#define DramaSurfaceSavedTextColKey ((const void *)&FQXK_DramaSurfaceSavedTextColKey)
+static const char FQXK_DramaSurfaceSavedTintColKey = 0;
+#define DramaSurfaceSavedTintColKey ((const void *)&FQXK_DramaSurfaceSavedTintColKey)
+static const char FQXK_DramaSurfaceSavedImgKey = 0;
+#define DramaSurfaceSavedImgKey ((const void *)&FQXK_DramaSurfaceSavedImgKey)
+static const char FQXK_DramaActionMatteDiskViewKey = 0;
+#define DramaActionMatteDiskViewKey ((const void *)&FQXK_DramaActionMatteDiskViewKey)
+static const char FQXK_DramaActionGlyphRefKey = 0;
+#define DramaActionGlyphRefKey ((const void *)&FQXK_DramaActionGlyphRefKey)
+static const char FQXK_DramaActionOutlineRefKey = 0;
+#define DramaActionOutlineRefKey ((const void *)&FQXK_DramaActionOutlineRefKey)
+static const char FQXK_DramaActionRoleNumKey = 0;
+#define DramaActionRoleNumKey ((const void *)&FQXK_DramaActionRoleNumKey)
+static const char FQXK_DramaActionSavedGlyphModeKey = 0;
+#define DramaActionSavedGlyphModeKey ((const void *)&FQXK_DramaActionSavedGlyphModeKey)
+
+static BOOL FQXColorIsLightNeutralInk(UIColor *color, UITraitCollection *traits) {
+    if (![color isKindOfClass:UIColor.class]) return NO;
+    UIColor *resolved = traits ? [color resolvedColorWithTraitCollection:traits] : color;
+    CGFloat r = 0, g = 0, b = 0, a = 0, w = 0;
+    if ([resolved getRed:&r green:&g blue:&b alpha:&a]) {
+        CGFloat mx = MAX(r, MAX(g, b));
+        CGFloat mn = MIN(r, MIN(g, b));
+        return a > 0.15 && (mx - mn) < 0.14 && mx > 0.55;
+    }
+    if ([resolved getWhite:&w alpha:&a]) {
+        return a > 0.15 && w > 0.55;
+    }
+    return NO;
+}
+
+static void FQXApplyDramaButtonVideoInkTree(UIView *view, UIView *glass, BOOL active, NSInteger depth) {
+    if (!view || view == glass || depth > 5) return;
+    UIColor *darkInk = FQXVideoInkUIColor(1.0);
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *lbl = (UILabel *)view;
+        UIColor *saved = objc_getAssociatedObject(lbl, DramaSurfaceSavedTextColKey);
+        if (active) {
+            if (!saved && FQXColorIsLightNeutralInk(lbl.textColor, lbl.traitCollection)) {
+                objc_setAssociatedObject(lbl, DramaSurfaceSavedTextColKey, lbl.textColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                saved = lbl.textColor;
+            }
+            if (saved && ![lbl.textColor isEqual:darkInk]) lbl.textColor = darkInk;
+        } else if (saved) {
+            lbl.textColor = saved;
+            objc_setAssociatedObject(lbl, DramaSurfaceSavedTextColKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *btn = (UIButton *)view;
+        UIColor *saved = objc_getAssociatedObject(btn, DramaSurfaceSavedTextColKey);
+        if (active) {
+            UIColor *curTitleCol = [btn titleColorForState:UIControlStateNormal];
+            if (!saved && FQXColorIsLightNeutralInk(curTitleCol, btn.traitCollection)) {
+                objc_setAssociatedObject(btn, DramaSurfaceSavedTextColKey, curTitleCol, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                saved = curTitleCol;
+            }
+            if (saved) [btn setTitleColor:darkInk forState:UIControlStateNormal];
+            if (!objc_getAssociatedObject(btn, DramaSurfaceSavedTintColKey) && btn.tintColor) {
+                objc_setAssociatedObject(btn, DramaSurfaceSavedTintColKey, btn.tintColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            btn.tintColor = darkInk;
+        } else {
+            if (saved) {
+                [btn setTitleColor:saved forState:UIControlStateNormal];
+                objc_setAssociatedObject(btn, DramaSurfaceSavedTextColKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            UIColor *savedTint = objc_getAssociatedObject(btn, DramaSurfaceSavedTintColKey);
+            if (savedTint) {
+                btn.tintColor = savedTint;
+                objc_setAssociatedObject(btn, DramaSurfaceSavedTintColKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    } else if ([view isKindOfClass:UIImageView.class]) {
+        UIImageView *iv = (UIImageView *)view;
+        CGRect vb = iv.bounds;
+        BOOL smallGlyph = (CGRectGetWidth(vb) >= 8.0 && CGRectGetWidth(vb) <= 44.0 &&
+                           CGRectGetHeight(vb) >= 8.0 && CGRectGetHeight(vb) <= 44.0);
+        UIImage *savedImg = objc_getAssociatedObject(iv, DramaSurfaceSavedImgKey);
+        if (active && smallGlyph) {
+            if (!savedImg && iv.image) {
+                objc_setAssociatedObject(iv, DramaSurfaceSavedImgKey, iv.image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (iv.tintColor) {
+                    objc_setAssociatedObject(iv, DramaSurfaceSavedTintColKey, iv.tintColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                iv.image = [iv.image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            }
+            if (iv.image) iv.tintColor = darkInk;
+        } else if (!active && savedImg) {
+            iv.image = savedImg;
+            UIColor *savedTint = objc_getAssociatedObject(iv, DramaSurfaceSavedTintColKey);
+            if (savedTint) iv.tintColor = savedTint;
+            objc_setAssociatedObject(iv, DramaSurfaceSavedImgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(iv, DramaSurfaceSavedTintColKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        FQXApplyDramaButtonVideoInkTree(sub, glass, active, depth + 1);
+    }
+}
+
+static const char FQXK_DramaSurfaceRoseGlassViewKey = 0;
+#define DramaSurfaceRoseGlassViewKey ((const void *)&FQXK_DramaSurfaceRoseGlassViewKey)
+static const char FQXK_DramaActionRoseGlassViewKey = 0;
+#define DramaActionRoseGlassViewKey ((const void *)&FQXK_DramaActionRoseGlassViewKey)
+static const char FQXK_DramaActionDefaultGlassViewKey = 0;
+#define DramaActionDefaultGlassViewKey ((const void *)&FQXK_DramaActionDefaultGlassViewKey)
+
+static void FQXSetLayerInvisiblePaintMask(UIView *view, BOOL invisible);
+static const char FQXK_FQXDramaDetailGlassHidKey = 0;
+#define FQXDramaDetailGlassHidKey ((const void *)&FQXK_FQXDramaDetailGlassHidKey)
+
+static void FQXApplyDramaGlassButtonSurface(UIView *glass, UIView *owner) {
+    if (![glass isKindOfClass:UIButton.class] || ![owner isKindOfClass:UIView.class]) return;
+    UIButton *btn = (UIButton *)glass;
+    NSInteger surfMode = FQXDramaButtonSurfaceStyleMode();
+    BOOL lightBase = (surfMode != FQXDramaButtonSurfaceDefaultGlass);
+    NSNumber *applied = objc_getAssociatedObject(btn, DramaSurfaceAppliedVideoBaseKey);
+    NSInteger prevMode = applied ? applied.integerValue : 0;
+    BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
+    UIVisualEffectView *roseGlass = objc_getAssociatedObject(btn, DramaSurfaceRoseGlassViewKey);
+
+    if (surfMode == FQXDramaButtonSurfaceVideoBase) {
+        if (roseGlass) {
+            [roseGlass removeFromSuperview];
+            objc_setAssociatedObject(btn, DramaSurfaceRoseGlassViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (!applied || prevMode != FQXDramaButtonSurfaceVideoBase) {
+            btn.configuration = [UIButtonConfiguration plainButtonConfiguration];
+            btn.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+            btn.backgroundColor = FQXVideoBaseFillUIColor();
+            btn.clipsToBounds = YES;
+            btn.layer.cornerCurve = kCACornerCurveContinuous;
+            btn.layer.borderWidth = 0.5;
+            btn.layer.borderColor = FQXVideoBaseBorderUIColor().CGColor;
+            objc_setAssociatedObject(btn, DramaSurfaceAppliedVideoBaseKey, @(FQXDramaButtonSurfaceVideoBase), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        CGFloat r = MIN(CGRectGetWidth(btn.bounds), CGRectGetHeight(btn.bounds)) * 0.5;
+        if (r > 0.5 && fabs(btn.layer.cornerRadius - r) > 0.25) btn.layer.cornerRadius = r;
+    } else if (surfMode == FQXDramaButtonSurfaceRoseMistGlass) {
+        if (!applied || prevMode != FQXDramaButtonSurfaceRoseMistGlass) {
+            btn.configuration = [UIButtonConfiguration plainButtonConfiguration];
+            btn.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+            btn.backgroundColor = UIColor.clearColor;
+            btn.clipsToBounds = NO;
+            btn.layer.borderWidth = 0.0;
+            btn.layer.borderColor = NULL;
+            btn.layer.cornerRadius = 0.0;
+            objc_setAssociatedObject(btn, DramaSurfaceAppliedVideoBaseKey, @(FQXDramaButtonSurfaceRoseMistGlass), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (!roseGlass) {
+            roseGlass = [[UIVisualEffectView alloc] initWithEffect:nil];
+            roseGlass.userInteractionEnabled = NO;
+            roseGlass.isAccessibilityElement = NO;
+            roseGlass.accessibilityElementsHidden = YES;
+            roseGlass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+            roseGlass.backgroundColor = UIColor.clearColor;
+            roseGlass.contentView.backgroundColor = UIColor.clearColor;
+            roseGlass.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+            roseGlass.contentView.layer.borderWidth = 0.5;
+            roseGlass.contentView.layer.borderColor = FQXRoseMistGlassBaseBorderUIColor().CGColor;
+            roseGlass.contentView.clipsToBounds = YES;
+            objc_setAssociatedObject(roseGlass, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(btn, DramaSurfaceRoseGlassViewKey, roseGlass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (roseGlass.overrideUserInterfaceStyle != UIUserInterfaceStyleLight) {
+            roseGlass.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+        }
+        if (!roseGlass.effect || [roseGlass.effect isKindOfClass:UIBlurEffect.class]) {
+            roseGlass.effect = FQXMakeGlassEffect(reduce ? 0 : 1, YES, FQXRoseMistGlassBaseTintUIColor());
+        }
+        if (roseGlass.superview != btn) {
+            [btn insertSubview:roseGlass atIndex:0];
+        }
+        if (!CGRectEqualToRect(roseGlass.frame, btn.bounds)) {
+            roseGlass.frame = btn.bounds;
+        }
+        FQXApplyCornerConfiguration(roseGlass, 0.0, NO);
+        CGFloat r = MIN(CGRectGetWidth(btn.bounds), CGRectGetHeight(btn.bounds)) * 0.5;
+        if (r > 0.5 && fabs(roseGlass.contentView.layer.cornerRadius - r) > 0.25) {
+            roseGlass.contentView.layer.cornerRadius = r;
+        }
+    } else if (prevMode != FQXDramaButtonSurfaceDefaultGlass) {
+        if (roseGlass) {
+            [roseGlass removeFromSuperview];
+            objc_setAssociatedObject(btn, DramaSurfaceRoseGlassViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        SEL glassCfgSel = sel_registerName("glassButtonConfiguration");
+        if ([UIButtonConfiguration respondsToSelector:glassCfgSel]) {
+            btn.configuration = ((id (*)(Class, SEL))objc_msgSend)(UIButtonConfiguration.class, glassCfgSel);
+        }
+        FQXApplyCornerConfiguration(btn, 0.0, NO);
+        btn.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        btn.backgroundColor = UIColor.clearColor;
+        btn.clipsToBounds = NO;
+        btn.layer.borderWidth = 0.0;
+        btn.layer.borderColor = NULL;
+        btn.layer.cornerRadius = 0.0;
+        objc_setAssociatedObject(btn, DramaSurfaceAppliedVideoBaseKey, @(FQXDramaButtonSurfaceDefaultGlass), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    FQXApplyDramaButtonVideoInkTree(owner, glass, lightBase, 0);
+    if (objc_getAssociatedObject(glass, FQXDramaDetailGlassHidKey)) {
+        if (!glass.hidden) glass.hidden = YES;
+        FQXSetLayerInvisiblePaintMask(glass, YES);
+    }
+}
+
+static BOOL FQXGlyphHasNaloiaVectorLayer(UIImageView *glyph) {
+    if (![glyph isKindOfClass:UIImageView.class]) return NO;
+    for (CALayer *sub in glyph.layer.sublayers) {
+        if ([sub.name isEqualToString:@"FanqieX.Naloia.vector"]) return YES;
+    }
+    return NO;
+}
+
+static const char FQXK_DramaActionScaledViewKey = 0;
+#define DramaActionScaledViewKey ((const void *)&FQXK_DramaActionScaledViewKey)
+static const char FQXK_DramaActionOutlineSymStateKey = 0;
+#define DramaActionOutlineSymStateKey ((const void *)&FQXK_DramaActionOutlineSymStateKey)
+
+static void FQXResetDramaActionTransformsBeforeLayout(UIView *owner, const char *glyphProp) {
+    if (![owner isKindOfClass:UIView.class]) return;
+    id rawGlyph = glyphProp ? FQXObjGet(owner, glyphProp) : nil;
+    if ([rawGlyph isKindOfClass:UIImageView.class] && objc_getAssociatedObject(rawGlyph, DramaActionScaledViewKey)) {
+        UIImageView *glyph = (UIImageView *)rawGlyph;
+        if (!glyph.isAnimating && !CGAffineTransformIsIdentity(glyph.transform)) {
+            glyph.transform = CGAffineTransformIdentity;
+        }
+    }
+    for (UIView *sub in owner.subviews) {
+        if ([sub isKindOfClass:UILabel.class]) {
+            if (objc_getAssociatedObject(sub, DramaActionScaledViewKey) && !CGAffineTransformIsIdentity(sub.transform)) {
+                sub.transform = CGAffineTransformIdentity;
+            }
+        } else if (![sub isKindOfClass:UIImageView.class] && ![sub isKindOfClass:UIVisualEffectView.class]) {
+            for (UIView *sub2 in sub.subviews) {
+                if ([sub2 isKindOfClass:UILabel.class] &&
+                    objc_getAssociatedObject(sub2, DramaActionScaledViewKey) &&
+                    !CGAffineTransformIsIdentity(sub2.transform)) {
+                    sub2.transform = CGAffineTransformIdentity;
+                }
+            }
+        }
+    }
+}
+
+static void FQXApplyDramaActionSurface(UIView *owner, UIImageView *glyph, UIImageView *outline, NSInteger role) {
+    if (![owner isKindOfClass:UIView.class]) return;
+    FQXHotPrefsCache prefs = FQXHotPrefsSnapshot();
+    BOOL naloiaActive = ((role >= 0 && role < 4) && ((prefs.dramaNaloiaMask & (uint8_t)(1u << role)) != 0)) ||
+                        FQXGlyphHasNaloiaVectorLayer(glyph);
+    BOOL outlineActive = prefs.dramaOutlineActions || ([outline isKindOfClass:UIImageView.class] && outline.superview != nil && !outline.hidden);
+    BOOL allowSurface = FQXShouldApplyDramaActionSurfaceOverlay(!prefs.glassDisabled ? 1 : 0,
+                                                                naloiaActive ? 1 : 0,
+                                                                outlineActive ? 1 : 0) != 0;
+
+    NSInteger surfMode = FQXDramaButtonSurfaceStyleMode();
+    BOOL lightBase = allowSurface && (surfMode != FQXDramaButtonSurfaceDefaultGlass);
+    UIView *defaultGlass = objc_getAssociatedObject(owner, DramaActionDefaultGlassViewKey);
+    UIView *disk = objc_getAssociatedObject(owner, DramaActionMatteDiskViewKey);
+    UIVisualEffectView *roseGlass = objc_getAssociatedObject(owner, DramaActionRoseGlassViewKey);
+    UIView *parent = [glyph isKindOfClass:UIView.class] ? glyph.superview : nil;
+    // Use untransformed bounds + center so glyph.transform never perturbs backing geometry.
+    CGRect gf = glyph
+        ? CGRectMake(glyph.center.x - glyph.bounds.size.width * 0.5,
+                     glyph.center.y - glyph.bounds.size.height * 0.5,
+                     glyph.bounds.size.width,
+                     glyph.bounds.size.height)
+        : CGRectZero;
+    BOOL validGeom = (parent != nil && CGRectGetWidth(gf) > 4.0 && CGRectGetHeight(gf) > 4.0 && !owner.hidden);
+    BOOL showDefaultGlass = allowSurface && (surfMode == FQXDramaButtonSurfaceDefaultGlass) && validGeom;
+    BOOL showMatte = allowSurface && (surfMode == FQXDramaButtonSurfaceVideoBase) && validGeom;
+    BOOL showRoseGlass = allowSurface && (surfMode == FQXDramaButtonSurfaceRoseMistGlass) && validGeom;
+
+    if (!showDefaultGlass && defaultGlass) {
+        [defaultGlass removeFromSuperview];
+        objc_setAssociatedObject(owner, DramaActionDefaultGlassViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        defaultGlass = nil;
+    }
+    if (!showMatte && disk) {
+        [disk removeFromSuperview];
+        objc_setAssociatedObject(owner, DramaActionMatteDiskViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        disk = nil;
+    }
+    if (!showRoseGlass && roseGlass) {
+        [roseGlass removeFromSuperview];
+        objc_setAssociatedObject(owner, DramaActionRoseGlassViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        roseGlass = nil;
+    }
+
+    if (showDefaultGlass || showMatte || showRoseGlass) {
+        CGFloat d = prefs.dramaActionDiameter;
+        if (d < (CGFloat)FQXDramaActionDiameterMin || d > (CGFloat)FQXDramaActionDiameterMax) {
+            d = (CGFloat)FQXDramaActionDiameterDefault;
+        }
+        CGRect target = CGRectMake(round(CGRectGetMidX(gf) - d * 0.5),
+                                   round(CGRectGetMidY(gf) - d * 0.5),
+                                   d, d);
+        BOOL glyphHidden = glyph.hidden;
+        if (showDefaultGlass) {
+            if (!defaultGlass) {
+                SEL glassCfgSel = sel_registerName("glassButtonConfiguration");
+                if ([UIButtonConfiguration respondsToSelector:glassCfgSel]) {
+                    UIButton *gbtn = [[UIButton alloc] initWithFrame:target];
+                    gbtn.configuration = ((id (*)(Class, SEL))objc_msgSend)(UIButtonConfiguration.class, glassCfgSel);
+                    FQXApplyCornerConfiguration(gbtn, 0.0, NO);
+                    gbtn.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+                    gbtn.userInteractionEnabled = NO;
+                    gbtn.accessibilityElementsHidden = YES;
+                    gbtn.isAccessibilityElement = NO;
+                    objc_setAssociatedObject(gbtn, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    defaultGlass = gbtn;
+                } else {
+                    BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
+                    UIVisualEffectView *gv = [[UIVisualEffectView alloc] initWithEffect:FQXMakeGlassEffect(reduce ? 0 : 1, YES, nil)];
+                    gv.frame = target;
+                    gv.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+                    gv.userInteractionEnabled = NO;
+                    gv.accessibilityElementsHidden = YES;
+                    gv.isAccessibilityElement = NO;
+                    FQXApplyCornerConfiguration(gv, 0.0, NO);
+                    objc_setAssociatedObject(gv, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    defaultGlass = gv;
+                }
+                objc_setAssociatedObject(owner, DramaActionDefaultGlassViewKey, defaultGlass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            BOOL needsMove = !CGRectEqualToRect(defaultGlass.frame, target);
+            BOOL needsAttach = (defaultGlass.superview != parent);
+            if (needsMove || needsAttach) {
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];
+                if (needsMove) defaultGlass.frame = target;
+                if (needsAttach) [parent insertSubview:defaultGlass belowSubview:glyph];
+                [CATransaction commit];
+            }
+            if (defaultGlass.hidden != glyphHidden) defaultGlass.hidden = glyphHidden;
+        } else if (showMatte) {
+            if (!disk) {
+                disk = [[UIView alloc] initWithFrame:target];
+                disk.userInteractionEnabled = NO;
+                disk.isAccessibilityElement = NO;
+                disk.accessibilityElementsHidden = YES;
+                disk.backgroundColor = FQXVideoBaseFillUIColor();
+                disk.layer.cornerCurve = kCACornerCurveContinuous;
+                disk.layer.borderWidth = 0.5;
+                disk.layer.borderColor = FQXVideoBaseBorderUIColor().CGColor;
+                objc_setAssociatedObject(disk, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(owner, DramaActionMatteDiskViewKey, disk, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (fabs(disk.layer.cornerRadius - d * 0.5) > 0.25) disk.layer.cornerRadius = d * 0.5;
+            if (!CGRectEqualToRect(disk.frame, target)) disk.frame = target;
+            if (disk.superview != parent) {
+                [parent insertSubview:disk belowSubview:glyph];
+            }
+            if (disk.hidden != glyphHidden) disk.hidden = glyphHidden;
+        } else if (showRoseGlass) {
+            BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
+            if (!roseGlass) {
+                roseGlass = [[UIVisualEffectView alloc] initWithEffect:nil];
+                roseGlass.userInteractionEnabled = NO;
+                roseGlass.isAccessibilityElement = NO;
+                roseGlass.accessibilityElementsHidden = YES;
+                roseGlass.backgroundColor = UIColor.clearColor;
+                roseGlass.contentView.backgroundColor = UIColor.clearColor;
+                roseGlass.contentView.layer.cornerCurve = kCACornerCurveContinuous;
+                roseGlass.contentView.layer.borderWidth = 0.5;
+                roseGlass.contentView.layer.borderColor = FQXRoseMistGlassBaseBorderUIColor().CGColor;
+                roseGlass.contentView.clipsToBounds = YES;
+                objc_setAssociatedObject(roseGlass, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(owner, DramaActionRoseGlassViewKey, roseGlass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (roseGlass.overrideUserInterfaceStyle != UIUserInterfaceStyleLight) {
+                roseGlass.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+            }
+            if (!roseGlass.effect || [roseGlass.effect isKindOfClass:UIBlurEffect.class]) {
+                roseGlass.effect = FQXMakeGlassEffect(reduce ? 0 : 1, YES, FQXRoseMistGlassBaseTintUIColor());
+            }
+            if (!CGRectEqualToRect(roseGlass.frame, target)) roseGlass.frame = target;
+            FQXApplyCornerConfiguration(roseGlass, 0.0, NO);
+            if (fabs(roseGlass.contentView.layer.cornerRadius - d * 0.5) > 0.25) {
+                roseGlass.contentView.layer.cornerRadius = d * 0.5;
+            }
+            if (roseGlass.superview != parent) {
+                [parent insertSubview:roseGlass belowSubview:glyph];
+            }
+            if (roseGlass.hidden != glyphHidden) roseGlass.hidden = glyphHidden;
+        }
+    }
+
+    // Preserve colored liked heart (role == 2) & collected star (role == 0); darken white unselected icons only on light surfaces.
+    id model = FQXObjGet(owner, "model");
+    BOOL isSelectedColored = (role == 0 && FQXBoolGet(model, "isCollected", FQXBoolGet(owner, "isCollected", NO))) ||
+                             (role == 2 && FQXBoolGet(model, "isLiked", NO));
+    if ([glyph isKindOfClass:UIImageView.class] && glyph.image) {
+        BOOL hadMode = [objc_getAssociatedObject(glyph, DramaActionSavedGlyphModeKey) boolValue];
+        if (lightBase && !isSelectedColored) {
+            if (!hadMode) {
+                objc_setAssociatedObject(glyph, DramaActionSavedGlyphModeKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (glyph.image.renderingMode != UIImageRenderingModeAlwaysTemplate) {
+                glyph.image = [glyph.image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            }
+            glyph.tintColor = FQXVideoInkUIColor(1.0);
+        } else if (hadMode) {
+            if (glyph.image.renderingMode == UIImageRenderingModeAlwaysTemplate) {
+                glyph.image = [glyph.image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+            }
+            objc_setAssociatedObject(glyph, DramaActionSavedGlyphModeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    // Apply proportional / extended-range scaling across Native icons (<36pt), Outline icons (<26pt or proportional),
+    // and count labels ("2891", "93", "767", "65") so the entire right-side action cluster scales smoothly down to 20pt.
+    FQXDramaActionScalePlan scalePlan = FQXComputeDramaActionScalePlan(
+        prefs.dramaActionDiameter,
+        prefs.dramaOutlinePointSize,
+        prefs.dramaActionProportionalScale ? 1 : 0);
+
+    if ([glyph isKindOfClass:UIImageView.class] && !glyph.isAnimating) {
+        CGFloat desiredGlyphScale = (!naloiaActive && !outlineActive) ? (CGFloat)scalePlan.nativeGlyphExtraScale : 1.0;
+        if (fabs(desiredGlyphScale - 1.0) > 0.004) {
+            CGAffineTransform t = CGAffineTransformMakeScale(desiredGlyphScale, desiredGlyphScale);
+            if (!CGAffineTransformEqualToTransform(glyph.transform, t)) glyph.transform = t;
+            objc_setAssociatedObject(glyph, DramaActionScaledViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else if (objc_getAssociatedObject(glyph, DramaActionScaledViewKey)) {
+            if (!CGAffineTransformIsIdentity(glyph.transform)) glyph.transform = CGAffineTransformIdentity;
+            objc_setAssociatedObject(glyph, DramaActionScaledViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    if ([outline isKindOfClass:UIImageView.class] && outlineActive && role >= 0 && role < 4) {
+        // Render crisp vector SF Symbol directly instead of transforming outline.transform,
+        // because AlignedGlass updates outline.frame on layout and frame+transform would corrupt bounds.
+        if (!CGAffineTransformIsIdentity(outline.transform)) outline.transform = CGAffineTransformIdentity;
+        double desiredOutlinePt = scalePlan.proportionalScale
+            ? fmax(10.0, fmin(64.0, (double)FQXDramaOutlinePointDefault * scalePlan.diameterRatio))
+            : scalePlan.outlinePointSize;
+        if (role == 3 && owner.window && CGRectGetWidth(owner.window.bounds) < 420.0 && validGeom) {
+            double compactMax = fmin(CGRectGetWidth(gf), CGRectGetHeight(gf)) * 0.70;
+            if (compactMax > 10.0) desiredOutlinePt = fmin(desiredOutlinePt, compactMax);
+        }
+        BOOL needsCustomSym = (fabs(scalePlan.outlineExtraScale - 1.0) > 0.004) || (desiredOutlinePt < 26.0) || (desiredOutlinePt > 42.0);
+        if (needsCustomSym) {
+            static NSString *const kSymNames[4] = {@"star", @"ellipsis.bubble", @"heart", @"paperplane"};
+            NSString *symName = kSymNames[role];
+            NSArray *applied = objc_getAssociatedObject(outline, DramaActionOutlineSymStateKey);
+            BOOL alreadyApplied = ([applied isKindOfClass:NSArray.class] && applied.count == 2 &&
+                                   fabs([applied[0] doubleValue] - desiredOutlinePt) < 0.15 &&
+                                   outline.image == applied[1]);
+            if (!alreadyApplied) {
+                UIImageSymbolConfiguration *symCfg =
+                    [UIImageSymbolConfiguration configurationWithPointSize:(CGFloat)desiredOutlinePt
+                                                                    weight:UIImageSymbolWeightMedium
+                                                                     scale:UIImageSymbolScaleMedium];
+                UIImage *symImg = [[UIImage systemImageNamed:symName withConfiguration:symCfg]
+                    imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+                if (symImg) {
+                    outline.image = symImg;
+                    objc_setAssociatedObject(outline, DramaActionOutlineSymStateKey,
+                                             @[@(desiredOutlinePt), symImg], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        } else if (objc_getAssociatedObject(outline, DramaActionOutlineSymStateKey)) {
+            objc_setAssociatedObject(outline, DramaActionOutlineSymStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    BOOL scaleLabels = (fabs(scalePlan.countLabelScale - 1.0) > 0.004 || fabs(scalePlan.countLabelOffsetY) > 0.25);
+    CGAffineTransform labelTransform = scaleLabels
+        ? CGAffineTransformConcat(CGAffineTransformMakeScale((CGFloat)scalePlan.countLabelScale, (CGFloat)scalePlan.countLabelScale),
+                                  CGAffineTransformMakeTranslation(0.0, (CGFloat)scalePlan.countLabelOffsetY))
+        : CGAffineTransformIdentity;
+    for (UIView *sub in owner.subviews) {
+        if ([sub isKindOfClass:UILabel.class]) {
+            if (scaleLabels) {
+                if (!CGAffineTransformEqualToTransform(sub.transform, labelTransform)) sub.transform = labelTransform;
+                objc_setAssociatedObject(sub, DramaActionScaledViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            } else if (objc_getAssociatedObject(sub, DramaActionScaledViewKey)) {
+                if (!CGAffineTransformIsIdentity(sub.transform)) sub.transform = CGAffineTransformIdentity;
+                objc_setAssociatedObject(sub, DramaActionScaledViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        } else if (![sub isKindOfClass:UIImageView.class] && ![sub isKindOfClass:UIVisualEffectView.class]) {
+            for (UIView *sub2 in sub.subviews) {
+                if (![sub2 isKindOfClass:UILabel.class]) continue;
+                if (scaleLabels) {
+                    if (!CGAffineTransformEqualToTransform(sub2.transform, labelTransform)) sub2.transform = labelTransform;
+                    objc_setAssociatedObject(sub2, DramaActionScaledViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                } else if (objc_getAssociatedObject(sub2, DramaActionScaledViewKey)) {
+                    if (!CGAffineTransformIsIdentity(sub2.transform)) sub2.transform = CGAffineTransformIdentity;
+                    objc_setAssociatedObject(sub2, DramaActionScaledViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
+        }
+    }
+}
+
+static void FQXSetWeakAssocView(id owner, const void *key, UIView *target);
+static UIView *FQXGetWeakAssocView(id owner, const void *key);
+
+static BOOL FQXIsAlignedDramaGlassButton(UIButton *btn) {
+    if (![btn isKindOfClass:UIButton.class]) return NO;
+    if ([objc_getAssociatedObject(btn, FQXOwnedGlassElementKey) boolValue]) return NO;
+    if (btn.userInteractionEnabled || btn.isAccessibilityElement || !btn.accessibilityElementsHidden) return NO;
+    if (objc_getAssociatedObject(btn, DramaSurfaceAppliedVideoBaseKey) != nil) return YES;
+    if (!btn.configuration) return NO;
+    if (btn.configuration.title.length > 0 || btn.configuration.image != nil) return NO;
+    if (btn.currentTitle.length > 0 || btn.currentImage != nil) return NO;
+    return btn.overrideUserInterfaceStyle == UIUserInterfaceStyleDark;
+}
+
+static UIView *FQXOwnerForDramaGlassButton(UIButton *glass) {
+    UIView *parent = glass.superview;
+    if (!parent) return nil;
+    NSUInteger idx = [parent.subviews indexOfObjectIdenticalTo:glass];
+    if (idx != NSNotFound && idx + 1 < parent.subviews.count) {
+        UIView *above = parent.subviews[idx + 1];
+        if (([above isKindOfClass:UIButton.class] || [above isKindOfClass:UIImageView.class]) &&
+            !above.hidden && CGRectIntersectsRect(glass.frame, above.frame) &&
+            CGRectGetWidth(parent.bounds) > CGRectGetWidth(glass.bounds) * 1.6) {
+            return above;
+        }
+    }
+    return parent;
+}
+
+static void FQXSyncDramaGlassSubtree(UIView *root, NSInteger depth) {
+    if (![root isKindOfClass:UIView.class] || depth > 4) return;
+    if ([root isKindOfClass:UIButton.class] && FQXIsAlignedDramaGlassButton((UIButton *)root)) {
+        UIView *owner = FQXOwnerForDramaGlassButton((UIButton *)root);
+        if (owner) {
+            [FQXTrackedDramaSurfaceOwners() addObject:owner];
+            FQXSetWeakAssocView(owner, DramaSurfaceGlassRefKey, root);
+            FQXApplyDramaGlassButtonSurface(root, owner);
+        }
+        return;
+    }
+    for (UIView *sub in root.subviews) {
+        FQXSyncDramaGlassSubtree(sub, depth + 1);
+    }
+}
+
+static void FQXSyncDramaActionControl(UIView *owner, const char *glyphProp, NSInteger role) {
+    if (![owner isKindOfClass:UIView.class]) return;
+    id rawGlyph = glyphProp ? FQXObjGet(owner, glyphProp) : nil;
+    UIImageView *glyph = [rawGlyph isKindOfClass:UIImageView.class] ? (UIImageView *)rawGlyph : nil;
+    UIImageView *outline = nil;
+    UIView *gParent = glyph ? glyph.superview : nil;
+    if (gParent) {
+        CGRect glyphUnscaled = CGRectMake(glyph.center.x - glyph.bounds.size.width * 0.5,
+                                          glyph.center.y - glyph.bounds.size.height * 0.5,
+                                          glyph.bounds.size.width,
+                                          glyph.bounds.size.height);
+        for (UIView *sub in gParent.subviews) {
+            if (sub != glyph && [sub isKindOfClass:UIImageView.class] &&
+                !sub.userInteractionEnabled && !sub.isAccessibilityElement &&
+                sub.contentMode == UIViewContentModeCenter &&
+                CGRectIntersectsRect(sub.frame, glyphUnscaled)) {
+                outline = (UIImageView *)sub;
+                break;
+            }
+        }
+    }
+    [FQXTrackedDramaActionSurfaceOwners() addObject:owner];
+    if (glyph) FQXSetWeakAssocView(owner, DramaActionGlyphRefKey, glyph);
+    if (outline) FQXSetWeakAssocView(owner, DramaActionOutlineRefKey, outline);
+    objc_setAssociatedObject(owner, DramaActionRoleNumKey, @(role), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FQXApplyDramaActionSurface(owner, glyph, outline, role);
+}
+
+static void FQXScanWindowForDramaButtonSurfaces(UIView *view, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 10) return;
+    const char *cn = class_getName(object_getClass(view));
+    if (cn) {
+        if (strcmp(cn, "SSShortVideoRightInteractionCollectView") == 0) {
+            FQXSyncDramaActionControl(view, "starIcon", 0);
+            return;
+        }
+        if (strcmp(cn, "SSShortVideoRightInteractionCommentView") == 0 ||
+            strcmp(cn, "SSShortVideoHostRightInteractionCommentView") == 0) {
+            FQXSyncDramaActionControl(view, "commentIcon", 1);
+            return;
+        }
+        if (strcmp(cn, "SSShortVideoRightInteractionLikeView") == 0) {
+            FQXSyncDramaActionControl(view, "likeIcon", 2);
+            return;
+        }
+        if (strcmp(cn, "SSShortVideoRightInteractionShareView") == 0) {
+            FQXSyncDramaActionControl(view, "shareIcon", 3);
+            return;
+        }
+        if (strncmp(cn, "SSShortVideo", 12) == 0 || strncmp(cn, "FQVShortVideo", 13) == 0 ||
+            strncmp(cn, "FQCShortVideo", 13) == 0 || strncmp(cn, "FQVLandscapeAdjust", 18) == 0) {
+            FQXSyncDramaGlassSubtree(view, 0);
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        FQXScanWindowForDramaButtonSurfaces(sub, depth + 1);
+    }
+}
+
+static void FQXRefreshAllDramaButtonSurfaces(void) {
+    for (UIView *owner in FQXTrackedDramaSurfaceOwners().allObjects) {
+        UIView *glass = FQXGetWeakAssocView(owner, DramaSurfaceGlassRefKey);
+        if (glass && glass.superview) {
+            FQXApplyDramaGlassButtonSurface(glass, owner);
+        } else {
+            FQXApplyDramaButtonVideoInkTree(owner, glass, NO, 0);
+        }
+    }
+    for (UIView *owner in FQXTrackedDramaActionSurfaceOwners().allObjects) {
+        UIImageView *glyph = (UIImageView *)FQXGetWeakAssocView(owner, DramaActionGlyphRefKey);
+        UIImageView *outline = (UIImageView *)FQXGetWeakAssocView(owner, DramaActionOutlineRefKey);
+        NSNumber *roleNum = objc_getAssociatedObject(owner, DramaActionRoleNumKey);
+        FQXApplyDramaActionSurface(owner, glyph, outline, roleNum ? roleNum.integerValue : -1);
+    }
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *win in ((UIWindowScene *)scene).windows) {
+            if (!win.hidden && win.alpha > 0.01) {
+                FQXScanWindowForDramaButtonSurfaces(win, 0);
+            }
+        }
+    }
+}
+
+static void FQXInstallDramaGlassVoidPostHook(const char *clsName, const char *selName) {
+    Class cls = objc_lookUpClass(clsName);
+    if (!cls) return;
+    SEL sel = sel_registerName(selName);
+    BOOL isNavComp = (strcmp(clsName, "FQVShortVideoListVCNavBarComponent") == 0);
+    BOOL isMoreItem = (strcmp(clsName, "FQVShortVideoMoreBtnNavBarItem") == 0);
+    __block IMP orig = NULL;
+    IMP hook = imp_implementationWithBlock(^(id self) {
+        if (orig) ((void (*)(id, SEL))orig)(self, sel);
+        if ([self isKindOfClass:UIView.class]) {
+            FQXSyncDramaGlassSubtree((UIView *)self, 0);
+        } else {
+            id navBar = FQXObjGet(self, "navBar");
+            if ([navBar isKindOfClass:UIView.class]) FQXSyncDramaGlassSubtree((UIView *)navBar, 0);
+            id itemView = FQXObjGet(self, "view");
+            if ([itemView isKindOfClass:UIView.class]) FQXSyncDramaGlassSubtree((UIView *)itemView, 0);
+            if (isNavComp) FQXSyncDramaDetailTopButtonsForNavComponent(self);
+            else if (isMoreItem) FQXSyncDramaDetailTopButtonsForMoreItem(self);
+        }
+    });
+    if (!FQXInstallOwnedHook(cls, sel, NO, "v16@0:8", hook, &orig)) {
+        imp_removeBlock(hook);
+    }
+}
+
+static void FQXInstallDramaGlassObjPostHook(const char *clsName, const char *selName) {
+    Class cls = objc_lookUpClass(clsName);
+    if (!cls) return;
+    SEL sel = sel_registerName(selName);
+    BOOL isNavComp = (strcmp(clsName, "FQVShortVideoListVCNavBarComponent") == 0);
+    __block IMP orig = NULL;
+    IMP hook = imp_implementationWithBlock(^(id self, id arg) {
+        if (orig) ((void (*)(id, SEL, id))orig)(self, sel, arg);
+        if ([self isKindOfClass:UIView.class]) {
+            FQXSyncDramaGlassSubtree((UIView *)self, 0);
+        } else {
+            id navBar = FQXObjGet(self, "navBar");
+            if ([navBar isKindOfClass:UIView.class]) FQXSyncDramaGlassSubtree((UIView *)navBar, 0);
+            if (isNavComp) FQXSyncDramaDetailTopButtonsForNavComponent(self);
+        }
+    });
+    if (!FQXInstallOwnedHook(cls, sel, NO, "v24@0:8@16", hook, &orig)) {
+        imp_removeBlock(hook);
+    }
+}
+
+static void FQXInstallDramaButtonSurfaceHooks(void) {
+    static const struct { const char *cls; const char *sel; } kVoidGlassHooks[] = {
+        {"SSShortVideoBottomDistributionView", "layoutSubviews"},
+        {"SSShortVideoAlbumSeriesBottomInsertView", "layoutSubviews"},
+        {"SSShortVideoAlbumSeriesBottomInsertView", "updateAdaptiveSubViews"},
+        {"SSShortVideoOriginalNovelEntranceView", "layoutSubviews"},
+        {"SSShortVideoSingleBottomInsertView", "layoutSubviews"},
+        {"SSShortVideoTagListBottomInsertView", "layoutSubviews"},
+        {"FQVShortVideoPlayerBottomView", "layoutSubviews"},
+        {"FQCShortVideoDanmakuEntranceView", "layoutSubviews"},
+        {"FQCShortVideoDanmakuEntranceView", "refreshIcon"},
+        {"FQVShortVideoPlayerLandscapeBaseInfoView", "layoutSubviews"},
+        {"FQVShortVideoPlayerLandscapeBaseControlView", "layoutSubviews"},
+        {"FQVShortVideoLandscapeNavBar", "layoutSubviews"},
+        {"FQVShortVideoLandscapeNavBar", "refreshLayout"},
+        {"FQVShortVideoLandscapeBottomRightView", "layoutSubviews"},
+        {"SSShortVideoLandscapeBizInteractionView", "layoutSubviews"},
+        {"SSShortVideoLandscapeBizInteractionView", "refreshUI"},
+        {"SSShortVideoLandscapeAutoInflowTipView", "layoutSubviews"},
+        {"FQVLandscapeAdjustButtonBase", "layoutSubviews"},
+        {"FQVShortVideoListVCNavBarComponent", "updateNavgationBarLeftView"},
+        {"FQVShortVideoMoreBtnNavBarItem", "setUp"},
+    };
+    for (size_t i = 0; i < sizeof(kVoidGlassHooks) / sizeof(kVoidGlassHooks[0]); ++i) {
+        FQXInstallDramaGlassVoidPostHook(kVoidGlassHooks[i].cls, kVoidGlassHooks[i].sel);
+    }
+    FQXInstallDramaGlassObjPostHook("SSShortVideoBottomDistributionView", "renderWithModel:");
+    FQXInstallDramaGlassObjPostHook("FQVShortVideoListVCNavBarComponent", "setupLayout:");
+    FQXInstallDramaGlassObjPostHook("FQVShortVideoListVCNavBarComponent", "updateNavgationBarRightViewWithRightItems:");
+
+    Class bizCls = objc_lookUpClass("SSShortVideoLandscapeBizInteractionView");
+    if (bizCls) {
+        SEL sel = sel_registerName("danmakuSwitchDidChange:");
+        __block IMP orig = NULL;
+        IMP hook = imp_implementationWithBlock(^(id self, BOOL enabled) {
+            if (orig) ((void (*)(id, SEL, BOOL))orig)(self, sel, enabled);
+            if ([self isKindOfClass:UIView.class]) FQXSyncDramaGlassSubtree((UIView *)self, 0);
+        });
+        if (!FQXInstallOwnedHook(bizCls, sel, NO, "v20@0:8B16", hook, &orig)) imp_removeBlock(hook);
+    }
+    Class navCompCls = objc_lookUpClass("FQVShortVideoListVCNavBarComponent");
+    if (navCompCls) {
+        SEL sel = sel_registerName("updateNavgationBarRightView:showItemValue:");
+        __block IMP orig = NULL;
+        IMP hook = imp_implementationWithBlock(^(id self, id ctx, NSUInteger val) {
+            if (orig) ((void (*)(id, SEL, id, NSUInteger))orig)(self, sel, ctx, val);
+            id navBar = FQXObjGet(self, "navBar");
+            if ([navBar isKindOfClass:UIView.class]) FQXSyncDramaGlassSubtree((UIView *)navBar, 0);
+            FQXSyncDramaDetailTopButtonsForNavComponent(self);
+        });
+        if (!FQXInstallOwnedHook(navCompCls, sel, NO, "v32@0:8@16Q24", hook, &orig)) imp_removeBlock(hook);
+    }
+
+    // Right-rail interaction buttons: collect, like, share (comment is wired in HookDramaCommentLayout / HookHostDramaCommentLayout)
+    Class collectCls = objc_lookUpClass("SSShortVideoRightInteractionCollectView");
+    if (collectCls) {
+        SEL s1 = @selector(layoutSubviews);
+        __block IMP o1 = NULL;
+        IMP h1 = imp_implementationWithBlock(^(id self) {
+            FQXResetDramaActionTransformsBeforeLayout(self, "starIcon");
+            if (o1) ((void (*)(id, SEL))o1)(self, s1);
+            FQXSyncDramaActionControl(self, "starIcon", 0);
+        });
+        if (!FQXInstallOwnedHook(collectCls, s1, NO, "v16@0:8", h1, &o1)) imp_removeBlock(h1);
+
+        SEL s2 = sel_registerName("refreshUIWithModel:animated:");
+        __block IMP o2 = NULL;
+        IMP h2 = imp_implementationWithBlock(^(id self, id model, BOOL animated) {
+            if (o2) ((void (*)(id, SEL, id, BOOL))o2)(self, s2, model, animated);
+            FQXSyncDramaActionControl(self, "starIcon", 0);
+        });
+        if (!FQXInstallOwnedHook(collectCls, s2, NO, "v28@0:8@16B24", h2, &o2)) imp_removeBlock(h2);
+    }
+    Class likeCls = objc_lookUpClass("SSShortVideoRightInteractionLikeView");
+    if (likeCls) {
+        SEL s1 = @selector(layoutSubviews);
+        __block IMP o1 = NULL;
+        IMP h1 = imp_implementationWithBlock(^(id self) {
+            FQXResetDramaActionTransformsBeforeLayout(self, "likeIcon");
+            if (o1) ((void (*)(id, SEL))o1)(self, s1);
+            FQXSyncDramaActionControl(self, "likeIcon", 2);
+        });
+        if (!FQXInstallOwnedHook(likeCls, s1, NO, "v16@0:8", h1, &o1)) imp_removeBlock(h1);
+
+        SEL s2 = sel_registerName("refreshUIWithModel:");
+        __block IMP o2 = NULL;
+        IMP h2 = imp_implementationWithBlock(^(id self, id model) {
+            if (o2) ((void (*)(id, SEL, id))o2)(self, s2, model);
+            FQXSyncDramaActionControl(self, "likeIcon", 2);
+        });
+        if (!FQXInstallOwnedHook(likeCls, s2, NO, "v24@0:8@16", h2, &o2)) imp_removeBlock(h2);
+
+        SEL s3 = sel_registerName("updateLikeIconHidden:");
+        __block IMP o3 = NULL;
+        IMP h3 = imp_implementationWithBlock(^(id self, BOOL hidden) {
+            if (o3) ((void (*)(id, SEL, BOOL))o3)(self, s3, hidden);
+            FQXSyncDramaActionControl(self, "likeIcon", 2);
+        });
+        if (!FQXInstallOwnedHook(likeCls, s3, NO, "v20@0:8B16", h3, &o3)) imp_removeBlock(h3);
+    }
+    Class shareCls = objc_lookUpClass("SSShortVideoRightInteractionShareView");
+    if (shareCls) {
+        SEL s1 = @selector(layoutSubviews);
+        __block IMP o1 = NULL;
+        IMP h1 = imp_implementationWithBlock(^(id self) {
+            FQXResetDramaActionTransformsBeforeLayout(self, "shareIcon");
+            if (o1) ((void (*)(id, SEL))o1)(self, s1);
+            FQXSyncDramaActionControl(self, "shareIcon", 3);
+        });
+        if (!FQXInstallOwnedHook(shareCls, s1, NO, "v16@0:8", h1, &o1)) imp_removeBlock(h1);
+    }
+    Class actionStyleCls = objc_lookUpClass("FQXDramaActionStyle");
+    if (actionStyleCls) {
+        SEL s1 = sel_registerName("refresh");
+        __block IMP o1 = NULL;
+        IMP h1 = imp_implementationWithBlock(^(id self) {
+            FQXInvalidateHotPrefsCache();
+            if (o1) ((void (*)(id, SEL))o1)(self, s1);
+            FQXRefreshAllDramaButtonSurfaces();
+        });
+        if (!FQXInstallOwnedHook(actionStyleCls, s1, YES, "v16@0:8", h1, &o1)) imp_removeBlock(h1);
+
+        SEL s2 = sel_registerName("refreshOwner:");
+        __block IMP o2 = NULL;
+        IMP h2 = imp_implementationWithBlock(^(id self, id owner) {
+            if (o2) ((void (*)(id, SEL, id))o2)(self, s2, owner);
+            if ([owner isKindOfClass:UIView.class]) {
+                const char *cn = class_getName(object_getClass(owner));
+                if (cn && strcmp(cn, "SSShortVideoRightInteractionCollectView") == 0) FQXSyncDramaActionControl(owner, "starIcon", 0);
+                else if (cn && strcmp(cn, "SSShortVideoRightInteractionLikeView") == 0) FQXSyncDramaActionControl(owner, "likeIcon", 2);
+                else if (cn && strcmp(cn, "SSShortVideoRightInteractionShareView") == 0) FQXSyncDramaActionControl(owner, "shareIcon", 3);
+                else FQXSyncDramaActionControl(owner, "commentIcon", 1);
+            }
+        });
+        if (!FQXInstallOwnedHook(actionStyleCls, s2, YES, "v24@0:8@16", h2, &o2)) imp_removeBlock(h2);
+
+        SEL s3 = sel_registerName("syncActionModel:");
+        __block IMP o3 = NULL;
+        IMP h3 = imp_implementationWithBlock(^(id self, id model) {
+            if (o3) ((void (*)(id, SEL, id))o3)(self, s3, model);
+            FQXRefreshAllDramaButtonSurfaces();
+        });
+        if (!FQXInstallOwnedHook(actionStyleCls, s3, YES, "v24@0:8@16", h3, &o3)) imp_removeBlock(h3);
+    }
+}
+
 + (void)refreshDramaControls {
     FQXInvalidateHotPrefsCache();
     FQXRefreshAllDramaControlsInWindows();
     FQXRefreshAllDramaSeriesPills();
     FQXRefreshAllEpisodePanels();
     FQXRefreshAllVideoBackdropsInWindows();
+    FQXRefreshAllDramaButtonSurfaces();
+    FQXRefreshAllDramaDetailTopButtons();
 }
 
 + (void)refreshDramaHeaderBlur {
@@ -6761,14 +13031,61 @@ static void FQXRefreshVideoBackdropInController(UIViewController *vc);
     FQXRefreshCommentBlurStrengthOnly();
 }
 
+static void FQXRefreshAllAudioPlaySheets(void);
+
 + (void)refreshShareGlass {
     FQXInvalidateHotPrefsCache();
     FQXRefreshAllShareSheets();
 }
 
++ (void)refreshAudioSheets {
+    FQXInvalidateHotPrefsCache();
+    FQXRefreshAllAudioPlaySheets();
+    FQXRefreshAllShareSheets();
+    FQXReapplyAllTrackedCommentGlass();
+}
+
++ (UIImage *)videoSelectedPillImageForSize:(CGSize)size {
+    return FQXVideoSelectedPillImageForSize(size, NO);
+}
+
++ (UIImage *)videoSelectedPillImageForSize:(CGSize)size translucentGlass:(BOOL)translucentGlass {
+    return FQXVideoSelectedPillImageForSize(size, translucentGlass);
+}
+
 + (void)refreshDramaPlaybackOptions {
     FQXInvalidateHotPrefsCache();
     FQXRefreshAllDramaPlaybackOptions();
+}
+
++ (void)refreshDramaDetailTopButtons {
+    FQXInvalidateHotPrefsCache();
+    FQXRefreshAllDramaDetailTopButtons();
+}
+
++ (void)refreshDramaActionScale {
+    FQXInvalidateHotPrefsCache();
+    Class naloiaCls = objc_lookUpClass("FQXNaloiaPresentation");
+    SEL naloiaRefresh = sel_registerName("refreshArtworkScale");
+    if ([naloiaCls respondsToSelector:naloiaRefresh]) {
+        ((void (*)(id, SEL))objc_msgSend)(naloiaCls, naloiaRefresh);
+    }
+    FQXRefreshAllDramaButtonSurfaces();
+}
+
++ (void)refreshDramaProgressDot {
+    FQXInvalidateHotPrefsCache();
+    FQXRefreshAllDramaProgressDots();
+}
+
++ (void)refreshDramaEpisodeSheets {
+    FQXInvalidateHotPrefsCache();
+    FQXRefreshAllDramaEpisodeSheets();
+}
+
++ (void)refreshMineRedDots {
+    FQXInvalidateHotPrefsCache();
+    FQXRefreshAllMineRedDots();
 }
 
 + (void)refreshDockAppearance {
@@ -6817,7 +13134,11 @@ static void FQXRefreshVideoBackdropInController(UIViewController *vc);
             FQXApplyNativeDockMaterial(tabBar, curPlatter, glassDark);
             [inter syncDetachedDockMaterial:glassDark];
             [inter applyDockItemImagesToItems:tabBar.items];
+            [inter syncSelectionExclusivityAnimated:NO];
             [inter ensureDockZOrderInBar:inter->_bar];
+            if ([inter usesFeedMotion] && ![inter feedPhysicsActive]) {
+                [inter applyFeedMotionExact:inter->_feedProgress exact:YES];
+            }
             FQXAuditVisibleDockGlassLayers(inter->_bar, inter->_proxy, tabBar, showDetached ? inter->_detachedButton : nil);
         } else if (inter->_proxy) {
             FQXSetDockMaterialOwner(inter->_bar, inter->_proxy, FQXDockMaterialOwnerProxy, NO);
@@ -6827,6 +13148,7 @@ static void FQXRefreshVideoBackdropInController(UIViewController *vc);
         }
     }
     FQXRefreshAllDramaPlaybackOptions();
+    FQXRefreshAllDramaEpisodeSheets();
 }
 
 + (void)refreshReaderHotCommentBadge {
@@ -6861,63 +13183,25 @@ static void FQXRefreshVideoBackdropInController(UIViewController *vc);
 
 #pragma mark - Drama Spacing Immediate Sync on Navigation Transition & Crossfade
 
-static void FQXTriggerDramaSpacingForControl(UIView *control, BOOL immediate) {
-    if (![control isKindOfClass:UIView.class] || !control.window) return;
-    [control setNeedsLayout];
-    if (immediate) {
-        [control layoutIfNeeded];
-    }
-    if ([objc_getAssociatedObject(control, DramaSpacingPendingKey) boolValue]) return;
-    objc_setAssociatedObject(control, DramaSpacingPendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    __weak UIView *weakControl = control;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIView *strongControl = weakControl;
-        if (!strongControl) return;
-        objc_setAssociatedObject(strongControl, DramaSpacingPendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (strongControl.window) {
-            [strongControl setNeedsLayout];
-            [strongControl layoutIfNeeded];
-        }
-    });
-}
-
-static void FQXWalkDramaControlsInSubtree(UIView *root, Class c1, Class c2, Class c3, Class c4, BOOL immediate, NSInteger depth) {
+static void FQXWalkDramaControlsInSubtree(UIView *root, Class c1, Class c2, Class c3, Class c4, NSInteger depth) {
     if (![root isKindOfClass:UIView.class] || depth > 12) return;
-    if ((c1 && [root isKindOfClass:c1]) || (c2 && [root isKindOfClass:c2])) {
-        FQXTriggerDramaSpacingForControl(root, immediate);
-    } else if ((c3 && [root isKindOfClass:c3]) || (c4 && [root isKindOfClass:c4])) {
+    if ((c1 && [root isKindOfClass:c1]) || (c2 && [root isKindOfClass:c2]) ||
+        (c3 && [root isKindOfClass:c3]) || (c4 && [root isKindOfClass:c4])) {
         [root setNeedsLayout];
-        if (immediate) [root layoutIfNeeded];
     }
     for (UIView *sub in root.subviews) {
-        FQXWalkDramaControlsInSubtree(sub, c1, c2, c3, c4, immediate, depth + 1);
+        FQXWalkDramaControlsInSubtree(sub, c1, c2, c3, c4, depth + 1);
     }
 }
 
-static void FQXRefreshDramaControllerControls(UIViewController *vc, BOOL immediate) {
+static void FQXRefreshDramaControllerControls(UIViewController *vc) {
     if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded) return;
     Class vPlayerCls = objc_lookUpClass("FQVShortVideoVPlayerControlView");
     Class outerCls = objc_lookUpClass("SSShortVideoOutterMultiGenreFeedControlView");
     Class distCls = objc_lookUpClass("SSShortVideoBottomDistributionView");
     Class albumCls = objc_lookUpClass("SSShortVideoAlbumSeriesBottomInsertView");
-    FQXWalkDramaControlsInSubtree(vc.view, vPlayerCls, outerCls, distCls, albumCls, immediate, 0);
-    id<UIViewControllerTransitionCoordinator> coord = vc.transitionCoordinator;
-    if (coord) {
-        __weak UIViewController *weakVC = vc;
-        [coord animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-            (void)context;
-            UIViewController *strongVC = weakVC;
-            if (strongVC && strongVC.isViewLoaded) {
-                FQXWalkDramaControlsInSubtree(strongVC.view, vPlayerCls, outerCls, distCls, albumCls, YES, 0);
-            }
-        } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-            (void)context;
-            UIViewController *strongVC = weakVC;
-            if (strongVC && strongVC.isViewLoaded) {
-                FQXWalkDramaControlsInSubtree(strongVC.view, vPlayerCls, outerCls, distCls, albumCls, YES, 0);
-            }
-        }];
-    }
+    // Mark the native controls dirty and let UIKit lay them out after the tab transition.
+    FQXWalkDramaControlsInSubtree(vc.view, vPlayerCls, outerCls, distCls, albumCls, 0);
 }
 
 static void FQXRefreshAllDramaControlsInWindows(void) {
@@ -6928,7 +13212,7 @@ static void FQXRefreshAllDramaControlsInWindows(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            FQXWalkDramaControlsInSubtree(window, vPlayerCls, outerCls, distCls, albumCls, NO, 0);
+            FQXWalkDramaControlsInSubtree(window, vPlayerCls, outerCls, distCls, albumCls, 0);
         }
     }
 }
@@ -6949,20 +13233,20 @@ static UIView *FQXEnclosingDramaControl(UIView *view) {
 static void (*OrigShortVideoListWillAppear)(id, SEL, BOOL);
 static void HookShortVideoListWillAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     if (OrigShortVideoListWillAppear) OrigShortVideoListWillAppear(self, _cmd, animated);
-    FQXRefreshDramaControllerControls(self, YES);
+    FQXRefreshDramaControllerControls(self);
 }
 
 static void (*OrigShortVideoListDidAppear)(id, SEL, BOOL);
 static void HookShortVideoListDidAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     if (OrigShortVideoListDidAppear) OrigShortVideoListDidAppear(self, _cmd, animated);
-    FQXRefreshDramaControllerControls(self, NO);
+    FQXRefreshDramaControllerControls(self);
     FQXRefreshVideoBackdropInController(self);
 }
 
 static void (*OrigSeriesFeedWillAppear)(id, SEL, BOOL);
 static void HookSeriesFeedWillAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     if (OrigSeriesFeedWillAppear) OrigSeriesFeedWillAppear(self, _cmd, animated);
-    FQXRefreshDramaControllerControls(self, YES);
+    FQXRefreshDramaControllerControls(self);
     FQXSyncDramaPagerScrollPolicyForFeed(self);
     UIView *header = FQXObjGet(self, "headerView");
     if ([header isKindOfClass:UIView.class]) FQXSyncDramaTopCapsuleForHeader(header);
@@ -6971,7 +13255,7 @@ static void HookSeriesFeedWillAppear(UIViewController *self, SEL _cmd, BOOL anim
 static void (*OrigSeriesFeedDidAppear)(id, SEL, BOOL);
 static void HookSeriesFeedDidAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     if (OrigSeriesFeedDidAppear) OrigSeriesFeedDidAppear(self, _cmd, animated);
-    FQXRefreshDramaControllerControls(self, NO);
+    FQXRefreshDramaControllerControls(self);
     FQXSyncDramaPagerScrollPolicyForFeed(self);
     UIView *header = FQXObjGet(self, "headerView");
     if ([header isKindOfClass:UIView.class]) FQXSyncDramaTopCapsuleForHeader(header);
@@ -6980,20 +13264,19 @@ static void HookSeriesFeedDidAppear(UIViewController *self, SEL _cmd, BOOL anima
 static void (*OrigFeedContainerWillAppear)(id, SEL, BOOL);
 static void HookFeedContainerWillAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     if (OrigFeedContainerWillAppear) OrigFeedContainerWillAppear(self, _cmd, animated);
-    FQXRefreshDramaControllerControls(self, YES);
+    FQXRefreshDramaControllerControls(self);
 }
 
 static void (*OrigFeedContainerDidAppear)(id, SEL, BOOL);
 static void HookFeedContainerDidAppear(UIViewController *self, SEL _cmd, BOOL animated) {
     if (OrigFeedContainerDidAppear) OrigFeedContainerDidAppear(self, _cmd, animated);
-    FQXRefreshDramaControllerControls(self, NO);
+    FQXRefreshDramaControllerControls(self);
 }
 
 static void (*OrigDistCrossfade)(id, SEL, dispatch_block_t);
 static void HookDistCrossfade(UIView *self, SEL _cmd, dispatch_block_t renderBlock) {
     if (OrigDistCrossfade) OrigDistCrossfade(self, _cmd, renderBlock);
-    UIView *control = FQXEnclosingDramaControl(self);
-    if (control) FQXTriggerDramaSpacingForControl(control, NO);
+    [FQXEnclosingDramaControl(self) setNeedsLayout];
 }
 
 static void FQXRecordDramaOriginalNovelStage(NSString *stage, BOOL returning) {
@@ -8489,46 +14772,139 @@ static void HookFQVCollectionLayout(UIScrollView *feed, SEL cmd) {
     if (feed.window) FQXRefreshVideoBackdropForFeed(feed);
 }
 
+static void (*OrigFeedScrollViewDidMoveWindow)(id, SEL);
+static void HookFeedScrollViewDidMoveWindow(UIScrollView *scroll, SEL cmd) {
+    if (OrigFeedScrollViewDidMoveWindow) OrigFeedScrollViewDidMoveWindow(scroll, cmd);
+    if (![scroll isKindOfClass:UIScrollView.class] || [scroll isKindOfClass:UITextView.class]) return;
+    if (!scroll.window || (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(FQXCurrentDockCollapseMode()))) {
+        [[FQXFeedDockPanController shared] syncCollectionView:scroll];
+    }
+}
+
+static void (*OrigFeedCollectionViewDidMoveWindow)(id, SEL);
+static void HookFeedCollectionViewDidMoveWindow(UICollectionView *scroll, SEL cmd) {
+    if (OrigFeedCollectionViewDidMoveWindow) OrigFeedCollectionViewDidMoveWindow(scroll, cmd);
+    if (![scroll isKindOfClass:UIScrollView.class]) return;
+    if (!scroll.window || (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(FQXCurrentDockCollapseMode()))) {
+        [[FQXFeedDockPanController shared] syncCollectionView:scroll];
+    }
+}
+
+static void (*OrigFeedTableViewDidMoveWindow)(id, SEL);
+static void HookFeedTableViewDidMoveWindow(UITableView *scroll, SEL cmd) {
+    if (OrigFeedTableViewDidMoveWindow) OrigFeedTableViewDidMoveWindow(scroll, cmd);
+    if (![scroll isKindOfClass:UIScrollView.class]) return;
+    if (!scroll.window || (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(FQXCurrentDockCollapseMode()))) {
+        [[FQXFeedDockPanController shared] syncCollectionView:scroll];
+    }
+}
+
+static void FQXScheduleAudioSheetScanInWindow(UIWindow *window);
+
+static NSHashTable<UIViewController *> *FQXTrackedAudioPlayVCs(void) {
+    static NSHashTable<UIViewController *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static void FQXNoteAudioPlayVCActive(UIViewController *vc) {
+    if ([vc isKindOfClass:UIViewController.class]) {
+        [FQXTrackedAudioPlayVCs() addObject:vc];
+    }
+}
+
+static BOOL FQXHasMountedAudioPlayVCInWindow(UIWindow *win) {
+    for (UIViewController *vc in FQXTrackedAudioPlayVCs()) {
+        UIView *v = vc.viewIfLoaded;
+        if (v && v.window != nil && !v.hidden && v.alpha > 0.01) {
+            return YES;
+        }
+    }
+    if (win) {
+        Class audioCls = objc_lookUpClass("SSNewAudioPlayViewController");
+        if (audioCls && [win.rootViewController.presentedViewController isKindOfClass:audioCls]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void (*OrigWindowSendEventForFeedMotion)(id, SEL, id);
+static void HookWindowSendEventForFeedMotion(UIWindow *win, SEL cmd, UIEvent *event) {
+    if (event.type == UIEventTypeTouches) {
+        uint32_t flags = FQXFastDockFlags();
+        FQXDockCollapseMode m = (FQXDockCollapseMode)((flags >> 1) & 0x7u);
+        BOOL wantFeed = ((flags & 1u) != 0u) && FQXDockCollapseModeUsesFeedMotion(m) && FQXFeedMotionSupported();
+        if (wantFeed) {
+            [[FQXFeedDockPanController shared] observeTouchEvent:event inWindow:win];
+        }
+        BOOL sawEnded = NO;
+        NSSet<UITouch *> *touches = [event touchesForWindow:win];
+        for (UITouch *touch in touches) {
+            if (touch.phase == UITouchPhaseEnded) {
+                sawEnded = YES;
+                break;
+            }
+        }
+        if (sawEnded && ((flags & (1u << 4)) != 0u) &&
+            FQXHasMountedAudioPlayVCInWindow(win) &&
+            FQXFindVisibleAudioPlayVCInWindow(win) != nil) {
+            static CFTimeInterval lastAudioTapScan = 0.0;
+            CFTimeInterval now = CACurrentMediaTime();
+            if (now - lastAudioTapScan >= 0.08) {
+                lastAudioTapScan = now;
+                FQXScheduleAudioSheetScanInWindow(win);
+            }
+        }
+    }
+    if (OrigWindowSendEventForFeedMotion) OrigWindowSendEventForFeedMotion(win, cmd, event);
+}
+
 static void (*OrigFQVCollectionDidMoveWindow)(id, SEL);
 static void HookFQVCollectionDidMoveWindow(UIScrollView *feed, SEL cmd) {
     if (OrigFQVCollectionDidMoveWindow) OrigFQVCollectionDidMoveWindow(feed, cmd);
+    [[FQXFeedDockPanController shared] syncCollectionView:feed];
     if (feed.window) {
         FQXRefreshVideoBackdropForFeed(feed);
         FQXScheduleFeedLayoutRefresh(feed);
     }
 }
 
-static void FQXHandleFeedScrollUpdate(id scroll) {
-    Class feedCls = objc_lookUpClass("FQVCollectionView");
+static void FQXHandleFeedScrollUpdate(id scroll, BOOL scheduleDeferredSettle) {
+    static Class feedCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ feedCls = objc_lookUpClass("FQVCollectionView"); });
     if (feedCls && [scroll isKindOfClass:feedCls] && [scroll isKindOfClass:UIScrollView.class]) {
-        /* Synchronous 1:1 finger-tracking refresh during vertical swipes, plus post-unwind settle check */
         FQXRefreshVideoBackdropForFeed((UIScrollView *)scroll);
-        FQXScheduleFeedLayoutRefresh((UIScrollView *)scroll);
+        if (scheduleDeferredSettle) {
+            FQXScheduleFeedLayoutRefresh((UIScrollView *)scroll);
+        }
     }
 }
 
 static void (*OrigScrollCompDidScroll)(id, SEL, id);
 static void HookScrollCompDidScroll(id self, SEL cmd, id scrollView) {
     if (OrigScrollCompDidScroll) OrigScrollCompDidScroll(self, cmd, scrollView);
-    FQXHandleFeedScrollUpdate(scrollView);
+    FQXHandleFeedScrollUpdate(scrollView, NO);
 }
 
 static void (*OrigScrollCompDidEndDecel)(id, SEL, id);
 static void HookScrollCompDidEndDecel(id self, SEL cmd, id scrollView) {
     if (OrigScrollCompDidEndDecel) OrigScrollCompDidEndDecel(self, cmd, scrollView);
-    FQXHandleFeedScrollUpdate(scrollView);
+    FQXHandleFeedScrollUpdate(scrollView, YES);
 }
 
 static void (*OrigScrollCompDidEndAnim)(id, SEL, id);
 static void HookScrollCompDidEndAnim(id self, SEL cmd, id scrollView) {
     if (OrigScrollCompDidEndAnim) OrigScrollCompDidEndAnim(self, cmd, scrollView);
-    FQXHandleFeedScrollUpdate(scrollView);
+    FQXHandleFeedScrollUpdate(scrollView, YES);
 }
 
 static void (*OrigScrollCompDidEndDrag)(id, SEL, id, BOOL);
 static void HookScrollCompDidEndDrag(id self, SEL cmd, id scrollView, BOOL decelerate) {
     if (OrigScrollCompDidEndDrag) OrigScrollCompDidEndDrag(self, cmd, scrollView, decelerate);
-    if (!decelerate) FQXHandleFeedScrollUpdate(scrollView);
+    if (!decelerate) FQXHandleFeedScrollUpdate(scrollView, YES);
 }
 
 #pragma mark - TikTok-Style Two-Finger Spread/Pinch Pure Clean Screen (Session-Persistent Across Swipes)
@@ -8709,6 +15085,7 @@ static void FQXApplyPinchPureCleanSharedChrome(UIView *control, BOOL enterClean)
     if ([tabHeader isKindOfClass:UIView.class]) [sharedViews addObject:tabHeader];
     if ([seriesHeader isKindOfClass:UIView.class]) [sharedViews addObject:seriesHeader];
     if ([dock isKindOfClass:UIView.class]) {
+        if (enterClean) [[FQXFeedDockPanController shared] cancelActivePan];
         [sharedViews addObject:dock];
         for (UIView *sib in dock.superview.subviews) {
             if ([sib isKindOfClass:FQXDetachedDockButtonView.class]) [sharedViews addObject:sib];
@@ -9008,18 +15385,51 @@ static const char FQXK_FQXDramaSavedTitleOrigAttrKey = 0;
 #define FQXDramaSavedTitleOrigAttrKey ((const void *)&FQXK_FQXDramaSavedTitleOrigAttrKey)
 static const char FQXK_FQXDramaSavedTitleStrippedKey = 0;
 #define FQXDramaSavedTitleStrippedKey ((const void *)&FQXK_FQXDramaSavedTitleStrippedKey)
-static const char FQXK_FQXDramaSavedBadgeShiftFrameKey = 0;
-#define FQXDramaSavedBadgeShiftFrameKey ((const void *)&FQXK_FQXDramaSavedBadgeShiftFrameKey)
-static const char FQXK_FQXDramaBadgeShiftedKey = 0;
-#define FQXDramaBadgeShiftedKey ((const void *)&FQXK_FQXDramaBadgeShiftedKey)
-static const char FQXK_FQXDramaTitleDropBaseTyKey = 0;
-#define FQXDramaTitleDropBaseTyKey ((const void *)&FQXK_FQXDramaTitleDropBaseTyKey)
-static const char FQXK_FQXDramaTitleDropAppliedTyKey = 0;
-#define FQXDramaTitleDropAppliedTyKey ((const void *)&FQXK_FQXDramaTitleDropAppliedTyKey)
+static const char FQXK_FQXDramaBaseTransformKey = 0;
+#define FQXDramaBaseTransformKey ((const void *)&FQXK_FQXDramaBaseTransformKey)
+static const char FQXK_FQXDramaBadgeShiftTxKey = 0;
+#define FQXDramaBadgeShiftTxKey ((const void *)&FQXK_FQXDramaBadgeShiftTxKey)
+static const char FQXK_FQXDramaTitleDropTyKey = 0;
+#define FQXDramaTitleDropTyKey ((const void *)&FQXK_FQXDramaTitleDropTyKey)
+static const char FQXK_FQXDramaProgressDockTyKey = 0;
+#define FQXDramaProgressDockTyKey ((const void *)&FQXK_FQXDramaProgressDockTyKey)
+static const char FQXK_FQXDramaProgressBalanceCacheKey = 0;
+#define FQXDramaProgressBalanceCacheKey ((const void *)&FQXK_FQXDramaProgressBalanceCacheKey)
 static const char FQXK_FQXDramaInfoOverlaysDiagKey = 0;
 #define FQXDramaInfoOverlaysDiagKey ((const void *)&FQXK_FQXDramaInfoOverlaysDiagKey)
 static BOOL FQXDramaHideSeriesTagEnabled(void) {
     return [NSUserDefaults.standardUserDefaults boolForKey:@"FanqieX.DramaHideSeriesTag.1"];
+}
+
+static BOOL FQXDramaHideTitleEntryEnabled(void) {
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"FanqieX.DramaHideTitleEntry.1"];
+}
+
+static void FQXSetDramaTitleEntryHidden(UIView *container, BOOL hidden) {
+    FQXAudioSetHiddenTracked(FQXRawIvarObj(container, "_titleLabel"), hidden);
+    FQXAudioSetHiddenTracked(FQXRawIvarObj(container, "_arrowImageView"), hidden);
+}
+
+static void (*OrigDramaLeftContainerRender)(id, SEL);
+static void HookDramaLeftContainerRender(UIView *self, SEL cmd) {
+    // Restore stock visibility before the host renders a reused card.
+    FQXSetDramaTitleEntryHidden(self, NO);
+    OrigDramaLeftContainerRender(self, cmd);
+    if (FQXDramaHideTitleEntryEnabled()) FQXSetDramaTitleEntryHidden(self, YES);
+}
+
+static void (*OrigDramaLeftContainerTap)(id, SEL, UITapGestureRecognizer *);
+static void HookDramaLeftContainerTap(UIView *self, SEL cmd, UITapGestureRecognizer *tap) {
+    if (FQXDramaHideTitleEntryEnabled()) {
+        // The native card falls back to the title action outside the intro and comment regions.
+        CGPoint point = [tap locationInView:self];
+        SEL intro = sel_registerName("shouldTriggerIntroTapAtPoint:");
+        SEL comment = sel_registerName("shouldTriggerHotCommentTapAtPoint:");
+        BOOL (*matches)(id, SEL, CGPoint) = (void *)objc_msgSend;
+        if (!([self respondsToSelector:intro] && matches(self, intro, point)) &&
+            !([self respondsToSelector:comment] && matches(self, comment, point))) return;
+    }
+    OrigDramaLeftContainerTap(self, cmd, tap);
 }
 
 static BOOL FQXDramaHideTitleBadgeEnabled(void) {
@@ -9339,6 +15749,66 @@ static NSHashTable<UIView *> *FQXTrackedDramaAuthorViews(void) {
     return table;
 }
 
+static NSHashTable<UIView *> *FQXTrackedDramaProgressBalancedViews(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static void FQXSetDramaComposedOffset(UIView *view, const void *componentKey, CGFloat value) {
+    if (![view isKindOfClass:UIView.class] || !componentKey) return;
+    if (!isfinite(value)) value = 0.0;
+    NSValue *baseVal = objc_getAssociatedObject(view, FQXDramaBaseTransformKey);
+    if (!baseVal && fabs(value) < 1e-4) {
+        objc_setAssociatedObject(view, componentKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    CGAffineTransform base = baseVal ? baseVal.CGAffineTransformValue : view.transform;
+    if (!baseVal) {
+        objc_setAssociatedObject(view, FQXDramaBaseTransformKey, [NSValue valueWithCGAffineTransform:base], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    objc_setAssociatedObject(view, componentKey, (fabs(value) >= 1e-4) ? @(value) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSNumber *bTx = objc_getAssociatedObject(view, FQXDramaBadgeShiftTxKey);
+    NSNumber *dTy = objc_getAssociatedObject(view, FQXDramaTitleDropTyKey);
+    NSNumber *pTy = objc_getAssociatedObject(view, FQXDramaProgressDockTyKey);
+    CGFloat sumTx = bTx ? (CGFloat)bTx.doubleValue : 0.0;
+    CGFloat sumTy = (dTy ? (CGFloat)dTy.doubleValue : 0.0) + (pTy ? (CGFloat)pTy.doubleValue : 0.0);
+    if (fabs(sumTx) < 1e-4 && fabs(sumTy) < 1e-4) {
+        if (!CGAffineTransformEqualToTransform(view.transform, base)) {
+            view.transform = base;
+        }
+        objc_setAssociatedObject(view, FQXDramaBaseTransformKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        CGAffineTransform target = base;
+        target.tx += sumTx;
+        target.ty += sumTy;
+        CGAffineTransform cur = view.transform;
+        if (fabs(cur.a - target.a) > 1e-4 || fabs(cur.b - target.b) > 1e-4 ||
+            fabs(cur.c - target.c) > 1e-4 || fabs(cur.d - target.d) > 1e-4 ||
+            fabs(cur.tx - target.tx) > 0.15 || fabs(cur.ty - target.ty) > 0.15) {
+            view.transform = target;
+        }
+    }
+}
+
+static CGRect FQXDramaUntransformedRectInControl(UIView *view, UIView *control) {
+    if (![view isKindOfClass:UIView.class] || ![control isKindOfClass:UIView.class]) return CGRectZero;
+    CGRect r = [view convertRect:view.bounds toView:control];
+    CGFloat sumTx = 0.0, sumTy = 0.0;
+    for (UIView *cur = view; cur && cur != control; cur = cur.superview) {
+        NSNumber *bTx = objc_getAssociatedObject(cur, FQXDramaBadgeShiftTxKey);
+        NSNumber *dTy = objc_getAssociatedObject(cur, FQXDramaTitleDropTyKey);
+        NSNumber *pTy = objc_getAssociatedObject(cur, FQXDramaProgressDockTyKey);
+        if (bTx) sumTx += (CGFloat)bTx.doubleValue;
+        if (dTy) sumTy += (CGFloat)dTy.doubleValue;
+        if (pTy) sumTy += (CGFloat)pTy.doubleValue;
+    }
+    r.origin.x -= sumTx;
+    r.origin.y -= sumTy;
+    return r;
+}
+
 static BOOL FQXDramaClassShouldSkipInfoScan(UIView *view) {
     NSString *clsName = NSStringFromClass(view.class) ?: @"";
     return [clsName containsString:@"RightInteraction"] ||
@@ -9526,27 +15996,20 @@ static void FQXDramaRestoreTitleAttr(UIView *titleView) {
 
 static void FQXDramaRestoreTitleShift(UIView *view) {
     if (!view) return;
-    if ([objc_getAssociatedObject(view, FQXDramaBadgeShiftedKey) boolValue]) {
-        NSValue *savedF = objc_getAssociatedObject(view, FQXDramaSavedBadgeShiftFrameKey);
-        if (savedF) view.frame = savedF.CGRectValue;
-        objc_setAssociatedObject(view, FQXDramaBadgeShiftedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(view, FQXDramaSavedBadgeShiftFrameKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    FQXSetDramaComposedOffset(view, FQXDramaBadgeShiftTxKey, 0.0);
 }
 
 static void FQXDramaRestoreTitleDrop(UIView *view) {
     if (!view) return;
-    NSNumber *applied = objc_getAssociatedObject(view, FQXDramaTitleDropAppliedTyKey);
-    if (applied) {
-        NSNumber *base = objc_getAssociatedObject(view, FQXDramaTitleDropBaseTyKey);
-        CGFloat baseTy = base ? base.doubleValue : 0.0;
-        CGAffineTransform tf = view.transform;
-        if (fabs(tf.ty - applied.doubleValue) <= 1.5) {
-            tf.ty = baseTy;
-            view.transform = tf;
+    FQXSetDramaComposedOffset(view, FQXDramaTitleDropTyKey, 0.0);
+}
+
+static void FQXSuspendDramaProgressDockShiftForControl(UIView *control) {
+    if (![control isKindOfClass:UIView.class]) return;
+    for (UIView *v in FQXTrackedDramaProgressBalancedViews().allObjects) {
+        if (v.superview && [v isDescendantOfView:control]) {
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, 0.0);
         }
-        objc_setAssociatedObject(view, FQXDramaTitleDropBaseTyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(view, FQXDramaTitleDropAppliedTyKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
@@ -9577,6 +16040,8 @@ static void FQXResetDramaInfoOverlayStateForControl(UIView *control) {
             FQXDramaApplyTrackedHidden(v, FQXDramaAuthorHiddenByUsKey, NO, inPinch);
         }
     }
+    FQXSuspendDramaProgressDockShiftForControl(control);
+    objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 typedef struct {
@@ -9601,7 +16066,7 @@ static void FQXScanDramaInfoLabelsDepth(UIView *node,
         return;
     }
 
-    CGRect inCtrl = [node convertRect:node.bounds toView:control];
+    CGRect inCtrl = FQXDramaUntransformedRectInControl(node, control);
     if (depth > 0 && CGRectGetHeight(inCtrl) >= 10.0 && CGRectGetMaxY(inCtrl) >= ctrlH * 0.42 &&
         CGRectGetMinX(inCtrl) <= ctrlW * 0.72) {
         BOOL isTextLeaf = [node isKindOfClass:UILabel.class] ||
@@ -9619,7 +16084,7 @@ static void FQXScanDramaInfoLabelsDepth(UIView *node,
                 if (([t containsString:@"展开"] || [t containsString:@"热评"] ||
                      FQXDramaStringStartsWithEpisodePrefix(t)) &&
                     ![t containsString:@"观看完整"] && ![t containsString:@"选集"]) {
-                    if (!outRes->descLabel || CGRectGetMinY(inCtrl) < CGRectGetMinY([outRes->descLabel convertRect:outRes->descLabel.bounds toView:control])) {
+                    if (!outRes->descLabel || CGRectGetMinY(inCtrl) < CGRectGetMinY(FQXDramaUntransformedRectInControl(outRes->descLabel, control))) {
                         outRes->descLabel = node;
                     }
                     return;
@@ -9730,7 +16195,7 @@ static void FQXCollectDramaGenreTagLabelsDepth(UIView *node,
     if (node == titleLabel || node == descLabel) return;
     if (depth > 0 && FQXDramaClassShouldSkipInfoScan(node)) return;
 
-    CGRect inCtrl = [node convertRect:node.bounds toView:control];
+    CGRect inCtrl = FQXDramaUntransformedRectInControl(node, control);
     if ([node isKindOfClass:UILabel.class]) {
         UILabel *lbl = (UILabel *)node;
         NSString *t = lbl.text.length ? lbl.text : lbl.attributedText.string;
@@ -9758,6 +16223,158 @@ static void FQXCollectDramaGenreTagLabelsDepth(UIView *node,
 
     for (UIView *sub in node.subviews) {
         FQXCollectDramaGenreTagLabelsDepth(sub, control, titleLabel, descLabel, ctrlW, titleMaxY, descMinY, hasDesc, outLabels, depth + 1);
+    }
+}
+
+static BOOL FQXDramaIsForbiddenDropView(UIView *v,
+                                        UIView *control,
+                                        UIView *baseInfo,
+                                        UIView *descLabel,
+                                        UIView *railView,
+                                        UIView *aboveProg,
+                                        UIView *bookCard,
+                                        NSArray<UIView *> *tagTargets) {
+    if (![v isKindOfClass:UIView.class]) return YES;
+    if (v == control || v == baseInfo || v == descLabel ||
+        v == railView || v == aboveProg || v == bookCard) return YES;
+    if (descLabel && ([descLabel isDescendantOfView:v] || [v isDescendantOfView:descLabel])) return YES;
+    if (railView && [railView isDescendantOfView:v]) return YES;
+    if (aboveProg && ([aboveProg isDescendantOfView:v] || [v isDescendantOfView:aboveProg])) return YES;
+    for (UIView *tv in tagTargets) {
+        if (v == tv || [tv isDescendantOfView:v] || [v isDescendantOfView:tv]) return YES;
+    }
+    NSString *cn = NSStringFromClass(v.class) ?: @"";
+    if ([cn containsString:@"RightInteraction"] ||
+        [cn containsString:@"ProgressView"] ||
+        [cn containsString:@"PlayerBottomView"] ||
+        [cn containsString:@"BottomDistribution"] ||
+        [cn containsString:@"BottomInsertView"] ||
+        [cn containsString:@"Gradient"] ||
+        [cn containsString:@"FullScreen"] ||
+        [cn containsString:@"Fullscreen"] ||
+        [cn containsString:@"Loading"] ||
+        [cn containsString:@"Error"] ||
+        [cn containsString:@"Completion"] ||
+        [cn containsString:@"FastPlay"] ||
+        [cn containsString:@"BottomTips"] ||
+        [cn containsString:@"PlayTips"] ||
+        [cn containsString:@"BookCard"]) {
+        return YES;
+    }
+    if (FQXViewTreeContainsMediaSurface(v, 0)) return YES;
+    return NO;
+}
+
+static void FQXCollectDramaTitleRowCompanionsDepth(UIView *node,
+                                                   NSInteger depth,
+                                                   UIView *control,
+                                                   UIView *baseInfo,
+                                                   UIView *titleRow,
+                                                   UIView *titleLabel,
+                                                   UIView *descLabel,
+                                                   UIView *railView,
+                                                   UIView *aboveProg,
+                                                   UIView *bookCard,
+                                                   NSArray<UIView *> *tagTargets,
+                                                   CGFloat titleMinY,
+                                                   CGFloat titleMaxY,
+                                                   CGFloat ctrlW,
+                                                   NSMutableArray<UIView *> *dropCandidates) {
+    if (!node || depth > 6) return;
+    for (UIView *sub in node.subviews) {
+        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
+        if (sub.hidden || sub.alpha <= 0.01) continue;
+        if (sub == railView || sub == aboveProg || sub == bookCard || sub == descLabel) continue;
+        BOOL isTagTarget = NO;
+        BOOL containsTagTarget = NO;
+        for (UIView *tv in tagTargets) {
+            if (sub == tv || [sub isDescendantOfView:tv]) { isTagTarget = YES; break; }
+            if ([tv isDescendantOfView:sub]) { containsTagTarget = YES; }
+        }
+        if (isTagTarget) continue;
+        // Always recurse into containers that wrap titleLabel/descLabel/tagTargets (such as
+        // _leftContainerView) BEFORE applying leaf forbidden checks so left-side title badges
+        // ("上新") and trailing chevrons (">") inside shared containers are never pruned.
+        BOOL containsCore = [titleLabel isDescendantOfView:sub] ||
+                            (descLabel && [descLabel isDescendantOfView:sub]) ||
+                            (railView && [railView isDescendantOfView:sub]) ||
+                            (aboveProg && [aboveProg isDescendantOfView:sub]) ||
+                            containsTagTarget;
+        if (containsCore) {
+            FQXCollectDramaTitleRowCompanionsDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                                   railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
+            continue;
+        }
+        if (FQXDramaIsForbiddenDropView(sub, control, baseInfo, descLabel, railView, aboveProg, bookCard, tagTargets)) continue;
+        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+        if (FQXDramaViewIsTitleRowCompanion(CGRectGetMinX(sr), CGRectGetMinY(sr),
+                                            CGRectGetWidth(sr), CGRectGetHeight(sr),
+                                            titleMinY, titleMaxY, ctrlW)) {
+            [dropCandidates addObject:sub];
+        } else if (CGRectGetMaxY(sr) >= titleMinY - 18.0 && CGRectGetMinY(sr) <= titleMaxY + 18.0) {
+            FQXCollectDramaTitleRowCompanionsDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                                   railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
+        }
+    }
+}
+
+static void FQXCollectDramaAboveLeftStackDepth(UIView *node,
+                                               NSInteger depth,
+                                               UIView *control,
+                                               UIView *baseInfo,
+                                               UIView *titleRow,
+                                               UIView *titleLabel,
+                                               UIView *descLabel,
+                                               UIView *railView,
+                                               UIView *aboveProg,
+                                               UIView *bookCard,
+                                               NSArray<UIView *> *tagTargets,
+                                               CGFloat titleMinY,
+                                               CGFloat ctrlW,
+                                               NSMutableArray<UIView *> *dropCandidates) {
+    if (!node || depth > 6) return;
+    for (UIView *sub in node.subviews) {
+        if (sub == titleRow || [sub isDescendantOfView:titleRow]) continue;
+        if (sub.hidden || sub.alpha <= 0.01) continue;
+        if (sub == railView || sub == aboveProg || sub == bookCard || sub == descLabel) continue;
+        NSString *cn = NSStringFromClass(sub.class) ?: @"";
+        if ([cn containsString:@"RightInteraction"] ||
+            [cn containsString:@"ProgressView"] ||
+            [cn containsString:@"PlayerBottomView"] ||
+            [cn containsString:@"BottomDistribution"] ||
+            [cn containsString:@"BottomInsertView"] ||
+            [cn containsString:@"Gradient"] ||
+            [cn containsString:@"FullScreen"] ||
+            [cn containsString:@"Fullscreen"] ||
+            [cn containsString:@"Loading"] ||
+            [cn containsString:@"Error"] ||
+            [cn containsString:@"Completion"] ||
+            [cn containsString:@"FastPlay"] ||
+            [cn containsString:@"Tips"] ||
+            [cn containsString:@"BookCard"]) {
+            continue;
+        }
+        if (FQXViewTreeContainsMediaSurface(sub, 0)) continue;
+        BOOL containsCore = [titleLabel isDescendantOfView:sub] ||
+                            (descLabel && [descLabel isDescendantOfView:sub]) ||
+                            (railView && [railView isDescendantOfView:sub]) ||
+                            (aboveProg && [aboveProg isDescendantOfView:sub]);
+        if (containsCore) {
+            FQXCollectDramaAboveLeftStackDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                               railView, aboveProg, bookCard, tagTargets, titleMinY, ctrlW, dropCandidates);
+            continue;
+        }
+        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+        if (FQXDramaViewIsAboveTitleLeftStack(CGRectGetMinX(sr), CGRectGetMinY(sr),
+                                              CGRectGetWidth(sr), CGRectGetHeight(sr),
+                                              titleMinY, ctrlW)) {
+            if (!FQXDramaIsForbiddenDropView(sub, control, baseInfo, descLabel, railView, aboveProg, bookCard, tagTargets)) {
+                [dropCandidates addObject:sub];
+            }
+        } else if (CGRectGetMaxY(sr) >= titleMinY - 180.0 && CGRectGetMinY(sr) <= titleMinY + 24.0) {
+            FQXCollectDramaAboveLeftStackDepth(sub, depth + 1, control, baseInfo, titleRow, titleLabel, descLabel,
+                                               railView, aboveProg, bookCard, tagTargets, titleMinY, ctrlW, dropCandidates);
+        }
     }
 }
 
@@ -9842,6 +16459,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
 
     // 2. Drama Title Prefix Badge (上新 / 爆款 / 热播 / etc.)
     NSString *badgeMode = @"none";
+    NSMutableSet<UIView *> *activeShiftTargets = [NSMutableSet setWithCapacity:4];
     if (hideTitleBadge && res.titleLabel) {
         UIView *titleLbl = res.titleLabel;
         NSAttributedString *curAttr = FQXDramaAttributedTextOfView(titleLbl);
@@ -9866,17 +16484,15 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
         // Also check separate sibling badge view immediately to the left of titleLbl on the same row
         UIView *titleParent = titleLbl.superview;
         if (titleParent && titleParent != control) {
-            CGRect titleInParent = titleLbl.frame;
-            if ([objc_getAssociatedObject(titleLbl, FQXDramaBadgeShiftedKey) boolValue]) {
-                NSValue *sf = objc_getAssociatedObject(titleLbl, FQXDramaSavedBadgeShiftFrameKey);
-                if (sf) titleInParent = sf.CGRectValue;
-            }
-            CGFloat titleMidY = CGRectGetMidY(titleInParent);
-            CGFloat titleMinX = CGRectGetMinX(titleInParent);
+            CGRect titleRectInCtrl = FQXDramaUntransformedRectInControl(titleLbl, control);
+            CGFloat titleMidY = CGRectGetMidY(titleRectInCtrl);
+            CGFloat titleMinX = CGRectGetMinX(titleRectInCtrl);
+            CGFloat titleMaxX = CGRectGetMaxX(titleRectInCtrl);
             UIView *leftBadge = nil;
+            CGRect leftBadgeRect = CGRectZero;
             for (UIView *sib in titleParent.subviews) {
                 if (sib == titleLbl || [sib isDescendantOfView:titleLbl] || [titleLbl isDescendantOfView:sib]) continue;
-                CGRect sf = sib.frame;
+                CGRect sf = FQXDramaUntransformedRectInControl(sib, control);
                 CGFloat sw = CGRectGetWidth(sf);
                 CGFloat sh = CGRectGetHeight(sf);
                 if (sw < 14.0 || sw > 78.0 || sh < 12.0 || sh > 32.0) continue;
@@ -9886,6 +16502,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 BOOL isLeftOfTitle = (CGRectGetMaxX(sf) <= titleMinX + 8.0) && (CGRectGetMinX(sf) < titleMinX - 4.0);
                 if (isLeftOfTitle || FQXDramaIsKnownTitleBadgeToken(st)) {
                     leftBadge = sib;
+                    leftBadgeRect = sf;
                     break;
                 }
             }
@@ -9894,35 +16511,21 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 FQXDramaApplyTrackedHidden(leftBadge, FQXDramaTitleBadgeHiddenByUsKey, YES, inPinchClean);
                 badgeMode = @"sibling_view";
                 if (![titleParent isKindOfClass:UIStackView.class]) {
-                    CGFloat shiftX = titleMinX - CGRectGetMinX(leftBadge.frame);
+                    CGFloat shiftX = titleMinX - CGRectGetMinX(leftBadgeRect);
                     if (shiftX >= 12.0 && shiftX <= 92.0) {
-                        if (![objc_getAssociatedObject(titleLbl, FQXDramaBadgeShiftedKey) boolValue]) {
-                            objc_setAssociatedObject(titleLbl, FQXDramaSavedBadgeShiftFrameKey, [NSValue valueWithCGRect:titleLbl.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                        }
-                        CGRect tf = titleInParent;
-                        tf.origin.x -= shiftX;
-                        titleLbl.frame = tf;
-                        objc_setAssociatedObject(titleLbl, FQXDramaBadgeShiftedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        FQXSetDramaComposedOffset(titleLbl, FQXDramaBadgeShiftTxKey, -shiftX);
+                        [activeShiftTargets addObject:titleLbl];
                         [FQXTrackedDramaShiftedTitles() addObject:titleLbl];
                         // Shift any small trailing '>' chevron sibling on the same row left by the same delta
                         for (UIView *sib in titleParent.subviews) {
                             if (sib == titleLbl || sib == leftBadge) continue;
-                            CGRect sf = sib.frame;
-                            if ([objc_getAssociatedObject(sib, FQXDramaBadgeShiftedKey) boolValue]) {
-                                NSValue *sv = objc_getAssociatedObject(sib, FQXDramaSavedBadgeShiftFrameKey);
-                                if (sv) sf = sv.CGRectValue;
-                            }
+                            CGRect sf = FQXDramaUntransformedRectInControl(sib, control);
                             if (CGRectGetWidth(sf) <= 24.0 && CGRectGetHeight(sf) <= 28.0 &&
                                 fabs(CGRectGetMidY(sf) - titleMidY) <= 10.0 &&
-                                CGRectGetMinX(sf) >= CGRectGetMaxX(titleInParent) - 6.0 &&
-                                CGRectGetMinX(sf) <= CGRectGetMaxX(titleInParent) + 16.0) {
-                                if (![objc_getAssociatedObject(sib, FQXDramaBadgeShiftedKey) boolValue]) {
-                                    objc_setAssociatedObject(sib, FQXDramaSavedBadgeShiftFrameKey, [NSValue valueWithCGRect:sib.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                                }
-                                CGRect moved = sf;
-                                moved.origin.x -= shiftX;
-                                sib.frame = moved;
-                                objc_setAssociatedObject(sib, FQXDramaBadgeShiftedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                CGRectGetMinX(sf) >= titleMaxX - 6.0 &&
+                                CGRectGetMinX(sf) <= titleMaxX + 16.0) {
+                                FQXSetDramaComposedOffset(sib, FQXDramaBadgeShiftTxKey, -shiftX);
+                                [activeShiftTargets addObject:sib];
                                 [FQXTrackedDramaShiftedTitles() addObject:sib];
                             }
                         }
@@ -9930,10 +16533,16 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 }
             }
         }
+        for (UIView *v in FQXTrackedDramaShiftedTitles().allObjects) {
+            if (v.superview && [v isDescendantOfView:control] && ![activeShiftTargets containsObject:v]) {
+                FQXDramaRestoreTitleShift(v);
+            }
+        }
     }
 
     // 3. Genre / Season / Actor Tag Row (逆袭 / 都市日常 / 第2季 / 奇幻脑洞 / 演员...)
     NSUInteger hiddenGenreCount = 0;
+    NSMutableSet<UIView *> *activeDropTargets = [NSMutableSet setWithCapacity:8];
     if (hideGenreTags && res.titleLabel) {
         UIView *titleRow = res.titleLabel;
         if (titleRow.superview && titleRow.superview != control && titleRow.superview != baseInfo &&
@@ -9941,17 +16550,11 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
             (!res.descLabel || ![res.descLabel isDescendantOfView:titleRow.superview])) {
             titleRow = titleRow.superview;
         }
-        // Read titleRow geometry in control space WITHOUT our own temporary titleDrop offset
-        CGRect titleRectInCtrl = [titleRow convertRect:titleRow.bounds toView:control];
-        NSNumber *appliedDrop = objc_getAssociatedObject(titleRow, FQXDramaTitleDropAppliedTyKey);
-        NSNumber *baseDrop = objc_getAssociatedObject(titleRow, FQXDramaTitleDropBaseTyKey);
-        if (appliedDrop) {
-            CGFloat extraTy = appliedDrop.doubleValue - (baseDrop ? baseDrop.doubleValue : 0.0);
-            titleRectInCtrl.origin.y -= extraTy;
-        }
+        CGRect titleRectInCtrl = FQXDramaUntransformedRectInControl(titleRow, control);
+        CGFloat titleMinY = CGRectGetMinY(titleRectInCtrl);
         CGFloat titleMaxY = CGRectGetMaxY(titleRectInCtrl);
         BOOL hasDesc = (res.descLabel != nil);
-        CGFloat descMinY = hasDesc ? CGRectGetMinY([res.descLabel convertRect:res.descLabel.bounds toView:control]) : CGFLOAT_MAX;
+        CGFloat descMinY = hasDesc ? CGRectGetMinY(FQXDramaUntransformedRectInControl(res.descLabel, control)) : CGFLOAT_MAX;
 
         NSMutableArray<UIView *> *tagTargets = [NSMutableArray array];
         // First check known host tag-container properties on baseInfoView
@@ -9966,7 +16569,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
                 if (![cand isKindOfClass:UIView.class] || cand == titleRow || cand == res.titleLabel ||
                     cand == res.descLabel || [res.titleLabel isDescendantOfView:cand] ||
                     (res.descLabel && [res.descLabel isDescendantOfView:cand])) continue;
-                CGRect cf = [cand convertRect:cand.bounds toView:control];
+                CGRect cf = FQXDramaUntransformedRectInControl(cand, control);
                 if (CGRectGetHeight(cf) >= 14.0 && CGRectGetHeight(cf) <= 40.0 &&
                     CGRectGetMinY(cf) >= titleMaxY - 4.0 &&
                     (!hasDesc || CGRectGetMaxY(cf) <= descMinY + 6.0) &&
@@ -9984,7 +16587,7 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
             for (UIView *lbl in tagLabels) {
                 UIView *best = lbl;
                 for (UIView *cur = lbl.superview; cur && cur != control && cur != baseInfo; cur = cur.superview) {
-                    CGRect cf = [cur convertRect:cur.bounds toView:control];
+                    CGRect cf = FQXDramaUntransformedRectInControl(cur, control);
                     if (CGRectGetHeight(cf) < 14.0 || CGRectGetHeight(cf) > 40.0) break;
                     if (CGRectGetMinY(cf) < titleMaxY - 4.0) break;
                     if (hasDesc && CGRectGetMaxY(cf) > descMinY + 6.0) break;
@@ -10009,34 +16612,86 @@ static void FQXSyncDramaInfoOverlaysForControl(UIView *control) {
             CGFloat tagMinY = CGFLOAT_MAX, tagMaxY = -CGFLOAT_MAX;
             for (UIView *tView in tagTargets) {
                 if ([tView.superview isKindOfClass:UIStackView.class]) insideStack = YES;
-                CGRect tf = [tView convertRect:tView.bounds toView:control];
+                CGRect tf = FQXDramaUntransformedRectInControl(tView, control);
                 if (CGRectGetMinY(tf) < tagMinY) tagMinY = CGRectGetMinY(tf);
                 if (CGRectGetMaxY(tf) > tagMaxY) tagMaxY = CGRectGetMaxY(tf);
                 [FQXTrackedDramaGenreTags() addObject:tView];
                 FQXDramaApplyTrackedHidden(tView, FQXDramaGenreTagHiddenByUsKey, YES, inPinchClean);
                 hiddenGenreCount++;
             }
-            // Smoothly collapse vertical gap between title and synopsis when not inside a UIStackView
+            // Smoothly collapse vertical gap as ONE rigid unit: titleRow + same-row companions
+            // ("上新" badge, ">" chevron) + above-title left stack ("原著《...》 >", "弹").
+            CGFloat desiredDrop = (CGFloat)FQXDramaTitleDropCompute(hasDesc ? 1 : 0, titleMaxY, descMinY, tagMinY, tagMaxY);
             if (!insideStack && titleRow && ![titleRow.superview isKindOfClass:UIStackView.class] &&
-                tagMaxY > tagMinY) {
-                CGFloat desiredDrop = hasDesc
-                    ? (descMinY - titleMaxY - 7.0)
-                    : ((tagMaxY - tagMinY) + 6.0);
-                if (desiredDrop >= 14.0 && desiredDrop <= 38.0) {
-                    NSNumber *savedBase = objc_getAssociatedObject(titleRow, FQXDramaTitleDropBaseTyKey);
-                    CGFloat baseTy = savedBase ? savedBase.doubleValue : titleRow.transform.ty;
-                    if (!savedBase) {
-                        objc_setAssociatedObject(titleRow, FQXDramaTitleDropBaseTyKey, @(baseTy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                desiredDrop >= 6.0) {
+                NSMutableArray<UIView *> *dropCandidates = [NSMutableArray arrayWithCapacity:8];
+                UIView *leftContainer = [baseInfo isKindOfClass:UIView.class] ? FQXRawIvarObj(baseInfo, "_leftContainerView") : nil;
+                UIView *railView = FQXRawIvarObj(control, "_progressContainer") ?: FQXRawIvarObj(control, "_progressView");
+                UIView *aboveProg = FQXRawIvarObj(control, "_insertAboveProgressView") ?: FQXRawIvarObj(control, "_aboveProgressView");
+                UIView *bookCard = FQXRawIvarObj(control, "_bookCardView");
+
+                [dropCandidates addObject:titleRow];
+
+                // (a) Explicit title-row ivar companions on titleRow.superview / _leftContainerView
+                UIView *companionHosts[2] = { titleRow.superview, (leftContainer && leftContainer != titleRow.superview) ? leftContainer : nil };
+                const char *companionIvars[] = {
+                    "_arrowImageView", "_tagImageView", "_badgeView", "_prefixBadgeView",
+                    "_titleTagView", "_tagLabel", "_newTagView", "_hotTagView",
+                    "_newBadgeView", "_badgeLabel", "_tagBadgeView", "_leftTagView",
+                    "_statusTagView", "_cornerMarkView", "_titlePrefixView"
+                };
+                for (int hi = 0; hi < 2; ++hi) {
+                    UIView *host = companionHosts[hi];
+                    if (!host || host == control) continue;
+                    for (size_t ii = 0; ii < sizeof(companionIvars) / sizeof(*companionIvars); ++ii) {
+                        UIView *iv = FQXRawIvarObj(host, companionIvars[ii]);
+                        if (![iv isKindOfClass:UIView.class] || iv == titleRow || [iv isDescendantOfView:titleRow]) continue;
+                        if (FQXDramaIsForbiddenDropView(iv, control, baseInfo, res.descLabel, railView, aboveProg, bookCard, tagTargets) ||
+                            [res.titleLabel isDescendantOfView:iv]) continue;
+                        if (ii == 0) {
+                            [dropCandidates addObject:iv];
+                        } else if (!iv.hidden && iv.alpha > 0.01) {
+                            CGRect ir = FQXDramaUntransformedRectInControl(iv, control);
+                            if (FQXDramaViewIsTitleRowCompanion(CGRectGetMinX(ir), CGRectGetMinY(ir),
+                                                                CGRectGetWidth(ir), CGRectGetHeight(ir),
+                                                                titleMinY, titleMaxY, ctrlW)) {
+                                [dropCandidates addObject:iv];
+                            }
+                        }
                     }
-                    CGFloat targetTy = baseTy + desiredDrop;
-                    CGAffineTransform tf = titleRow.transform;
-                    if (fabs(tf.ty - targetTy) > 0.5) {
-                        tf.ty = targetTy;
-                        titleRow.transform = tf;
-                    }
-                    objc_setAssociatedObject(titleRow, FQXDramaTitleDropAppliedTyKey, @(targetTy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                    [FQXTrackedDramaDroppedTitles() addObject:titleRow];
                 }
+
+                // (b) Structural same-row companions ("上新" pill, trailing ">" chevron, icons)
+                // Scan from control down to depth 6 (mirroring AboveLeftStack) so title-row badges
+                // in sibling containers or deeper wrappers never remain stranded above the dropped title.
+                FQXCollectDramaTitleRowCompanionsDepth(control, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
+                                                       railView, aboveProg, bookCard, tagTargets, titleMinY, titleMaxY, ctrlW, dropCandidates);
+
+                // (c) Above-title left stack ("原著《...》 >" RcmdReason, "弹" Danmaku, AboveLeftContainer)
+                FQXCollectDramaAboveLeftStackDepth(control, 0, control, baseInfo, titleRow, res.titleLabel, res.descLabel,
+                                                   railView, aboveProg, bookCard, tagTargets, titleMinY, ctrlW, dropCandidates);
+
+                // (d) Deduplicate ancestor/descendant so no view ever receives double dropTy
+                for (UIView *cand in dropCandidates) {
+                    BOOL coveredByAncestor = NO;
+                    for (UIView *other in dropCandidates) {
+                        if (other != cand && [cand isDescendantOfView:other]) {
+                            coveredByAncestor = YES;
+                            break;
+                        }
+                    }
+                    if (!coveredByAncestor) {
+                        FQXSetDramaComposedOffset(cand, FQXDramaTitleDropTyKey, desiredDrop);
+                        [activeDropTargets addObject:cand];
+                        [FQXTrackedDramaDroppedTitles() addObject:cand];
+                    }
+                }
+            }
+        }
+        // Restore dropTy on any previously dropped views inside control no longer in activeDropTargets (e.g. cell reuse)
+        for (UIView *v in FQXTrackedDramaDroppedTitles().allObjects) {
+            if (v.superview && [v isDescendantOfView:control] && ![activeDropTargets containsObject:v]) {
+                FQXDramaRestoreTitleDrop(v);
             }
         }
     }
@@ -10101,6 +16756,9 @@ static void FQXSyncDramaSeriesPillForControl(UIView *control) {
     if (![control isKindOfClass:UIView.class]) return;
     [FQXTrackedDramaSeriesControls() addObject:control];
     FQXSyncDramaInfoOverlaysForControl(control);
+    UIView *left = FQXRawIvarObj(FQXRawIvarObj(control, "_baseInfoView"), "_leftContainerView");
+    Class leftClass = objc_lookUpClass("SSShortVideoOutterMultiGenreFeedLeftContainerView");
+    if ([left isKindOfClass:leftClass]) FQXSetDramaTitleEntryHidden(left, FQXDramaHideTitleEntryEnabled());
     BOOL hide = FQXDramaHideSeriesTagEnabled();
     BOOL inPinchClean = [objc_getAssociatedObject(control, FQXPinchPureCleanActiveKey) boolValue];
     if (!hide) {
@@ -10231,11 +16889,472 @@ static void FQXRefreshAllDramaSeriesPills(void) {
     }
 }
 
+@interface FQXDramaProgressBalanceCache : NSObject
+@property(nonatomic, assign) BOOL valid;
+@property(nonatomic, assign) BOOL hasUpper;
+@property(nonatomic, assign) double trackTop;
+@property(nonatomic, assign) double trackBottom;
+@property(nonatomic, assign) double upperBottom;
+@property(nonatomic, assign) double ctrlMaxY;
+@property(nonatomic, weak) UIView *dockBar;
+@property(nonatomic, strong) NSHashTable<UIView *> *progressViews;
+@property(nonatomic, strong) NSHashTable<UIView *> *upperViews;
+@end
+
+@implementation FQXDramaProgressBalanceCache
+@end
+
+static BOOL FQXIsDramaProgressScrubbing(UIView *control, UIView *rail) {
+    UIGestureRecognizer *candidates[2] = {
+        rail ? (FQXRawIvarObj(rail, "_panGesture") ?: FQXObjGet(rail, "panGesture")) : nil,
+        control ? (FQXRawIvarObj(control, "_progressPanGesture") ?: FQXObjGet(control, "progressPanGesture")) : nil
+    };
+    for (int i = 0; i < 2; ++i) {
+        UIGestureRecognizer *gr = candidates[i];
+        if ([gr isKindOfClass:UIGestureRecognizer.class] &&
+            (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged)) {
+            return YES;
+        }
+    }
+    if ([rail isKindOfClass:UIView.class]) {
+        for (UIGestureRecognizer *gr in rail.gestureRecognizers) {
+            if ([gr isKindOfClass:UIPanGestureRecognizer.class] &&
+                (gr.state == UIGestureRecognizerStateBegan || gr.state == UIGestureRecognizerStateChanged)) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static CGFloat FQXComputeNormalizedDockTopInControl(UIView *control, UIWindow *win, CGFloat dockWinY) {
+    UIScrollView *scroll = nil;
+    UIView *cell = nil;
+    Class playerCellCls = objc_lookUpClass("FQVShortVideoPlayerCellView");
+    for (UIView *cur = control.superview; cur; cur = cur.superview) {
+        if (!cell && ([cur isKindOfClass:UICollectionViewCell.class] ||
+                      [cur isKindOfClass:UITableViewCell.class] ||
+                      (playerCellCls && [cur isKindOfClass:playerCellCls]))) {
+            cell = cur;
+        }
+        if ([cur isKindOfClass:UICollectionView.class] || [cur isKindOfClass:UITableView.class]) {
+            scroll = (UIScrollView *)cur;
+            break;
+        }
+    }
+    if (scroll && cell) {
+        CGFloat viewportWinY = CGRectGetMinY([scroll convertRect:scroll.bounds toView:win]);
+        CGFloat ctrlInCellY = CGRectGetMinY([control convertRect:control.bounds toView:cell]);
+        return (CGFloat)FQXProgressDockPageTop(dockWinY,
+                                               viewportWinY,
+                                               ctrlInCellY,
+                                               CGRectGetMinY(cell.bounds),
+                                               CGRectGetMinY(control.bounds));
+    }
+    return [control convertPoint:CGPointMake(0.0, dockWinY) fromView:win].y;
+}
+
+static BOOL FQXScanDramaTrackSubviewDepth(UIView *node,
+                                          NSInteger depth,
+                                          UIView *control,
+                                          CGFloat railW,
+                                          CGRect *outRect) {
+    if (!node || depth > 3) return NO;
+    for (UIView *sub in node.subviews) {
+        if (sub.hidden || sub.alpha <= 0.01) continue;
+        CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+        if (CGRectGetWidth(sr) >= railW * 0.45 && CGRectGetHeight(sr) >= 1.0 && CGRectGetHeight(sr) <= 8.0) {
+            if (outRect) *outRect = sr;
+            return YES;
+        }
+        if (FQXScanDramaTrackSubviewDepth(sub, depth + 1, control, railW, outRect)) return YES;
+    }
+    return NO;
+}
+
+static void FQXScanDramaUpperGlassDepth(UIView *node,
+                                        NSInteger depth,
+                                        UIView *control,
+                                        CGFloat trackTop,
+                                        BOOL *foundGlass,
+                                        CGFloat *bestGlassBottom,
+                                        BOOL *foundContent,
+                                        CGFloat *bestContentBottom) {
+    if (!node || depth > 6) return;
+    if (node.hidden || node.alpha <= 0.01) return;
+    CGRect r = FQXDramaUntransformedRectInControl(node, control);
+    CGFloat w = CGRectGetWidth(r);
+    CGFloat h = CGRectGetHeight(r);
+    CGFloat maxY = CGRectGetMaxY(r);
+    if (w >= 96.0 && h >= 22.0 && h <= 64.0 &&
+        maxY <= trackTop + 6.0 && maxY >= trackTop - 64.0) {
+        if ([node isKindOfClass:UIVisualEffectView.class]) {
+            if (maxY > *bestGlassBottom) {
+                *bestGlassBottom = maxY;
+                *foundGlass = YES;
+            }
+        } else if (depth > 0 && ([node isKindOfClass:UIButton.class] ||
+                                 node.layer.cornerRadius >= 8.0 ||
+                                 (node.backgroundColor && CGColorGetAlpha(node.backgroundColor.CGColor) > 0.02))) {
+            if (maxY > *bestContentBottom) {
+                *bestContentBottom = maxY;
+                *foundContent = YES;
+            }
+        }
+    }
+    for (UIView *sub in node.subviews) {
+        FQXScanDramaUpperGlassDepth(sub, depth + 1, control, trackTop, foundGlass, bestGlassBottom, foundContent, bestContentBottom);
+    }
+}
+
+static BOOL FQXFindVisibleDramaTrackInControl(UIView *control, BOOL isOuter, UIView **outRail, CGRect *outTrackRect) {
+    if (outRail) *outRail = nil;
+    if (outTrackRect) *outTrackRect = CGRectZero;
+    UIView *rail = isOuter
+        ? (FQXRawIvarObj(control, "_progressView") ?: FQXObjGet(control, "progressView"))
+        : (FQXRawIvarObj(control, "_progressContainer") ?: FQXObjGet(control, "progressContainer"));
+    if (![rail isKindOfClass:UIView.class] || rail.hidden || rail.alpha <= 0.01) return NO;
+    CGFloat railW = CGRectGetWidth(rail.bounds);
+    if (railW < 80.0 || CGRectGetHeight(rail.bounds) <= 0.5) return NO;
+    if (outRail) *outRail = rail;
+
+    // 1. Verified outer progress bar metric selectors (matches AlignedGlass.m FQHDramaSpacing178R2)
+    Class outerProgCls = objc_lookUpClass("SSShortVideoOutterMultiGenreProgressView");
+    if (outerProgCls && [rail isKindOfClass:outerProgCls]) {
+        SEL wSel = sel_registerName("progressBgWidth");
+        SEL hSel = sel_registerName("progressBarHeight");
+        SEL ySel = sel_registerName("progressBarYWithHeight:");
+        Method mw = class_getInstanceMethod(object_getClass(rail), wSel);
+        Method mh = class_getInstanceMethod(object_getClass(rail), hSel);
+        Method my = class_getInstanceMethod(object_getClass(rail), ySel);
+        if (mw && mh && my &&
+            strcmp(method_getTypeEncoding(mw), "d16@0:8") == 0 &&
+            strcmp(method_getTypeEncoding(mh), "d16@0:8") == 0 &&
+            strcmp(method_getTypeEncoding(my), "d24@0:8d16") == 0) {
+            double bw = ((double (*)(id, SEL))objc_msgSend)(rail, wSel);
+            double bh = ((double (*)(id, SEL))objc_msgSend)(rail, hSel);
+            double by = ((double (*)(id, SEL, double))objc_msgSend)(rail, ySel, bh);
+            if (isfinite(bw) && isfinite(bh) && isfinite(by) && bw >= railW * 0.45 && bh > 0.5 && bh <= 8.0) {
+                CGRect railRectInCtrl = FQXDramaUntransformedRectInControl(rail, control);
+                CGRect localConverted = [rail convertRect:CGRectMake(16.0, by, bw, bh) toView:control];
+                CGRect rawRailConverted = [rail convertRect:rail.bounds toView:control];
+                localConverted.origin.x += (railRectInCtrl.origin.x - rawRailConverted.origin.x);
+                localConverted.origin.y += (railRectInCtrl.origin.y - rawRailConverted.origin.y);
+                if (outTrackRect) *outTrackRect = localConverted;
+                return YES;
+            }
+        }
+    }
+
+    // 2. Named background track subviews (FQVShortVideoProgressView)
+    UIView *namedTracks[2] = {
+        FQXObjGet(rail, "customizedProgressBarBackgroundView"),
+        FQXObjGet(rail, "progressBarBackgroundView")
+    };
+    for (int i = 0; i < 2; ++i) {
+        UIView *tv = namedTracks[i];
+        if (![tv isKindOfClass:UIView.class] || tv.hidden || tv.alpha <= 0.01) continue;
+        CGRect tr = FQXDramaUntransformedRectInControl(tv, control);
+        if (CGRectGetWidth(tr) >= railW * 0.45 && CGRectGetHeight(tr) >= 1.0 && CGRectGetHeight(tr) <= 8.0) {
+            if (outTrackRect) *outTrackRect = tr;
+            return YES;
+        }
+    }
+
+    // 3. Structural scan inside rail (depth <= 3) for wide thin horizontal track bar
+    CGRect foundRect = CGRectZero;
+    if (FQXScanDramaTrackSubviewDepth(rail, 0, control, railW, &foundRect)) {
+        if (outTrackRect) *outTrackRect = foundRect;
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL FQXFindVisibleUpperBottomInControl(UIView *control, BOOL isOuter, CGFloat trackTop,
+                                               UIView **outUpperEntry, CGFloat *outUpperBottom) {
+    if (outUpperEntry) *outUpperEntry = nil;
+    if (outUpperBottom) *outUpperBottom = 0.0;
+    UIView *entry = isOuter
+        ? (FQXRawIvarObj(control, "_aboveProgressView") ?: FQXObjGet(control, "aboveProgressView"))
+        : (FQXRawIvarObj(control, "_insertAboveProgressView") ?: FQXObjGet(control, "insertAboveProgressView"));
+    if (![entry isKindOfClass:UIView.class] || entry.hidden || entry.alpha <= 0.01) return NO;
+    CGRect entryRect = FQXDramaUntransformedRectInControl(entry, control);
+    if (CGRectGetWidth(entryRect) < 60.0 || CGRectGetHeight(entryRect) < 16.0) return NO;
+
+    BOOL foundGlass = NO;
+    CGFloat bestGlassBottom = -CGFLOAT_MAX;
+    BOOL foundContent = NO;
+    CGFloat bestContentBottom = -CGFLOAT_MAX;
+    FQXScanDramaUpperGlassDepth(entry, 0, control, trackTop, &foundGlass, &bestGlassBottom, &foundContent, &bestContentBottom);
+
+    if (foundGlass) {
+        if (outUpperEntry) *outUpperEntry = entry;
+        if (outUpperBottom) *outUpperBottom = bestGlassBottom;
+        return YES;
+    }
+    if (foundContent) {
+        if (outUpperEntry) *outUpperEntry = entry;
+        if (outUpperBottom) *outUpperBottom = bestContentBottom;
+        return YES;
+    }
+    if (CGRectGetHeight(entryRect) >= 22.0 && CGRectGetHeight(entryRect) <= 68.0 &&
+        CGRectGetMaxY(entryRect) <= trackTop + 6.0 && CGRectGetMaxY(entryRect) >= trackTop - 54.0) {
+        BOOL hasVisibleChild = NO;
+        for (UIView *sub in entry.subviews) {
+            if (!sub.hidden && sub.alpha > 0.01 &&
+                CGRectGetWidth(sub.bounds) > 20.0 && CGRectGetHeight(sub.bounds) > 10.0) {
+                hasVisibleChild = YES;
+                break;
+            }
+        }
+        if (hasVisibleChild) {
+            if (outUpperEntry) *outUpperEntry = entry;
+            if (outUpperBottom) *outUpperBottom = CGRectGetMaxY(entryRect);
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static NSInteger gFQXDramaProgressLayoutDepth = 0;
+
+static void FQXApplyDramaProgressBalanceSolution(UIView *control, FQXDramaProgressBalanceCache *cache, CGFloat dockTopInCtrl) {
+    if (!control || !cache || !cache.valid) return;
+    UIWindow *win = control.window;
+    CGFloat safeBottom = win ? win.safeAreaInsets.bottom : 0.0;
+    CGFloat safeBottomLimit = 0.0;
+    if (win) {
+        CGFloat winSafeBottomLimit = (CGFloat)FQXProgressSafeBottomInWindow(CGRectGetMaxY(win.bounds), safeBottom);
+        safeBottomLimit = FQXComputeNormalizedDockTopInControl(control, win, winSafeBottomLimit);
+    } else {
+        safeBottomLimit = (CGFloat)cache.ctrlMaxY - MAX(safeBottom * 0.55, 16.0);
+    }
+    FQXDramaProgressDockLayout sol = FQXSolveDramaProgressDockLayout(cache.trackTop,
+                                                                     cache.trackBottom,
+                                                                     (double)dockTopInCtrl,
+                                                                     (double)safeBottomLimit,
+                                                                     cache.hasUpper ? 1 : 0,
+                                                                     cache.upperBottom);
+    if (!sol.valid) return;
+    BOOL needsOverflowBelowControl = (sol.progressShiftY > 0.5 || sol.upperShiftY > 0.5);
+    if (needsOverflowBelowControl && control.clipsToBounds) {
+        control.clipsToBounds = NO;
+    }
+    for (UIView *v in cache.progressViews) {
+        if (v.superview) {
+            if (needsOverflowBelowControl) {
+                for (UIView *anc = v.superview; anc && anc != control; anc = anc.superview) {
+                    if (anc.clipsToBounds) anc.clipsToBounds = NO;
+                }
+            }
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, (CGFloat)sol.progressShiftY);
+            [FQXTrackedDramaProgressBalancedViews() addObject:v];
+        }
+    }
+    for (UIView *v in cache.upperViews) {
+        if (v.superview) {
+            if (needsOverflowBelowControl) {
+                for (UIView *anc = v.superview; anc && anc != control; anc = anc.superview) {
+                    if (anc.clipsToBounds) anc.clipsToBounds = NO;
+                }
+            }
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, (CGFloat)sol.upperShiftY);
+            [FQXTrackedDramaProgressBalancedViews() addObject:v];
+        }
+    }
+}
+
+static void FQXSyncDramaProgressDockBalanceForControl(UIView *control) {
+    if (![control isKindOfClass:UIView.class] || !control.window) return;
+    UIWindow *win = control.window;
+    CGFloat ctrlW = CGRectGetWidth(control.bounds);
+    CGFloat ctrlH = CGRectGetHeight(control.bounds);
+    if (ctrlW < 180.0 || ctrlH < 320.0 || CGRectGetWidth(win.bounds) >= CGRectGetHeight(win.bounds)) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    id player = FQXObjGet(control, "vPlayer");
+    if (player && FQXBoolGet(player, "isFullScreen", NO)) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+
+    UIView *dockBar = FQXFindDramaDockForControl(control);
+    CGFloat dockWinY = 0.0;
+    if (!dockBar || !FQXLiveDockTopInWindowForBar(dockBar, &dockWinY)) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+
+    Class outerCls = objc_lookUpClass("SSShortVideoOutterMultiGenreFeedControlView");
+    BOOL isOuter = (outerCls && [control isKindOfClass:outerCls]);
+    UIView *rail = nil;
+    CGRect trackRect = CGRectZero;
+    if (!FQXFindVisibleDramaTrackInControl(control, isOuter, &rail, &trackRect) || !rail) {
+        FQXSuspendDramaProgressDockShiftForControl(control);
+        objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (FQXIsDramaProgressScrubbing(control, rail)) return;
+
+    UIView *upperEntry = nil;
+    CGFloat upperBottom = 0.0;
+    BOOL hasUpper = FQXFindVisibleUpperBottomInControl(control, isOuter, CGRectGetMinY(trackRect), &upperEntry, &upperBottom);
+
+    NSHashTable<UIView *> *progSet = [NSHashTable weakObjectsHashTable];
+    [progSet addObject:rail];
+    UIView *floatView = FQXRawIvarObj(control, "_progressFloatView") ?: FQXObjGet(control, "progressFloatView");
+    if ([floatView isKindOfClass:UIView.class] && floatView != rail && ![floatView isDescendantOfView:rail]) {
+        [progSet addObject:floatView];
+    }
+
+    NSMutableArray<UIView *> *upperRaw = [NSMutableArray arrayWithCapacity:8];
+    if (upperEntry && upperEntry != rail && ![rail isDescendantOfView:upperEntry]) {
+        [upperRaw addObject:upperEntry];
+    }
+    UIView *baseInfo = FQXRawIvarObj(control, "_baseInfoView") ?: FQXObjGet(control, "baseInfoView");
+    if ([baseInfo isKindOfClass:UIView.class] && baseInfo != rail && ![rail isDescendantOfView:baseInfo]) {
+        CGRect br = FQXDramaUntransformedRectInControl(baseInfo, control);
+        if (CGRectGetHeight(br) <= ctrlH * 0.72) {
+            [upperRaw addObject:baseInfo];
+        } else {
+            for (UIView *sub in baseInfo.subviews) {
+                if (sub == rail || [rail isDescendantOfView:sub] || sub == floatView) continue;
+                NSString *scn = NSStringFromClass(sub.class) ?: @"";
+                if ([scn containsString:@"Gradient"] || [scn containsString:@"ProgressView"]) continue;
+                CGRect sr = FQXDramaUntransformedRectInControl(sub, control);
+                if (CGRectGetMaxY(sr) >= ctrlH * 0.40 && CGRectGetMinY(sr) >= ctrlH * 0.20) {
+                    [upperRaw addObject:sub];
+                }
+            }
+        }
+    }
+    const char *extraUpperIvars[] = { "_bookCardView", "_insertBelowVideoInfoContainerView" };
+    for (size_t i = 0; i < sizeof(extraUpperIvars) / sizeof(*extraUpperIvars); ++i) {
+        UIView *ev = FQXRawIvarObj(control, extraUpperIvars[i]);
+        if ([ev isKindOfClass:UIView.class] && ev != rail && ![rail isDescendantOfView:ev]) {
+            [upperRaw addObject:ev];
+        }
+    }
+    for (UIView *sub in control.subviews) {
+        if (sub == rail || sub == floatView || [rail isDescendantOfView:sub]) continue;
+        NSString *cn = NSStringFromClass(sub.class) ?: @"";
+        if ([cn containsString:@"RightInteraction"]) {
+            [upperRaw addObject:sub];
+        }
+    }
+
+    // Deduplicate ancestor/descendant across upperRaw and ensure disjoint from progSet
+    NSHashTable<UIView *> *upperSet = [NSHashTable weakObjectsHashTable];
+    for (UIView *cand in upperRaw) {
+        if ([progSet containsObject:cand]) continue;
+        BOOL dup = NO;
+        for (UIView *other in upperRaw) {
+            if (other != cand && [cand isDescendantOfView:other]) {
+                dup = YES;
+                break;
+            }
+        }
+        if (!dup) [upperSet addObject:cand];
+    }
+
+    // Restore dockTy on any stale views inside control no longer in progSet or upperSet
+    for (UIView *v in FQXTrackedDramaProgressBalancedViews().allObjects) {
+        if (v.superview && [v isDescendantOfView:control] &&
+            ![progSet containsObject:v] && ![upperSet containsObject:v]) {
+            FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, 0.0);
+        }
+    }
+
+    FQXDramaProgressBalanceCache *cache = [FQXDramaProgressBalanceCache new];
+    cache.valid = YES;
+    cache.hasUpper = hasUpper;
+    cache.trackTop = CGRectGetMinY(trackRect);
+    cache.trackBottom = CGRectGetMaxY(trackRect);
+    cache.upperBottom = upperBottom;
+    cache.ctrlMaxY = CGRectGetMaxY(control.bounds);
+    cache.dockBar = dockBar;
+    cache.progressViews = progSet;
+    cache.upperViews = upperSet;
+    objc_setAssociatedObject(control, FQXDramaProgressBalanceCacheKey, cache, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    CGFloat dockTopInCtrl = FQXComputeNormalizedDockTopInControl(control, win, dockWinY);
+    FQXApplyDramaProgressBalanceSolution(control, cache, dockTopInCtrl);
+}
+
+static void FQXNotifyDramaControlsOfDockTopChange(UIView *bar) {
+    if (![bar isKindOfClass:UIView.class] || !bar.window) return;
+    CGFloat dockWinY = 0.0;
+    if (!FQXLiveDockTopInWindowForBar(bar, &dockWinY)) return;
+    UIWindow *win = bar.window;
+    for (UIView *ctrl in FQXTrackedDramaSeriesControls().allObjects) {
+        if (!ctrl.window || ctrl.window != win || ctrl.hidden) continue;
+        FQXDramaProgressBalanceCache *cache = objc_getAssociatedObject(ctrl, FQXDramaProgressBalanceCacheKey);
+        if (!cache || !cache.valid || cache.dockBar != bar) continue;
+        UIView *rail = cache.progressViews.anyObject;
+        if (FQXIsDramaProgressScrubbing(ctrl, rail)) continue;
+        CGFloat dockTopInCtrl = FQXComputeNormalizedDockTopInControl(ctrl, win, dockWinY);
+        FQXApplyDramaProgressBalanceSolution(ctrl, cache, dockTopInCtrl);
+    }
+}
+
+static UIView *FQXHitTestShiftedDramaProgressControl(UIView *control, CGPoint point, UIEvent *event) {
+    if (!control || control.hidden || control.alpha <= 0.01 || !control.userInteractionEnabled) return nil;
+    FQXDramaProgressBalanceCache *cache = objc_getAssociatedObject(control, FQXDramaProgressBalanceCacheKey);
+    if (!cache || !cache.valid) return nil;
+    // Only engage overflow hit-test when point is below control's own bounds (vacated Dock region in collapsed mode).
+    if (CGRectContainsPoint(control.bounds, point)) return nil;
+    for (UIView *v in cache.progressViews) {
+        if (!v.superview || v.hidden || v.alpha <= 0.01 || !v.userInteractionEnabled) continue;
+        CGPoint pInV = [v convertPoint:point fromView:control];
+        CGRect hitRect = CGRectInset(v.bounds, 0.0, -8.0);
+        if (CGRectContainsPoint(hitRect, pInV)) {
+            UIView *sub = [v hitTest:pInV withEvent:event];
+            return sub ?: v;
+        }
+    }
+    for (UIView *v in cache.upperViews) {
+        if (!v.superview || v.hidden || v.alpha <= 0.01 || !v.userInteractionEnabled) continue;
+        CGPoint pInV = [v convertPoint:point fromView:control];
+        if (CGRectContainsPoint(v.bounds, pInV)) {
+            UIView *sub = [v hitTest:pInV withEvent:event];
+            if (sub) return sub;
+        }
+    }
+    return nil;
+}
+
 static void (*OrigVPlayerLayoutForSeriesPill)(id, SEL);
 static void HookVPlayerLayoutForSeriesPill(UIView *self, SEL _cmd) {
+    BOOL outerPass = (gFQXDramaProgressLayoutDepth == 0);
+    if (outerPass) FQXSuspendDramaProgressDockShiftForControl(self);
+    gFQXDramaProgressLayoutDepth++;
     if (OrigVPlayerLayoutForSeriesPill) OrigVPlayerLayoutForSeriesPill(self, _cmd);
-    FQXSyncDramaSeriesPillForControl(self);
-    FQXSyncCellControlWithPinchSession(self);
+    gFQXDramaProgressLayoutDepth--;
+    if (outerPass) {
+        FQXSyncDramaSeriesPillForControl(self);
+        FQXSyncDramaProgressDockBalanceForControl(self);
+        FQXSyncCellControlWithPinchSession(self);
+        FQXSyncDramaGlassSubtree(self, 0);
+    }
+}
+
+static void (*OrigVPlayerSeriesLayoutForSeriesPill)(id, SEL);
+static void HookVPlayerSeriesLayoutForSeriesPill(UIView *self, SEL _cmd) {
+    BOOL outerPass = (gFQXDramaProgressLayoutDepth == 0);
+    if (outerPass) FQXSuspendDramaProgressDockShiftForControl(self);
+    gFQXDramaProgressLayoutDepth++;
+    if (OrigVPlayerSeriesLayoutForSeriesPill) OrigVPlayerSeriesLayoutForSeriesPill(self, _cmd);
+    gFQXDramaProgressLayoutDepth--;
+    if (outerPass) {
+        FQXSyncDramaSeriesPillForControl(self);
+        FQXSyncDramaProgressDockBalanceForControl(self);
+        FQXSyncCellControlWithPinchSession(self);
+        FQXSyncDramaGlassSubtree(self, 0);
+    }
 }
 
 static void (*OrigVPlayerWillDisplay)(id, SEL);
@@ -10244,7 +17363,12 @@ static void HookVPlayerWillDisplay(UIView *self, SEL _cmd) {
     FQXAttachDramaPinchIfNeeded(self);
     FQXFeatherDramaBottomGradientView(self);
     FQXSyncDramaSeriesPillForControl(self);
+    FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
+    if (FQXDramaDetailBackButtonMode() != FQXDramaDetailTopButtonVisible ||
+        FQXDramaDetailMoreButtonMode() != FQXDramaDetailTopButtonVisible) {
+        FQXRefreshAllDramaDetailTopButtons();
+    }
 }
 
 static void (*OrigVPlayerWillEndDisplay)(id, SEL);
@@ -10257,6 +17381,7 @@ static void HookVPlayerWillEndDisplay(UIView *self, SEL _cmd) {
 static void (*OrigVPlayerResetToRecycle)(id, SEL);
 static void HookVPlayerResetToRecycle(UIView *self, SEL _cmd) {
     FQXHandleCellControlDepart(self, NO);
+    FQXResetDramaInfoOverlayStateForControl(self);
     if (OrigVPlayerResetToRecycle) OrigVPlayerResetToRecycle(self, _cmd);
 }
 
@@ -10265,11 +17390,18 @@ static void HookVPlayerUpdateControlState(UIView *self, SEL _cmd) {
     if (OrigVPlayerUpdateControlState) OrigVPlayerUpdateControlState(self, _cmd);
     FQXSyncDramaSeriesPillForControl(self);
     FQXSyncCellControlWithPinchSession(self);
+    if (FQXDramaDetailBackButtonMode() != FQXDramaDetailTopButtonVisible ||
+        FQXDramaDetailMoreButtonMode() != FQXDramaDetailTopButtonVisible) {
+        FQXRefreshAllDramaDetailTopButtons();
+    }
 }
 
 static UIView *(*OrigVPlayerHitTest)(id, SEL, CGPoint, UIEvent *);
 static UIView *HookVPlayerHitTest(UIView *self, SEL cmd, CGPoint point, UIEvent *event) {
     UIView *hit = OrigVPlayerHitTest ? OrigVPlayerHitTest(self, cmd, point, event) : nil;
+    if (!hit) {
+        hit = FQXHitTestShiftedDramaProgressControl(self, point, event);
+    }
     if (!hit && FQXIsFeedPinchPureCleanActive(self) &&
         !self.hidden && self.alpha > 0.01 && self.userInteractionEnabled &&
         [self pointInside:point withEvent:event]) {
@@ -10370,10 +17502,12 @@ static void HookVPlayerDoubleTap(UIView *self, SEL cmd, id gesture) {
 
 static void (*OrigOuterControlLayout)(id, SEL);
 static void HookOuterControlLayout(UIView *self, SEL _cmd) {
+    FQXSuspendDramaProgressDockShiftForControl(self);
     if (OrigOuterControlLayout) OrigOuterControlLayout(self, _cmd);
     FQXAttachDramaPinchIfNeeded(self);
     FQXSyncOuterDoubleTapComment(self);
     FQXSyncDramaSeriesPillForControl(self);
+    FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
 }
 
@@ -10397,18 +17531,23 @@ static void HookOuterBindContent(UIView *self, SEL cmd, id model) {
     if (OrigOuterBindContent) OrigOuterBindContent(self, cmd, model);
     FQXAttachDramaPinchIfNeeded(self);
     FQXSyncDramaSeriesPillForControl(self);
+    FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
 }
 
 static void (*OrigOuterResetToRecycle)(id, SEL);
 static void HookOuterResetToRecycle(UIView *self, SEL cmd) {
     FQXHandleCellControlDepart(self, NO);
+    FQXResetDramaInfoOverlayStateForControl(self);
     if (OrigOuterResetToRecycle) OrigOuterResetToRecycle(self, cmd);
 }
 
 static UIView *(*OrigOuterHitTest)(id, SEL, CGPoint, UIEvent *);
 static UIView *HookOuterHitTest(UIView *self, SEL cmd, CGPoint point, UIEvent *event) {
     UIView *hit = OrigOuterHitTest ? OrigOuterHitTest(self, cmd, point, event) : nil;
+    if (!hit) {
+        hit = FQXHitTestShiftedDramaProgressControl(self, point, event);
+    }
     if (!hit && FQXIsFeedPinchPureCleanActive(self) &&
         !self.hidden && self.alpha > 0.01 && self.userInteractionEnabled &&
         [self pointInside:point withEvent:event]) {
@@ -10517,6 +17656,244 @@ static void HookSeriesFeedWillDisappear(UIViewController *self, SEL _cmd, BOOL a
     if (OrigSeriesFeedWillDisappear) OrigSeriesFeedWillDisappear(self, _cmd, animated);
 }
 
+#pragma mark - Short Drama Detail Top Navigation Buttons (< Back / ⋮ More) Toggles & Invisible Click-Through
+
+static const char FQXK_FQXDramaDetailBtnManagedKey = 0;
+#define FQXDramaDetailBtnManagedKey ((const void *)&FQXK_FQXDramaDetailBtnManagedKey)
+static const char FQXK_FQXDramaDetailBtnHidHiddenKey = 0;
+#define FQXDramaDetailBtnHidHiddenKey ((const void *)&FQXK_FQXDramaDetailBtnHidHiddenKey)
+static const char FQXK_FQXDramaDetailBtnHidTouchKey = 0;
+#define FQXDramaDetailBtnHidTouchKey ((const void *)&FQXK_FQXDramaDetailBtnHidTouchKey)
+static const char FQXK_FQXDramaDetailEmptyMaskKey = 0;
+#define FQXDramaDetailEmptyMaskKey ((const void *)&FQXK_FQXDramaDetailEmptyMaskKey)
+static const char FQXK_FQXDramaDetailSavedMaskKey = 0;
+#define FQXDramaDetailSavedMaskKey ((const void *)&FQXK_FQXDramaDetailSavedMaskKey)
+static const char FQXK_FQXDramaDetailCachedGlassKey = 0;
+#define FQXDramaDetailCachedGlassKey ((const void *)&FQXK_FQXDramaDetailCachedGlassKey)
+
+static NSHashTable<id> *FQXTrackedDramaNavBarComponents(void) {
+    static NSHashTable<id> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static NSHashTable<id> *FQXTrackedDramaMoreNavItems(void) {
+    static NSHashTable<id> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static void FQXSetLayerInvisiblePaintMask(UIView *view, BOOL invisible) {
+    if (![view isKindOfClass:UIView.class]) return;
+    CALayer *emptyMask = objc_getAssociatedObject(view, FQXDramaDetailEmptyMaskKey);
+    if (invisible) {
+        if (!emptyMask) {
+            emptyMask = [CALayer layer];
+            emptyMask.frame = CGRectZero;
+            objc_setAssociatedObject(view, FQXDramaDetailEmptyMaskKey, emptyMask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (view.layer.mask != emptyMask) {
+            if (view.layer.mask && !objc_getAssociatedObject(view, FQXDramaDetailSavedMaskKey)) {
+                objc_setAssociatedObject(view, FQXDramaDetailSavedMaskKey, view.layer.mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            view.layer.mask = emptyMask;
+        }
+    } else if (emptyMask) {
+        if (view.layer.mask == emptyMask) {
+            CALayer *saved = objc_getAssociatedObject(view, FQXDramaDetailSavedMaskKey);
+            view.layer.mask = [saved isKindOfClass:CALayer.class] ? saved : nil;
+        }
+        objc_setAssociatedObject(view, FQXDramaDetailSavedMaskKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, FQXDramaDetailEmptyMaskKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static BOOL FQXIsDramaDetailGlassBackingCandidate(UIView *v, UIButton *ownerButton) {
+    if (![v isKindOfClass:UIView.class]) return NO;
+    BOOL isVisualEffect = [v isKindOfClass:UIVisualEffectView.class];
+    BOOL isAlignedGlassBtn = ([v isKindOfClass:UIButton.class] && FQXIsAlignedDramaGlassButton((UIButton *)v));
+    BOOL isHiddenEmptyBtn = ([v isKindOfClass:UIButton.class] &&
+                             v.accessibilityElementsHidden && !v.isAccessibilityElement &&
+                             !((UIButton *)v).currentImage && !((UIButton *)v).currentTitle.length);
+    return FQXIsDramaDetailGlassBackingCandidateSpec(
+        (v == ownerButton) ? 1 : 0,
+        v.userInteractionEnabled ? 1 : 0,
+        isVisualEffect ? 1 : 0,
+        isAlignedGlassBtn ? 1 : 0,
+        isHiddenEmptyBtn ? 1 : 0) != 0;
+}
+
+static NSArray<UIView *> *FQXCollectDramaDetailButtonGlassViews(UIButton *button, UIView *navContainer) {
+    if (![button isKindOfClass:UIButton.class]) return @[];
+    NSHashTable<UIView *> *cached = objc_getAssociatedObject(button, FQXDramaDetailCachedGlassKey);
+    if (!cached) {
+        cached = [NSHashTable weakObjectsHashTable];
+        objc_setAssociatedObject(button, FQXDramaDetailCachedGlassKey, cached, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    UIView *trackedRef = FQXGetWeakAssocView(button, DramaSurfaceGlassRefKey);
+    if (FQXIsDramaDetailGlassBackingCandidate(trackedRef, button)) {
+        [cached addObject:trackedRef];
+    }
+    UIView *parent = button.superview;
+    UIView *glyph = button.imageView;
+    if (parent) {
+        for (NSLayoutConstraint *c in parent.constraints) {
+            id a = c.firstItem;
+            id b = c.secondItem;
+            UIView *cand = nil;
+            if ((b == button || b == glyph) && [a isKindOfClass:UIView.class]) {
+                cand = (UIView *)a;
+            } else if ((a == button || a == glyph) && [b isKindOfClass:UIView.class]) {
+                cand = (UIView *)b;
+            }
+            if (FQXIsDramaDetailGlassBackingCandidate(cand, button)) {
+                [cached addObject:cand];
+            }
+        }
+        NSArray<UIView *> *sibs = parent.subviews;
+        NSUInteger btnIdx = [sibs indexOfObjectIdenticalTo:button];
+        if (btnIdx != NSNotFound && btnIdx > 0) {
+            UIView *directBelow = sibs[btnIdx - 1];
+            if (FQXIsDramaDetailGlassBackingCandidate(directBelow, button)) {
+                [cached addObject:directBelow];
+            }
+        }
+        CGPoint bc = button.center;
+        for (UIView *sib in sibs) {
+            if (!FQXIsDramaDetailGlassBackingCandidate(sib, button)) continue;
+            CGFloat sw = CGRectGetWidth(sib.bounds), sh = CGRectGetHeight(sib.bounds);
+            if (sw >= 24.0 && sw <= 56.0 && sh >= 24.0 && sh <= 56.0 && fabs(sw - sh) <= 8.0) {
+                CGPoint sc = sib.center;
+                if (hypot(sc.x - bc.x, sc.y - bc.y) <= 36.0) {
+                    [cached addObject:sib];
+                }
+            }
+        }
+    }
+    for (UIView *sub in button.subviews) {
+        if (FQXIsDramaDetailGlassBackingCandidate(sub, button)) {
+            [cached addObject:sub];
+        }
+    }
+    if ([navContainer isKindOfClass:UIView.class] && navContainer != parent &&
+        CGRectGetWidth(navContainer.bounds) > 0.0 && CGRectGetWidth(navContainer.bounds) <= 80.0) {
+        for (UIView *sub in navContainer.subviews) {
+            if (FQXIsDramaDetailGlassBackingCandidate(sub, button)) {
+                [cached addObject:sub];
+            }
+        }
+    }
+    return cached.allObjects;
+}
+
+static void FQXApplyDramaDetailTopButtonMode(UIButton *button, UIView *navContainer, FQXDramaDetailTopButtonMode mode) {
+    if (![button isKindOfClass:UIButton.class]) return;
+    NSArray<UIView *> *glasses = FQXCollectDramaDetailButtonGlassViews(button, navContainer);
+    if (mode == FQXDramaDetailTopButtonVisible) {
+        if (objc_getAssociatedObject(button, FQXDramaDetailBtnManagedKey)) {
+            FQXSetLayerInvisiblePaintMask(button, NO);
+            if (objc_getAssociatedObject(button, FQXDramaDetailBtnHidHiddenKey)) {
+                objc_setAssociatedObject(button, FQXDramaDetailBtnHidHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (button.hidden) button.hidden = NO;
+            }
+            if (objc_getAssociatedObject(button, FQXDramaDetailBtnHidTouchKey)) {
+                objc_setAssociatedObject(button, FQXDramaDetailBtnHidTouchKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (!button.userInteractionEnabled) button.userInteractionEnabled = YES;
+            }
+            objc_setAssociatedObject(button, FQXDramaDetailBtnManagedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        for (UIView *glass in glasses) {
+            FQXSetLayerInvisiblePaintMask(glass, NO);
+            if (objc_getAssociatedObject(glass, FQXDramaDetailGlassHidKey)) {
+                objc_setAssociatedObject(glass, FQXDramaDetailGlassHidKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                BOOL shouldHide = button.hidden || button.imageView.hidden;
+                if (glass.hidden != shouldHide) glass.hidden = shouldHide;
+            }
+        }
+        return;
+    }
+
+    objc_setAssociatedObject(button, FQXDramaDetailBtnManagedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (mode == FQXDramaDetailTopButtonHiddenNoTap) {
+        FQXSetLayerInvisiblePaintMask(button, NO);
+        objc_setAssociatedObject(button, FQXDramaDetailBtnHidHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(button, FQXDramaDetailBtnHidTouchKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!button.hidden) button.hidden = YES;
+        if (button.userInteractionEnabled) button.userInteractionEnabled = NO;
+    } else if (mode == FQXDramaDetailTopButtonInvisibleKeepTap) {
+        // InvisibleKeepTap: render zero pixels of button + glass while keeping exact UIButton hit-testing active.
+        if (objc_getAssociatedObject(button, FQXDramaDetailBtnHidHiddenKey)) {
+            objc_setAssociatedObject(button, FQXDramaDetailBtnHidHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (button.hidden) button.hidden = NO;
+        }
+        if (objc_getAssociatedObject(button, FQXDramaDetailBtnHidTouchKey)) {
+            objc_setAssociatedObject(button, FQXDramaDetailBtnHidTouchKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (!button.userInteractionEnabled) button.userInteractionEnabled = YES;
+        }
+        if (!button.userInteractionEnabled) button.userInteractionEnabled = YES;
+        FQXSetLayerInvisiblePaintMask(button, YES);
+    }
+    for (UIView *glass in glasses) {
+        objc_setAssociatedObject(glass, FQXDramaDetailGlassHidKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!glass.hidden) glass.hidden = YES;
+        FQXSetLayerInvisiblePaintMask(glass, YES);
+    }
+}
+
+static void FQXSyncDramaDetailTopButtonsForNavComponent(id component) {
+    if (!component) return;
+    [FQXTrackedDramaNavBarComponents() addObject:component];
+    UIView *navBar = FQXObjGet(component, "navBar");
+    UIButton *backBtn = FQXObjGet(component, "backBtn");
+    if ([backBtn isKindOfClass:UIButton.class]) {
+        FQXApplyDramaDetailTopButtonMode(backBtn, navBar, FQXDramaDetailBackButtonMode());
+    }
+    FQXDramaDetailTopButtonMode moreMode = FQXDramaDetailMoreButtonMode();
+    UIButton *moreBtn = FQXObjGet(component, "moreBtn");
+    if ([moreBtn isKindOfClass:UIButton.class]) {
+        FQXApplyDramaDetailTopButtonMode(moreBtn, navBar, moreMode);
+    }
+    id rightItems = FQXObjGet(component, "navigationBarRightItems");
+    Class moreItemCls = objc_lookUpClass("FQVShortVideoMoreBtnNavBarItem");
+    if ([rightItems isKindOfClass:NSArray.class]) {
+        for (id item in (NSArray *)rightItems) {
+            if (moreItemCls && [item isKindOfClass:moreItemCls]) {
+                [FQXTrackedDramaMoreNavItems() addObject:item];
+                UIButton *itemMoreBtn = FQXObjGet(item, "moreBtn");
+                UIView *itemView = FQXObjGet(item, "view");
+                if ([itemMoreBtn isKindOfClass:UIButton.class]) {
+                    FQXApplyDramaDetailTopButtonMode(itemMoreBtn, itemView ?: navBar, moreMode);
+                }
+            }
+        }
+    }
+}
+
+static void FQXSyncDramaDetailTopButtonsForMoreItem(id item) {
+    if (!item) return;
+    [FQXTrackedDramaMoreNavItems() addObject:item];
+    UIButton *moreBtn = FQXObjGet(item, "moreBtn");
+    UIView *itemView = FQXObjGet(item, "view");
+    if ([moreBtn isKindOfClass:UIButton.class]) {
+        FQXApplyDramaDetailTopButtonMode(moreBtn, itemView, FQXDramaDetailMoreButtonMode());
+    }
+}
+
+static void FQXRefreshAllDramaDetailTopButtons(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshAllDramaDetailTopButtons(); });
+        return;
+    }
+    for (id comp in FQXTrackedDramaNavBarComponents().allObjects) {
+        FQXSyncDramaDetailTopButtonsForNavComponent(comp);
+    }
+    for (id item in FQXTrackedDramaMoreNavItems().allObjects) {
+        FQXSyncDramaDetailTopButtonsForMoreItem(item);
+    }
+}
+
 #pragma mark - Short Drama / Comic Episode Selection Sheet Module Purification (3 Switches)
 
 static NSHashTable<UIViewController *> *FQXTrackedEpisodeCompositeVCs(void) {
@@ -10582,12 +17959,30 @@ static void FQXRefreshAllEpisodePanels(void) {
         if ([cv isKindOfClass:UICollectionView.class]) [cv reloadData];
         [vc.view setNeedsLayout];
     }
+    FQXRefreshAllDramaEpisodeSheets();
 }
+
+static void FQXStyleDramaEpisodeSheetForVC(UIViewController *vc);
 
 static void (*OrigEpCompositeViewDidLoad)(id, SEL);
 static void HookEpCompositeViewDidLoad(UIViewController *self, SEL cmd) {
     if (OrigEpCompositeViewDidLoad) OrigEpCompositeViewDidLoad(self, cmd);
     [FQXTrackedEpisodeCompositeVCs() addObject:self];
+    FQXStyleDramaEpisodeSheetForVC(self);
+}
+
+static void (*OrigEpCompositeDidLayout)(id, SEL);
+static void HookEpCompositeDidLayout(UIViewController *self, SEL cmd) {
+    [FQXTrackedEpisodeCompositeVCs() addObject:self];
+    if (OrigEpCompositeDidLayout) OrigEpCompositeDidLayout(self, cmd);
+    FQXStyleDramaEpisodeSheetForVC(self);
+}
+
+static void (*OrigEpCompositeDidAppear)(id, SEL, BOOL);
+static void HookEpCompositeDidAppear(UIViewController *self, SEL cmd, BOOL animated) {
+    [FQXTrackedEpisodeCompositeVCs() addObject:self];
+    if (OrigEpCompositeDidAppear) OrigEpCompositeDidAppear(self, cmd, animated);
+    FQXStyleDramaEpisodeSheetForVC(self);
 }
 
 static BOOL (*OrigEpCompositeShowRelatedWorks)(id, SEL);
@@ -10701,6 +18096,33 @@ static void HookEpisodesVCLayout(UIViewController *self, SEL cmd) {
     [FQXTrackedEpisodesVCs() addObject:self];
     if (OrigEpisodesVCLayout) OrigEpisodesVCLayout(self, cmd);
     FQXSyncLegacyEpisodesPanelViews(self);
+    FQXStyleDramaEpisodeSheetForVC(self);
+}
+
+static void (*OrigEpisodesVCWillAppear)(id, SEL, BOOL);
+static void HookEpisodesVCWillAppear(UIViewController *self, SEL cmd, BOOL animated) {
+    [FQXTrackedEpisodesVCs() addObject:self];
+    if (OrigEpisodesVCWillAppear) OrigEpisodesVCWillAppear(self, cmd, animated);
+    FQXStyleDramaEpisodeSheetForVC(self);
+}
+
+static void (*OrigEpisodesVCDidAppear)(id, SEL, BOOL);
+static void HookEpisodesVCDidAppear(UIViewController *self, SEL cmd, BOOL animated) {
+    [FQXTrackedEpisodesVCs() addObject:self];
+    if (OrigEpisodesVCDidAppear) OrigEpisodesVCDidAppear(self, cmd, animated);
+    FQXStyleDramaEpisodeSheetForVC(self);
+}
+
+static void (*OrigEpSubVCLayout)(id, SEL);
+static void HookEpSubVCLayout(UIViewController *self, SEL cmd) {
+    if (OrigEpSubVCLayout) OrigEpSubVCLayout(self, cmd);
+    FQXStyleDramaEpisodeSheetForVC(self);
+}
+
+static void (*OrigSeriesSubVCLayout)(id, SEL);
+static void HookSeriesSubVCLayout(UIViewController *self, SEL cmd) {
+    if (OrigSeriesSubVCLayout) OrigSeriesSubVCLayout(self, cmd);
+    FQXStyleDramaEpisodeSheetForVC(self);
 }
 
 static void (*OrigEpisodesVCAddMoreRelated)(id, SEL);
@@ -12820,6 +20242,9 @@ static void FQXSyncMineContainerUniversal(UIView *container) {
     FQXSyncMineDirectTileHost(card);
 }
 
+static void FQXSyncMineRedDotsInShortcutCell(UICollectionViewCell *cell);
+static void FQXSyncMineRedDotsInSubtree(UIView *view, UIView *shortcutCard, BOOL hide, NSInteger depth);
+
 static void (*OrigScrollFoldLayout)(id, SEL);
 static void HookScrollFoldLayout(UIView *self, SEL _cmd) {
     if (OrigScrollFoldLayout) OrigScrollFoldLayout(self, _cmd);
@@ -12831,6 +20256,7 @@ static void HookScrollFoldLayout(UIView *self, SEL _cmd) {
         [FQXMineShortcutViewport applyToView:self enabled:clipEnabled];
         FQXMineViewportSyncInFlight = NO;
     }
+    FQXSyncMineRedDotsInSubtree(self, FQXMineShortcutCardForView(self) ?: self, FQXMineHideRedDotsEnabled(), 0);
 }
 
 static void (*OrigScrollFoldAttachView)(id, SEL, id, NSInteger);
@@ -12858,6 +20284,7 @@ static void HookMineShortcutCardLayout(UIView *self, SEL _cmd) {
         FQXSyncMineContainerUniversal(self);
         FQXMineViewportSyncInFlight = NO;
     }
+    FQXSyncMineRedDotsInSubtree(self, self, FQXMineHideRedDotsEnabled(), 0);
 }
 
 static void (*OrigMineCard1Layout)(id, SEL);
@@ -12869,6 +20296,7 @@ static void HookMineCard1Layout(UIView *self, SEL _cmd) {
         FQXSyncMineContainerUniversal(self);
         FQXMineViewportSyncInFlight = NO;
     }
+    FQXSyncMineRedDotsInSubtree(self, FQXMineShortcutCardForView(self), FQXMineHideRedDotsEnabled(), 0);
 }
 
 static void FQXSyncOwnerCollectionFromShortcutCell(UICollectionViewCell *self) {
@@ -13155,7 +20583,8 @@ static void HookMineFunCellLayoutForBadge(UICollectionViewCell *self, SEL _cmd) 
     if (OrigMineFunCellLayoutForBadge) OrigMineFunCellLayoutForBadge(self, _cmd);
     FQXSyncOwnerCollectionFromShortcutCell(self);
     FQXEnlargeMineShortcutButtonInCell(self, NO);
-    if (!FQXGlassEnabled()) return;
+    FQXSyncMineRedDotsInShortcutCell(self);
+    if (!FQXGlassEnabled() || FQXMineHideRedDotsEnabled()) return;
     UIView *content = self.contentView;
     if (!content) return;
     UIView *glyph = FQXObjGet(self, "image") ?: FQXObjGet(self, "productImage");
@@ -13186,6 +20615,7 @@ static void HookMineOrderCellLayout(UICollectionViewCell *self, SEL _cmd) {
     if (OrigMineOrderCellLayout) OrigMineOrderCellLayout(self, _cmd);
     FQXSyncOwnerCollectionFromShortcutCell(self);
     FQXEnlargeMineShortcutButtonInCell(self, NO);
+    FQXSyncMineRedDotsInShortcutCell(self);
 }
 
 static void (*OrigMineEntryItemLayout)(id, SEL);
@@ -13197,6 +20627,580 @@ static void HookMineEntryItemLayout(UICollectionViewCell *self, SEL _cmd) {
     if (OrigMineEntryItemLayout) OrigMineEntryItemLayout(self, _cmd);
     FQXSyncOwnerCollectionFromShortcutCell(self);
     FQXEnlargeMineShortcutButtonInCell(self, YES);
+    FQXSyncMineRedDotsInShortcutCell(self);
+}
+
+#pragma mark - Mine Page Red-Dot & Reminder Badge Hiding
+
+static const char FQXK_FQXMineRedDotHiddenKey = 0;
+#define FQXMineRedDotHiddenKey ((const void *)&FQXK_FQXMineRedDotHiddenKey)
+
+static NSHashTable<UIView *> *FQXTrackedMineRedDotViews(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static NSHashTable<UICollectionViewCell *> *FQXTrackedMineRedDotCells(void) {
+    static NSHashTable<UICollectionViewCell *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static NSHashTable<UIView *> *FQXTrackedMineRedDotRoots(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static void FQXSetMineRedDotHidden(UIView *view, BOOL hide) {
+    if (![view isKindOfClass:UIView.class]) return;
+    if (hide) {
+        if (!objc_getAssociatedObject(view, FQXMineRedDotHiddenKey)) {
+            objc_setAssociatedObject(view, FQXMineRedDotHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        [FQXTrackedMineRedDotViews() addObject:view];
+        // Apply BOTH hidden=YES and an empty CALayer paint mask so asynchronous unread-count callbacks
+        // that later call [redDot setHidden:NO] without re-running layoutSubviews render zero pixels.
+        if (!view.hidden) view.hidden = YES;
+        FQXSetLayerInvisiblePaintMask(view, YES);
+    } else if (objc_getAssociatedObject(view, FQXMineRedDotHiddenKey)) {
+        objc_setAssociatedObject(view, FQXMineRedDotHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        FQXSetLayerInvisiblePaintMask(view, NO);
+        if (view.hidden) view.hidden = NO;
+    }
+}
+
+static BOOL FQXColorHasMineWarmBadgeTone(UIColor *color, UITraitCollection *traits) {
+    if (!color) return NO;
+    UIColor *resolved = traits ? [color resolvedColorWithTraitCollection:traits] : color;
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![resolved getRed:&r green:&g blue:&b alpha:&a]) {
+        CGColorRef cg = resolved.CGColor;
+        if (!cg) return NO;
+        size_t n = CGColorGetNumberOfComponents(cg);
+        const CGFloat *c = CGColorGetComponents(cg);
+        if (n >= 4 && c) {
+            r = c[0]; g = c[1]; b = c[2]; a = c[3];
+        } else {
+            return NO;
+        }
+    }
+    return FQXColorIsMineWarmReminderBadge(r, g, b, a) != 0;
+}
+
+static BOOL FQXViewHasMineWarmBadgeColor(UIView *view) {
+    if (!view) return NO;
+    if (FQXColorHasMineWarmBadgeTone(view.backgroundColor, view.traitCollection)) return YES;
+    if (view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) >= 0.45) {
+        if (FQXColorHasMineWarmBadgeTone([UIColor colorWithCGColor:view.layer.backgroundColor], view.traitCollection)) {
+            return YES;
+        }
+    }
+    for (CALayer *sub in view.layer.sublayers) {
+        if (sub.hidden || sub.opacity <= 0.05f) continue;
+        if ([sub isKindOfClass:CAGradientLayer.class]) {
+            for (id cgObj in ((CAGradientLayer *)sub).colors) {
+                if (cgObj && FQXColorHasMineWarmBadgeTone([UIColor colorWithCGColor:(__bridge CGColorRef)cgObj], view.traitCollection)) {
+                    return YES;
+                }
+            }
+        } else if (sub.backgroundColor && CGColorGetAlpha(sub.backgroundColor) >= 0.45) {
+            if (FQXColorHasMineWarmBadgeTone([UIColor colorWithCGColor:sub.backgroundColor], view.traitCollection)) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static BOOL FQXMineViewClassIsPagination(UIView *view) {
+    if (!view) return NO;
+    if ([view isKindOfClass:UIPageControl.class]) return YES;
+    NSString *cls = NSStringFromClass(view.class).lowercaseString ?: @"";
+    return [cls containsString:@"pagecontrol"] ||
+           [cls containsString:@"pageindicator"] ||
+           [cls containsString:@"dotindicator"] ||
+           [cls containsString:@"bannerindicator"] ||
+           [cls containsString:@"pageindex"] ||
+           [cls containsString:@"fqreadersaasbookstoreselectview"];
+}
+
+static BOOL FQXMineViewClassHasBadgeCue(UIView *view) {
+    if (!view || FQXMineViewClassIsPagination(view)) return NO;
+    NSString *cls = NSStringFromClass(view.class).lowercaseString ?: @"";
+    if ([cls containsString:@"page"] || [cls containsString:@"indicator"] ||
+        [cls containsString:@"avatar"] || [cls containsString:@"vip"]) return NO;
+    return [cls containsString:@"reddot"] ||
+           [cls containsString:@"redpoint"] ||
+           [cls containsString:@"badge"] ||
+           [cls containsString:@"unread"] ||
+           [cls containsString:@"reminddot"] ||
+           [cls containsString:@"tipbadge"] ||
+           [cls containsString:@"dotview"] ||
+           [cls containsString:@"bubbletip"];
+}
+
+static BOOL FQXMineContainerIsHorizontalDotStrip(UIView *container) {
+    if (![container isKindOfClass:UIView.class]) return NO;
+    NSArray<UIView *> *subs = container.subviews;
+    if (subs.count < 2 || subs.count > 8) return NO;
+    NSInteger dotCount = 0;
+    CGFloat firstMidY = 0.0;
+    BOOL haveY = NO;
+    for (UIView *sub in subs) {
+        if ([sub isKindOfClass:UILabel.class] || [sub isKindOfClass:UIButton.class] ||
+            [sub isKindOfClass:UIVisualEffectView.class]) return NO;
+        CGRect f = sub.frame;
+        CGFloat w = CGRectGetWidth(f), h = CGRectGetHeight(f);
+        if (w < 2.0 || w > 14.0 || h < 2.0 || h > 14.0) return NO;
+        CGFloat my = CGRectGetMidY(f);
+        if (!haveY) { firstMidY = my; haveY = YES; }
+        else if (fabs(my - firstMidY) > 4.0) return NO;
+        dotCount++;
+    }
+    return dotCount >= 2;
+}
+
+static NSString *FQXMineShortTextInView(UIView *view, NSInteger depth) {
+    if (!view || depth > 2) return nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *l = (UILabel *)view;
+        NSString *t = l.text.length ? l.text : l.attributedText.string;
+        t = [t stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        return (t.length > 0 && t.length <= 8) ? t : nil;
+    }
+    for (UIView *sub in view.subviews) {
+        NSString *t = FQXMineShortTextInView(sub, depth + 1);
+        if (t.length) return t;
+    }
+    return nil;
+}
+
+static NSMutableDictionary<NSString *, NSArray<NSValue *> *> *FQXMineBadgeIvarCache(void) {
+    static NSMutableDictionary<NSString *, NSArray<NSValue *> *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    return cache;
+}
+
+static NSArray<NSValue *> *FQXMineBadgeIvarsForClass(Class cls) {
+    if (!cls) return @[];
+    NSString *key = NSStringFromClass(cls);
+    if (!key.length) return @[];
+    NSMutableDictionary<NSString *, NSArray<NSValue *> *> *cache = FQXMineBadgeIvarCache();
+    NSArray<NSValue *> *cached = cache[key];
+    if (cached) return cached;
+    NSMutableArray<NSValue *> *found = [NSMutableArray array];
+    for (Class c = cls; c && c != UICollectionViewCell.class && c != UIView.class && c != NSObject.class;
+         c = class_getSuperclass(c)) {
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(c, &count);
+        for (unsigned int i = 0; i < count; ++i) {
+            const char *name = ivar_getName(ivars[i]);
+            const char *enc = ivar_getTypeEncoding(ivars[i]);
+            if (name && enc && enc[0] == '@' && FQXMineIvarNameIsRedDotOrBadge(name)) {
+                [found addObject:[NSValue valueWithPointer:ivars[i]]];
+            }
+        }
+        if (ivars) free(ivars);
+    }
+    cache[key] = [found copy];
+    return cache[key];
+}
+
+static void FQXEnsureMineShortcutCellUpdateHooks(Class cls) {
+    if (!cls || cls == UICollectionViewCell.class || cls == UIView.class) return;
+    static NSMutableSet<NSString *> *hookedClasses;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ hookedClasses = [NSMutableSet set]; });
+    NSString *clsName = NSStringFromClass(cls);
+    if (!clsName.length || [hookedClasses containsObject:clsName]) return;
+    [hookedClasses addObject:clsName];
+
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    for (unsigned int i = 0; i < count; ++i) {
+        SEL sel = method_getName(methods[i]);
+        const char *sname = sel_getName(sel);
+        const char *enc = method_getTypeEncoding(methods[i]);
+        if (!sname || !enc) continue;
+        if (strcmp(sname, "layoutSubviews") == 0 || strcmp(sname, "setFrame:") == 0 ||
+            strcmp(sname, "applyLayoutAttributes:") == 0 || strcmp(sname, "dealloc") == 0 ||
+            strncmp(sname, "init", 4) == 0 || strncmp(sname, "fqx", 3) == 0) {
+            continue;
+        }
+        NSString *lower = [NSString stringWithUTF8String:sname].lowercaseString ?: @"";
+        BOOL relevant = ([lower containsString:@"reddot"] || [lower containsString:@"redpoint"] ||
+                         [lower containsString:@"badge"] || [lower containsString:@"unread"] ||
+                         [lower containsString:@"dot"] || [lower containsString:@"config"] ||
+                         [lower containsString:@"update"] || [lower containsString:@"refresh"] ||
+                         [lower containsString:@"bind"] || [lower containsString:@"model"] ||
+                         [lower isEqualToString:@"prepareforreuse"]);
+        if (!relevant) continue;
+
+        if (strcmp(enc, "v16@0:8") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj) {
+                if (orig) ((void (*)(id, SEL))orig)(selfObj, sel);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v20@0:8B16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, BOOL arg) {
+                if (orig) ((void (*)(id, SEL, BOOL))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v24@0:8@16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, id arg) {
+                if (orig) ((void (*)(id, SEL, id))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v24@0:8q16") == 0 || strcmp(enc, "v24@0:8Q16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, NSInteger arg) {
+                if (orig) ((void (*)(id, SEL, NSInteger))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        } else if (strcmp(enc, "v20@0:8i16") == 0) {
+            __block IMP orig = NULL;
+            IMP hook = imp_implementationWithBlock(^(id selfObj, int arg) {
+                if (orig) ((void (*)(id, SEL, int))orig)(selfObj, sel, arg);
+                if ([selfObj isKindOfClass:UICollectionViewCell.class]) {
+                    FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)selfObj);
+                }
+            });
+            if (!FQXInstallOwnedHook(cls, sel, NO, enc, hook, &orig)) imp_removeBlock(hook);
+        }
+    }
+    if (methods) free(methods);
+}
+
+static void FQXSyncMineRedDotSublayers(UIView *host, BOOL hide) {
+    if (![host isKindOfClass:UIView.class]) return;
+    for (CALayer *sub in host.layer.sublayers) {
+        if (sub.delegate != nil) continue;
+        if (!hide) {
+            if ([objc_getAssociatedObject(sub, FQXMineRedDotHiddenKey) boolValue]) {
+                objc_setAssociatedObject(sub, FQXMineRedDotHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                sub.hidden = NO;
+            }
+            continue;
+        }
+        CGRect f = sub.frame;
+        CGFloat w = CGRectGetWidth(f), h = CGRectGetHeight(f);
+        if (w < 3.0 || w > 22.0 || h < 3.0 || h > 22.0) continue;
+        BOOL warm = NO;
+        if (sub.backgroundColor && CGColorGetAlpha(sub.backgroundColor) >= 0.45) {
+            warm = FQXColorHasMineWarmBadgeTone([UIColor colorWithCGColor:sub.backgroundColor], host.traitCollection);
+        } else if ([sub isKindOfClass:CAShapeLayer.class]) {
+            CAShapeLayer *sl = (CAShapeLayer *)sub;
+            if (sl.fillColor && CGColorGetAlpha(sl.fillColor) >= 0.45) {
+                warm = FQXColorHasMineWarmBadgeTone([UIColor colorWithCGColor:sl.fillColor], host.traitCollection);
+            }
+        }
+        if (warm) {
+            objc_setAssociatedObject(sub, FQXMineRedDotHiddenKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (!sub.hidden) sub.hidden = YES;
+        }
+    }
+}
+
+static void FQXSyncMineRedDotsInShortcutContainer(UIView *container,
+                                                  UICollectionViewCell *cell,
+                                                  UIView *primaryGlyph,
+                                                  UIView *fallbackGlyph,
+                                                  UIView *caption,
+                                                  BOOL hide,
+                                                  NSInteger depth) {
+    if (!container || depth > 4) return;
+    CGFloat cellW = CGRectGetWidth(cell.contentView.bounds);
+    CGFloat cellH = CGRectGetHeight(cell.contentView.bounds);
+    if (cellW < 36.0 || cellH < 28.0) return;
+
+    for (UIView *sub in [container.subviews copy]) {
+        if (!sub || FQXMineViewClassIsPagination(sub)) continue;
+        if (sub == primaryGlyph || sub == fallbackGlyph) {
+            // Recurse into glyph's children in case a red dot is mounted directly on the icon imageView.
+            for (UIView *gSub in [sub.subviews copy]) {
+                if (FQXMineViewClassIsPagination(gSub) || [gSub isKindOfClass:UIVisualEffectView.class]) continue;
+                if (!hide) {
+                    FQXSetMineRedDotHidden(gSub, NO);
+                } else {
+                    CGRect gb = gSub.bounds;
+                    CGFloat gw = CGRectGetWidth(gb), gh = CGRectGetHeight(gb);
+                    if ((gw <= 28.0 && gh <= 28.0) || FQXMineViewClassHasBadgeCue(gSub) || FQXViewHasMineWarmBadgeColor(gSub)) {
+                        FQXSetMineRedDotHidden(gSub, YES);
+                    }
+                }
+            }
+            FQXSyncMineRedDotSublayers(sub, hide);
+            continue;
+        }
+        if (sub == caption) continue;
+        if ([sub isKindOfClass:UIVisualEffectView.class]) {
+            UIView *evContent = ((UIVisualEffectView *)sub).contentView;
+            for (UIView *eSub in [evContent.subviews copy]) {
+                NSString *ec = NSStringFromClass(eSub.class) ?: @"";
+                if ([ec hasPrefix:@"_UI"] || FQXMineViewClassIsPagination(eSub)) continue;
+                if (eSub == primaryGlyph || eSub == fallbackGlyph || eSub == caption) continue;
+                if (!hide) {
+                    FQXSetMineRedDotHidden(eSub, NO);
+                } else if (FQXMineViewClassHasBadgeCue(eSub) || FQXViewHasMineWarmBadgeColor(eSub) ||
+                           (CGRectGetWidth(eSub.bounds) <= 24.0 && CGRectGetHeight(eSub.bounds) <= 24.0)) {
+                    FQXSetMineRedDotHidden(eSub, YES);
+                }
+            }
+            continue;
+        }
+        BOOL wrapsCore = (primaryGlyph && [primaryGlyph isDescendantOfView:sub]) ||
+                         (fallbackGlyph && [fallbackGlyph isDescendantOfView:sub]) ||
+                         (caption && [caption isDescendantOfView:sub]);
+        if (wrapsCore) {
+            FQXSyncMineRedDotsInShortcutContainer(sub, cell, primaryGlyph, fallbackGlyph, caption, hide, depth + 1);
+            continue;
+        }
+        if (!hide) {
+            FQXSetMineRedDotHidden(sub, NO);
+            FQXSyncMineRedDotsInShortcutContainer(sub, cell, primaryGlyph, fallbackGlyph, caption, NO, depth + 1);
+            continue;
+        }
+
+        // Do NOT skip sub.hidden == YES here: message red dots often start hidden during initial layout
+        // and get unhidden asynchronously without re-triggering layoutSubviews.
+        CGRect inContent = [sub convertRect:sub.bounds toView:cell.contentView];
+        CGFloat w = CGRectGetWidth(inContent);
+        CGFloat h = CGRectGetHeight(inContent);
+        BOOL hasCueOrWarm = FQXMineViewClassHasBadgeCue(sub) || FQXViewHasMineWarmBadgeColor(sub);
+        if (w <= 0.5 || h <= 0.5) {
+            if (hasCueOrWarm || (sub.subviews.count == 0 && ([sub isKindOfClass:UIImageView.class] || [sub isKindOfClass:UILabel.class] || sub.layer.cornerRadius >= 2.0))) {
+                FQXSetMineRedDotHidden(sub, YES);
+            }
+            continue;
+        }
+        // Skip full-cell transparent touch/background wrappers and recurse into them instead.
+        if (w >= cellW * 0.72 && h >= cellH * 0.72) {
+            FQXSyncMineRedDotsInShortcutContainer(sub, cell, primaryGlyph, fallbackGlyph, caption, hide, depth + 1);
+            continue;
+        }
+        // Protect an unlinked centered main icon image view or bottom caption label if a cell variant uses different ivar names.
+        if ([sub isKindOfClass:UIImageView.class] && w >= 18.0 && h >= 18.0 &&
+            fabs(CGRectGetMidX(inContent) - cellW * 0.5) <= 12.0 &&
+            fabs(CGRectGetMidY(inContent) - cellH * 0.5) <= 16.0 &&
+            !hasCueOrWarm) {
+            continue;
+        }
+        if ([sub isKindOfClass:UILabel.class] && !caption &&
+            CGRectGetMidY(inContent) >= cellH * 0.52 && !hasCueOrWarm) {
+            continue;
+        }
+        int isSmallDot = (w >= 3.0 && w <= 16.0 && h >= 3.0 && h <= 16.0 && fabs(w - h) <= 4.0) ? 1 : 0;
+        int isSmallPill = (w >= 12.0 && w <= 88.0 && h >= 10.0 && h <= 30.0) ? 1 : 0;
+        int isBadge = FQXMineBadgeIsReminderView(1,
+                                                 FQXMineViewClassHasBadgeCue(sub) ? 1 : 0,
+                                                 FQXViewHasMineWarmBadgeColor(sub) ? 1 : 0,
+                                                 isSmallDot,
+                                                 isSmallPill,
+                                                 FQXMineShortTextInView(sub, 0).length > 0 ? 1 : 0,
+                                                 0);
+        if (isBadge) {
+            FQXSetMineRedDotHidden(sub, YES);
+        }
+    }
+    FQXSyncMineRedDotSublayers(container, hide);
+}
+
+static void FQXSyncMineRedDotsInShortcutCell(UICollectionViewCell *cell) {
+    if (![cell isKindOfClass:UICollectionViewCell.class] || FQXIsInsideMineSidebar(cell)) return;
+    FQXEnsureMineShortcutCellUpdateHooks(object_getClass(cell));
+    [FQXTrackedMineRedDotCells() addObject:cell];
+    BOOL hide = FQXMineHideRedDotsEnabled();
+    UIView *primaryGlyph = FQXObjGet(cell, "productImage");
+    UIView *fallbackGlyph = FQXObjGet(cell, "image");
+    UIView *caption = FQXObjGet(cell, "functionType") ?: FQXObjGet(cell, "label");
+    FQXSyncMineRedDotsInShortcutContainer(cell.contentView, cell, primaryGlyph, fallbackGlyph, caption, hide, 0);
+
+    // Also inspect any extra direct subviews of cell outside contentView/backgroundView.
+    for (UIView *sub in [cell.subviews copy]) {
+        if (sub == cell.contentView || sub == cell.backgroundView || sub == cell.selectedBackgroundView ||
+            sub == primaryGlyph || sub == fallbackGlyph || sub == caption ||
+            [sub isKindOfClass:UIVisualEffectView.class] || FQXMineViewClassIsPagination(sub)) {
+            continue;
+        }
+        if (!hide) {
+            FQXSetMineRedDotHidden(sub, NO);
+        } else {
+            CGRect b = sub.bounds;
+            CGFloat w = CGRectGetWidth(b), h = CGRectGetHeight(b);
+            if ((w <= 88.0 && h <= 30.0) || FQXMineViewClassHasBadgeCue(sub) || FQXViewHasMineWarmBadgeColor(sub)) {
+                FQXSetMineRedDotHidden(sub, YES);
+            }
+        }
+    }
+
+    // Introspect ALL Obj-C ivars matching badge/redDot/dot/unread/point/tip/bubble names.
+    for (NSValue *ivVal in FQXMineBadgeIvarsForClass(object_getClass(cell))) {
+        Ivar iv = (Ivar)ivVal.pointerValue;
+        id obj = iv ? object_getIvar(cell, iv) : nil;
+        if ([obj isKindOfClass:UIView.class] && obj != primaryGlyph && obj != fallbackGlyph &&
+            obj != caption && obj != cell.contentView && !FQXMineViewClassIsPagination((UIView *)obj)) {
+            FQXSetMineRedDotHidden((UIView *)obj, hide);
+        }
+    }
+
+    static const char *const kBadgeGetters[] = {
+        "redDot", "redDotView", "dotView", "badgeView", "badgeLabel",
+        "tipView", "tipLabel", "bubbleView", "tagLabel", "redPointView",
+        "redPoint", "msgRedDot", "messageRedDot", "unreadDot", "pointView",
+        "unreadView", "unreadLabel", "cornerBadgeView", NULL
+    };
+    for (int i = 0; kBadgeGetters[i]; ++i) {
+        UIView *bv = FQXObjGet(cell, kBadgeGetters[i]);
+        if ([bv isKindOfClass:UIView.class] && bv != primaryGlyph && bv != fallbackGlyph && bv != caption &&
+            !FQXMineViewClassIsPagination(bv)) {
+            FQXSetMineRedDotHidden(bv, hide);
+        }
+    }
+}
+
+static void FQXSyncMineRedDotsInSubtree(UIView *view, UIView *shortcutCard, BOOL hide, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 10) return;
+    if (FQXIsInsideMineSidebar(view)) return;
+    if ([view isKindOfClass:UITabBar.class] ||
+        [view isKindOfClass:UISearchBar.class] ||
+        [view isKindOfClass:UITextField.class] ||
+        [view isKindOfClass:UISwitch.class] ||
+        [view isKindOfClass:UISlider.class] ||
+        FQXMineViewClassIsPagination(view)) {
+        return;
+    }
+    if (FQXMineContainerIsHorizontalDotStrip(view)) return;
+
+    static Class funCls = Nil, orderCls = Nil, entryCls = Nil, cardCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        funCls = objc_lookUpClass("SSMyUserCollectionViewFunCell");
+        orderCls = objc_lookUpClass("SSMyUserCollectionViewOrderFunCell");
+        entryCls = objc_lookUpClass("SSMyUser621FunctionEntryItemCell");
+        cardCls = objc_lookUpClass("SSMyUserShortcutCell");
+    });
+    if ((funCls && [view isKindOfClass:funCls]) ||
+        (orderCls && [view isKindOfClass:orderCls]) ||
+        (entryCls && [view isKindOfClass:entryCls]) ||
+        (shortcutCard && view != shortcutCard && [view isKindOfClass:UICollectionViewCell.class])) {
+        FQXSyncMineRedDotsInShortcutCell((UICollectionViewCell *)view);
+        return;
+    }
+    if (cardCls && [view isKindOfClass:cardCls]) {
+        shortcutCard = view;
+    }
+    if (depth == 0) {
+        [FQXTrackedMineRedDotRoots() addObject:view];
+    }
+
+    if (!hide) {
+        FQXSetMineRedDotHidden(view, NO);
+    } else if (depth > 0 && ![view isKindOfClass:UIVisualEffectView.class] &&
+               ![view isKindOfClass:UIScrollView.class]) {
+        CGRect b = view.bounds;
+        CGFloat w = CGRectGetWidth(b);
+        CGFloat h = CGRectGetHeight(b);
+        if (w >= 3.0 && h >= 3.0 && w <= 88.0 && h <= 30.0) {
+            int isProtectedPagination = 0;
+            if (FQXMineContainerIsHorizontalDotStrip(view.superview)) {
+                isProtectedPagination = 1;
+            } else if (shortcutCard && [view isDescendantOfView:shortcutCard]) {
+                CGRect inCard = [view convertRect:b toView:shortcutCard];
+                isProtectedPagination = FQXMineBadgeIsProtectedPaginationDot(
+                    0, 0, w, h,
+                    CGRectGetMidX(inCard), CGRectGetMinY(inCard),
+                    CGRectGetWidth(shortcutCard.bounds), CGRectGetHeight(shortcutCard.bounds));
+            }
+            int isSmallDot = (w >= 3.0 && w <= 15.0 && h >= 3.0 && h <= 15.0 && fabs(w - h) <= 4.0) ? 1 : 0;
+            int isSmallPill = (w >= 14.0 && w <= 84.0 && h >= 12.0 && h <= 28.0 &&
+                               (view.layer.cornerRadius >= 4.0 || [view isKindOfClass:UILabel.class] ||
+                                FQXMineViewClassHasBadgeCue(view))) ? 1 : 0;
+            BOOL warm = FQXViewHasMineWarmBadgeColor(view);
+            BOOL hasCue = FQXMineViewClassHasBadgeCue(view);
+            BOOL shortText = (warm || hasCue) && (FQXMineShortTextInView(view, 0).length > 0);
+            if (FQXMineBadgeIsReminderView(0, hasCue ? 1 : 0, warm ? 1 : 0,
+                                           isSmallDot, isSmallPill, shortText ? 1 : 0,
+                                           isProtectedPagination)) {
+                FQXSetMineRedDotHidden(view, YES);
+                return;
+            }
+        }
+    }
+
+    for (UIView *sub in [view.subviews copy]) {
+        FQXSyncMineRedDotsInSubtree(sub, shortcutCard, hide, depth + 1);
+    }
+}
+
+static UIViewController *FQXFindVisibleVCKindInHierarchy(UIViewController *vc, Class targetCls, NSInteger depth);
+
+static void FQXRefreshAllMineRedDots(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshAllMineRedDots(); });
+        return;
+    }
+    BOOL hide = FQXMineHideRedDotsEnabled();
+    if (!hide) {
+        for (UIView *v in FQXTrackedMineRedDotViews().allObjects) {
+            FQXSetMineRedDotHidden(v, NO);
+        }
+    }
+    for (UICollectionViewCell *cell in FQXTrackedMineRedDotCells().allObjects) {
+        if (!cell.superview) continue;
+        FQXSyncMineRedDotsInShortcutCell(cell);
+        [cell setNeedsLayout];
+    }
+    for (UIView *root in FQXTrackedMineRedDotRoots().allObjects) {
+        if (!root.window) continue;
+        FQXSyncMineRedDotsInSubtree(root, FQXMineShortcutCardForView(root), hide, 0);
+    }
+    Class mineVCCls = objc_lookUpClass("SSMyUser621ViewController");
+    if (mineVCCls) {
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *win in ((UIWindowScene *)scene).windows) {
+                UIViewController *mineVC = FQXFindVisibleVCKindInHierarchy(win.rootViewController, mineVCCls, 0);
+                if (mineVC && mineVC.isViewLoaded && mineVC.view.window) {
+                    FQXSyncMineRedDotsInSubtree(mineVC.view, nil, hide, 0);
+                }
+            }
+        }
+    }
+}
+
+static void (*OrigMineBarRedDotLayout)(id, SEL);
+static void HookMineBarRedDotLayout(UIView *self, SEL _cmd) {
+    if (OrigMineBarRedDotLayout) OrigMineBarRedDotLayout(self, _cmd);
+    FQXSyncMineRedDotsInSubtree(self, nil, FQXMineHideRedDotsEnabled(), 0);
+}
+
+static void (*OrigMine621DidLayoutForRedDots)(id, SEL);
+static void HookMine621DidLayoutForRedDots(UIViewController *self, SEL _cmd) {
+    if (OrigMine621DidLayoutForRedDots) OrigMine621DidLayoutForRedDots(self, _cmd);
+    if (self.isViewLoaded && self.view.window) {
+        FQXSyncMineRedDotsInSubtree(self.view, nil, FQXMineHideRedDotsEnabled(), 0);
+    }
 }
 
 #pragma mark - Short Drama Progress Bar Right-Overflow Clamp & Cold-Start Spacing Sync
@@ -13257,13 +21261,163 @@ static void FQXClampDramaProgressTrackToBounds(UIView *rail) {
     }
 }
 
-static void FQXTriggerEnclosingDramaControlLayout(UIView *view) {
+static UIView *FQXEnclosingDramaControlForView(UIView *view) {
     Class ctrlCls = objc_lookUpClass("FQVShortVideoVPlayerControlView");
     Class outerCls = objc_lookUpClass("SSShortVideoOutterMultiGenreFeedControlView");
     for (UIView *p = view; p; p = p.superview) {
         if ((ctrlCls && [p isKindOfClass:ctrlCls]) || (outerCls && [p isKindOfClass:outerCls])) {
-            [p setNeedsLayout];
-            return;
+            return p;
+        }
+    }
+    return nil;
+}
+
+static void FQXTriggerEnclosingDramaControlLayout(UIView *view) {
+    UIView *ctrl = FQXEnclosingDramaControlForView(view);
+    if (ctrl) [ctrl setNeedsLayout];
+}
+
+static NSHashTable<UIView *> *FQXTrackedDramaProgressRails(void) {
+    static NSHashTable<UIView *> *tbl;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ tbl = [NSHashTable weakObjectsHashTable]; });
+    return tbl;
+}
+
+static const char FQXK_DramaProgLastStateKey = 0;
+#define DramaProgLastStateKey ((const void *)&FQXK_DramaProgLastStateKey)
+static const char FQXK_DramaProgDotHiddenByUsKey = 0;
+#define DramaProgDotHiddenByUsKey ((const void *)&FQXK_DramaProgDotHiddenByUsKey)
+static const char FQXK_DramaProgDotSavedLayerOpacityKey = 0;
+#define DramaProgDotSavedLayerOpacityKey ((const void *)&FQXK_DramaProgDotSavedLayerOpacityKey)
+
+static NSArray<NSString *> *FQXDramaProgressDotIvarsForClass(Class cls) {
+    static NSMutableDictionary<NSString *, NSArray<NSString *> *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    if (!cls) return @[];
+    NSString *key = NSStringFromClass(cls);
+    if (!key.length) return @[];
+    NSArray<NSString *> *cached = cache[key];
+    if (cached) return cached;
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    Class cur = cls;
+    for (int depth = 0; cur && cur != [UIView class] && cur != [NSObject class] && depth < 5; ++depth, cur = class_getSuperclass(cur)) {
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(cur, &count);
+        if (!ivars) continue;
+        for (unsigned int i = 0; i < count; ++i) {
+            const char *name = ivar_getName(ivars[i]);
+            const char *enc = ivar_getTypeEncoding(ivars[i]);
+            if (!name || !enc || enc[0] != '@') continue;
+            BOOL isDotIvar = (FQXAsciiContainsCI(name, "dot") ||
+                              FQXAsciiContainsCI(name, "thumb") ||
+                              FQXAsciiContainsCI(name, "knob") ||
+                              FQXAsciiContainsCI(name, "pointview") ||
+                              FQXAsciiContainsCI(name, "circleview")) &&
+                             !FQXAsciiContainsCI(name, "background") &&
+                             !FQXAsciiContainsCI(name, "track") &&
+                             !FQXAsciiContainsCI(name, "container");
+            if (isDotIvar) {
+                [names addObject:[NSString stringWithUTF8String:name]];
+            }
+        }
+        free(ivars);
+    }
+    cache[key] = [names copy];
+    return cache[key];
+}
+
+static void FQXApplyDramaProgressDotVisibility(UIView *dotView, BOOL hideDot) {
+    if (![dotView isKindOfClass:UIView.class]) return;
+    if (hideDot) {
+        FQXSetLayerInvisiblePaintMask(dotView, YES);
+        objc_setAssociatedObject(dotView, DramaProgDotHiddenByUsKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else if (objc_getAssociatedObject(dotView, DramaProgDotHiddenByUsKey)) {
+        FQXSetLayerInvisiblePaintMask(dotView, NO);
+        objc_setAssociatedObject(dotView, DramaProgDotHiddenByUsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void FQXScanDramaProgressDotSubviews(UIView *node,
+                                            NSInteger depth,
+                                            NSSet<UIView *> *excludedTracks,
+                                            CGFloat trackH,
+                                            BOOL hideDot) {
+    if (![node isKindOfClass:UIView.class] || depth > 2) return;
+    for (UIView *sub in node.subviews) {
+        if ([excludedTracks containsObject:sub]) continue;
+        CGRect f = sub.frame;
+        CGFloat w = CGRectGetWidth(f);
+        CGFloat h = CGRectGetHeight(f);
+        if (FQXIsDramaProgressDotCandidateSpec(w, h, trackH, sub.layer.cornerRadius,
+                                               [sub isKindOfClass:UIImageView.class] ? 1 : 0, 0)) {
+            FQXApplyDramaProgressDotVisibility(sub, hideDot);
+            continue;
+        }
+        if (depth < 2 && sub.subviews.count > 0) {
+            FQXScanDramaProgressDotSubviews(sub, depth + 1, excludedTracks, trackH, hideDot);
+        }
+    }
+}
+
+static void FQXSyncDramaProgressDotForRail(UIView *rail) {
+    if (![rail isKindOfClass:UIView.class]) return;
+    [FQXTrackedDramaProgressRails() addObject:rail];
+    BOOL hideDot = !FQXDramaShowProgressDotEnabled();
+
+    NSMutableSet<UIView *> *excludedTracks = [NSMutableSet set];
+    CGFloat trackH = 2.0;
+    UIView *bgViews[2] = {
+        FQXObjGet(rail, "progressBarBackgroundView"),
+        FQXObjGet(rail, "customizedProgressBarBackgroundView")
+    };
+    for (int i = 0; i < 2; ++i) {
+        if ([bgViews[i] isKindOfClass:UIView.class]) {
+            [excludedTracks addObject:bgViews[i]];
+            CGFloat bh = CGRectGetHeight(bgViews[i].bounds);
+            if (bh >= 1.0 && bh <= 8.0) trackH = MAX(trackH, bh);
+        }
+    }
+
+    // 1. Named / ivar-discovered dot views
+    static const char *const kDotProps[] = {
+        "dotView", "thumbView", "progressDotView", "sliderDotView", "pointView",
+        "circleView", "indicatorDotView", "customizedDotView", "progressThumbView", "knobView"
+    };
+    for (size_t i = 0; i < sizeof(kDotProps) / sizeof(kDotProps[0]); ++i) {
+        id v = FQXObjGet(rail, kDotProps[i]);
+        if ([v isKindOfClass:UIView.class] && ![excludedTracks containsObject:v]) {
+            FQXApplyDramaProgressDotVisibility((UIView *)v, hideDot);
+        }
+    }
+    for (NSString *ivarName in FQXDramaProgressDotIvarsForClass(object_getClass(rail))) {
+        id v = FQXRawIvarObj(rail, ivarName.UTF8String);
+        if ([v isKindOfClass:UIView.class] && ![excludedTracks containsObject:v]) {
+            FQXApplyDramaProgressDotVisibility((UIView *)v, hideDot);
+        }
+    }
+
+    // 2. Structural subview scan (handles anonymous / renamed dot UIViews)
+    FQXScanDramaProgressDotSubviews(rail, 0, excludedTracks, trackH, hideDot);
+
+    // 3. Bare CALayer sublayers (not owned by any UIView)
+    for (CALayer *layer in rail.layer.sublayers) {
+        if ([layer.delegate isKindOfClass:UIView.class]) continue;
+        CGRect f = layer.frame;
+        if (FQXIsDramaProgressDotCandidateSpec(CGRectGetWidth(f), CGRectGetHeight(f), trackH, layer.cornerRadius, 0, 0)) {
+            if (hideDot) {
+                if (!objc_getAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey)) {
+                    objc_setAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey, @(layer.opacity), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                if (layer.opacity > 0.0f) layer.opacity = 0.0f;
+            } else {
+                NSNumber *savedOp = objc_getAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey);
+                if (savedOp) {
+                    layer.opacity = savedOp.floatValue;
+                    objc_setAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
         }
     }
 }
@@ -13272,36 +21426,79 @@ static void (*OrigDramaProgLayoutSubviews)(id, SEL);
 static void HookDramaProgLayoutSubviews(UIView *self, SEL _cmd) {
     if (OrigDramaProgLayoutSubviews) OrigDramaProgLayoutSubviews(self, _cmd);
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
 }
 
 static void (*OrigDramaProgLayoutProgress)(id, SEL);
 static void HookDramaProgLayoutProgress(UIView *self, SEL _cmd) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgLayoutProgress) OrigDramaProgLayoutProgress(self, _cmd);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgPlaying)(id, SEL, BOOL, BOOL);
 static void HookDramaProgPlaying(UIView *self, SEL _cmd, BOOL playing, BOOL animate) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgPlaying) OrigDramaProgPlaying(self, _cmd, playing, animate);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgActivated)(id, SEL, NSUInteger);
 static void HookDramaProgActivated(UIView *self, SEL _cmd, NSUInteger state) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgActivated) OrigDramaProgActivated(self, _cmd, state);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgState)(id, SEL, NSUInteger, BOOL);
 static void HookDramaProgState(UIView *self, SEL _cmd, NSUInteger state, BOOL showDot) {
-    if (OrigDramaProgState) OrigDramaProgState(self, _cmd, state, showDot);
+    objc_setAssociatedObject(self, DramaProgLastStateKey, @[@(state), @(showDot)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BOOL effectiveShowDot = FQXDramaShowProgressDotEnabled() ? showDot : NO;
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
+    if (OrigDramaProgState) OrigDramaProgState(self, _cmd, state, effectiveShowDot);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgConfigure)(id, SEL, NSUInteger, id);
 static void HookDramaProgConfigure(UIView *self, SEL _cmd, NSUInteger type, id maker) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgConfigure) OrigDramaProgConfigure(self, _cmd, type, maker);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgDidMoveWindow)(id, SEL);
@@ -13309,13 +21506,48 @@ static void HookDramaProgDidMoveWindow(UIView *self, SEL _cmd) {
     if (OrigDramaProgDidMoveWindow) OrigDramaProgDidMoveWindow(self, _cmd);
     if (self.window) {
         FQXClampDramaProgressTrackToBounds(self);
+        FQXSyncDramaProgressDotForRail(self);
         __weak UIView *weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             UIView *s = weakSelf;
             if (!s || !s.window) return;
             FQXTriggerEnclosingDramaControlLayout(s);
             FQXClampDramaProgressTrackToBounds(s);
+            FQXSyncDramaProgressDotForRail(s);
         });
+    }
+}
+
+static void (*OrigOuterProgLayoutSubviews)(id, SEL);
+static void HookOuterProgLayoutSubviews(UIView *self, SEL _cmd) {
+    if (OrigOuterProgLayoutSubviews) OrigOuterProgLayoutSubviews(self, _cmd);
+    FQXSyncDramaProgressDotForRail(self);
+}
+
+static void (*OrigOuterProgDidMoveWindow)(id, SEL);
+static void HookOuterProgDidMoveWindow(UIView *self, SEL _cmd) {
+    if (OrigOuterProgDidMoveWindow) OrigOuterProgDidMoveWindow(self, _cmd);
+    if (self.window) FQXSyncDramaProgressDotForRail(self);
+}
+
+static void FQXRefreshAllDramaProgressDots(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshAllDramaProgressDots(); });
+        return;
+    }
+    BOOL showDot = FQXDramaShowProgressDotEnabled();
+    Class progCls = objc_lookUpClass("FQVShortVideoProgressView");
+    SEL stateSel = sel_registerName("updateProgressViewWithStateChange:showDot:");
+    for (UIView *rail in FQXTrackedDramaProgressRails().allObjects) {
+        if (![rail isKindOfClass:UIView.class]) continue;
+        NSArray *lastState = objc_getAssociatedObject(rail, DramaProgLastStateKey);
+        if (OrigDramaProgState && progCls && [rail isKindOfClass:progCls] &&
+            [lastState isKindOfClass:NSArray.class] && lastState.count == 2) {
+            NSUInteger st = [lastState[0] unsignedIntegerValue];
+            BOOL origShow = [lastState[1] boolValue];
+            OrigDramaProgState(rail, stateSel, st, showDot ? origShow : NO);
+        }
+        FQXSyncDramaProgressDotForRail(rail);
     }
 }
 
@@ -13329,7 +21561,6 @@ static void HookDramaControlDidMoveWindow(UIView *self, SEL _cmd) {
             UIView *s = weakSelf;
             if (!s || !s.window) return;
             [s setNeedsLayout];
-            [s layoutIfNeeded];
             UIView *prog = FQXObjGet(s, "progressContainer");
             if ([prog isKindOfClass:UIView.class]) FQXClampDramaProgressTrackToBounds(prog);
         });
@@ -14115,6 +22346,64 @@ static void FQXApplyShelfEditVisibilityForHeader(UIView *header) {
 
 static void FQXFixShelfHeaderEditFilterOverlap(UIView *header);
 
+static const char FQXK_FQXShelfAdaptHiddenByUsKey = 0;
+#define FQXShelfAdaptHiddenByUsKey ((const void *)&FQXK_FQXShelfAdaptHiddenByUsKey)
+static const char FQXK_FQXShelfAdaptCollapsedHeightKey = 0;
+#define FQXShelfAdaptCollapsedHeightKey ((const void *)&FQXK_FQXShelfAdaptCollapsedHeightKey)
+
+static void FQXCollectShelfAdaptBannerText(UIView *view, NSInteger depth, int *hasHeading, int *hasAdaptedFrom, int *hasVideoCue) {
+    if (![view isKindOfClass:UIView.class] || depth > 5) return;
+    if (*hasHeading || (*hasAdaptedFrom && *hasVideoCue)) return;
+    if (depth > 0 && [view isKindOfClass:UICollectionView.class]) return;
+    NSString *text = nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *l = (UILabel *)view;
+        text = l.text.length ? l.text : l.attributedText.string;
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *b = (UIButton *)view;
+        text = [b titleForState:UIControlStateNormal] ?: b.titleLabel.text;
+    }
+    if (text.length) {
+        if ([text containsString:@"你看过的小说上架改编剧了"] || [text containsString:@"上架改编剧了"] ||
+            [text containsString:@"看过的小说上架"] || [text containsString:@"看过的小说改编"]) {
+            *hasHeading = 1;
+        }
+        if ([text containsString:@"改编自《"] || [text containsString:@"改编自"]) {
+            *hasAdaptedFrom = 1;
+        }
+        if ([text containsString:@"去观看"] || [text containsString:@"漫剧"] ||
+            [text containsString:@"短剧"] || [text containsString:@"播放"]) {
+            *hasVideoCue = 1;
+        }
+        if (FQXShelfAdaptationTextMatches(*hasHeading, *hasAdaptedFrom, *hasVideoCue)) return;
+    }
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class]) continue;
+        FQXCollectShelfAdaptBannerText(sub, depth + 1, hasHeading, hasAdaptedFrom, hasVideoCue);
+        if (FQXShelfAdaptationTextMatches(*hasHeading, *hasAdaptedFrom, *hasVideoCue)) return;
+    }
+}
+
+static BOOL FQXViewIsShelfAdaptationBannerSubview(UIView *view, UIView *header, UIView *clip) {
+    if (![view isKindOfClass:UIView.class] || view == header || view == clip) return NO;
+    if ([view isKindOfClass:UIVisualEffectView.class]) return NO;
+    static Class filterCls = Nil, subHeaderCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        filterCls = objc_lookUpClass("SSBookShelfFilterHeaderView");
+        subHeaderCls = objc_lookUpClass("SS525BookShelfSubHeaderView");
+    });
+    if ((filterCls && [view isKindOfClass:filterCls]) ||
+        (subHeaderCls && [view isKindOfClass:subHeaderCls])) {
+        return NO;
+    }
+    NSString *clsName = NSStringFromClass([view class]) ?: @"";
+    if ([clsName containsString:@"SeriesOriginalBanner"]) return YES;
+    int hasHeading = 0, hasAdaptedFrom = 0, hasVideoCue = 0;
+    FQXCollectShelfAdaptBannerText(view, 0, &hasHeading, &hasAdaptedFrom, &hasVideoCue);
+    return FQXShelfAdaptationTextMatches(hasHeading, hasAdaptedFrom, hasVideoCue) != 0;
+}
+
 static void FQXApplyShelfFunctionCellLayout(UIView *cell) {
     if (![cell isKindOfClass:UIView.class]) return;
     [FQXTrackedShelfFunctionCells() addObject:cell];
@@ -14124,6 +22413,35 @@ static void FQXApplyShelfFunctionCellLayout(UIView *cell) {
         FQXFixShelfHeaderEditFilterOverlap(header);
     }
     UIView *clip = FQXObjGet(cell, "filterClipView");
+    BOOL hideAdaptation = !FQXShelfOptionEnabled(@"FanqieX.ShelfAdaptationCard.1");
+    CGFloat collapsedAdaptH = 0.0;
+    CGFloat hiddenBannerMinY = CGFLOAT_MAX;
+    CGFloat hiddenBannerMaxY = 0.0;
+    UIView *container = [cell isKindOfClass:UICollectionViewCell.class] ? ((UICollectionViewCell *)cell).contentView : cell;
+    NSArray<UIView *> *roots = (container && container != cell) ? @[container, cell] : @[cell];
+    for (UIView *r in roots) {
+        for (UIView *sub in r.subviews) {
+            if (sub == container) continue;
+            if (FQXViewIsShelfAdaptationBannerSubview(sub, header, clip)) {
+                FQXShelfApplyControlHidden(sub, FQXShelfAdaptHiddenByUsKey, hideAdaptation);
+                if (hideAdaptation) {
+                    CGRect sf = [sub convertRect:sub.bounds toView:cell];
+                    if (CGRectGetHeight(sf) > 8.0) {
+                        hiddenBannerMinY = MIN(hiddenBannerMinY, CGRectGetMinY(sf));
+                        hiddenBannerMaxY = MAX(hiddenBannerMaxY, CGRectGetMaxY(sf));
+                    }
+                }
+            } else if (!hideAdaptation && objc_getAssociatedObject(sub, FQXShelfAdaptHiddenByUsKey)) {
+                FQXShelfApplyControlHidden(sub, FQXShelfAdaptHiddenByUsKey, NO);
+            }
+        }
+    }
+    if (hideAdaptation && hiddenBannerMaxY > hiddenBannerMinY + 8.0) {
+        collapsedAdaptH = (hiddenBannerMaxY - hiddenBannerMinY) + 8.0;
+    }
+    objc_setAssociatedObject(cell, FQXShelfAdaptCollapsedHeightKey,
+                             collapsedAdaptH > 1.0 ? @(collapsedAdaptH) : nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if ([clip isKindOfClass:UIView.class]) {
         BOOL hideRow3 = FQXShelfRow3AllHidden();
         FQXShelfApplyControlHidden(clip, FQXShelfHiddenByUsKey, hideRow3);
@@ -14141,6 +22459,15 @@ static void FQXApplyShelfFunctionCellLayout(UIView *cell) {
                 CGRect cf = clip.frame;
                 cf.origin.y = 2.0;
                 clip.frame = cf;
+            } else if (collapsedAdaptH > 1.0 && CGRectGetMinY(clip.frame) >= hiddenBannerMinY - 2.0) {
+                CGFloat floorY = ([header isKindOfClass:UIView.class] && !header.hidden)
+                    ? (CGRectGetMaxY(header.frame) + 4.0) : 2.0;
+                CGRect cf = clip.frame;
+                CGFloat targetY = MAX(floorY, cf.origin.y - collapsedAdaptH);
+                if (fabs(cf.origin.y - targetY) > 0.5) {
+                    cf.origin.y = targetY;
+                    clip.frame = cf;
+                }
             }
         }
     }
@@ -14291,6 +22618,34 @@ static NSString *FQXHistoryFilterKeyForTitle(NSString *title) {
     return nil;
 }
 
+static BOOL FQXHistoryCategoryVisible(NSString *title) {
+    NSString *key = FQXHistoryFilterKeyForTitle(title);
+    return !key || FQXShelfOptionEnabled(key);
+}
+
+static void (*OrigShelfHistoryLoadCategory)(id, SEL, double);
+static void HookShelfHistoryLoadCategory(UIViewController *self, SEL cmd, double height) {
+    FQXMigrateLegacyHistoryFilterBarPrefIfNeeded();
+    NSArray *tabs = FQXObjGet(self, "tabVCs");
+    NSInteger current = FQXIntGet(self, "currentVCIndex", -1);
+    if ([tabs isKindOfClass:NSArray.class] && tabs.count <= FQXMaxCompactStripItems &&
+        current >= 0 && (NSUInteger)current < tabs.count &&
+        !FQXHistoryCategoryVisible(FQXObjGet(tabs[(NSUInteger)current], "tabName"))) {
+        unsigned int visibleMask = 0;
+        for (NSUInteger i = 0; i < tabs.count; i++) {
+            if (FQXHistoryCategoryVisible(FQXObjGet(tabs[i], "tabName"))) visibleMask |= 1u << i;
+        }
+        int redirect = FQXEvaluateVisiblePagerPolicy(tabs.count, visibleMask, 1, (int)current).redirectIndex;
+        SEL setter = sel_registerName("setCurrentVCIndex:");
+        Method method = class_getInstanceMethod(object_getClass(self), setter);
+        if (redirect >= 0 && method && strcmp(method_getTypeEncoding(method), "v24@0:8q16") == 0) {
+            // The host copies this index into the category and its lazy list container during setup.
+            ((void (*)(id, SEL, NSInteger))objc_msgSend)(self, setter, redirect);
+        }
+    }
+    OrigShelfHistoryLoadCategory(self, cmd, height);
+}
+
 static NSString *FQXHistoryFilterKeyForCell(UIView *cell) {
     if (![cell isKindOfClass:UIView.class]) return nil;
     NSString *title = FQXHistoryDirectTextOfView(cell);
@@ -14348,8 +22703,8 @@ static void FQXSelectShelfCategoryIndex(UIViewController *ownerVC,
         CGFloat pageW = CGRectGetWidth(pagerScroll.bounds);
         if (pageW > 100.0 && !FQXBoolGet(pagerScroll, "isScrollAnimating", NO)) {
             CGFloat targetX = pageW * (CGFloat)target;
-            CGFloat maxContentX = MAX(targetX, pagerScroll.contentSize.width - pageW);
-            if (targetX >= 0.0 && targetX <= maxContentX + 1.0 &&
+            CGFloat maxContentX = pagerScroll.contentSize.width - pageW;
+            if ((isRootShelf || targetX <= maxContentX + 1.0) &&
                 fabs(pagerScroll.contentOffset.x - targetX) > 1.0) {
                 [pagerScroll setContentOffset:CGPointMake(targetX, pagerScroll.contentOffset.y) animated:NO];
             }
@@ -14405,8 +22760,7 @@ static unsigned int FQXShelfPagerMaskAndCount(UIViewController *ownerVC,
             id t = FQXObjGet(ds[i], "title") ?: FQXObjGet(ds[i], "name");
             if ([t isKindOfClass:NSString.class]) title = t;
         }
-        NSString *key = FQXHistoryFilterKeyForTitle(title);
-        if (!key || FQXShelfOptionEnabled(key)) mask |= (1u << i);
+        if (FQXHistoryCategoryVisible(title)) mask |= (1u << i);
     }
     if (outCount) *outCount = count;
     return mask;
@@ -14648,7 +23002,7 @@ static void FQXApplyShelfPagerPolicy(UIViewController *ownerVC,
         if (pageW > 100.0 && !FQXBoolGet(scroll, "isScrollAnimating", NO)) {
             CGFloat expectedX = pageW * (CGFloat)currentIndex;
             if (fabs(scroll.contentOffset.x - expectedX) > 1.0 &&
-                expectedX <= MAX(expectedX, scroll.contentSize.width - pageW + 1.0)) {
+                (isRootShelf || expectedX <= scroll.contentSize.width - pageW + 1.0)) {
                 [scroll setContentOffset:CGPointMake(expectedX, scroll.contentOffset.y) animated:NO];
             }
         }
@@ -16147,6 +24501,17 @@ static CGSize HookShelfSubSizeForItem(UIViewController *self, SEL _cmd, UICollec
     BOOL durEnabled = FQXShelfReadingDurationEnabled();
     BOOL hideRow3 = FQXShelfRow3AllHidden();
 
+    if (!FQXShelfOptionEnabled(@"FanqieX.ShelfAdaptationCard.1")) {
+        CGFloat adaptCollapse = 0.0;
+        for (UIView *fnCell in FQXTrackedShelfFunctionCells().allObjects) {
+            NSNumber *h = objc_getAssociatedObject(fnCell, FQXShelfAdaptCollapsedHeightKey);
+            if (h && h.doubleValue > adaptCollapse) adaptCollapse = h.doubleValue;
+        }
+        if (adaptCollapse > 8.0 && size.height > adaptCollapse + 32.0) {
+            size.height = MAX(36.0, size.height - adaptCollapse);
+        }
+    }
+
     if (hideRow3) {
         if (!row2IncludedInSize) {
             // AlignedGlass already removed Row 2; removing Row 3 collapses the function row completely.
@@ -16485,6 +24850,9 @@ static BOOL FQXSidebarHidesComponentCell(id controller, NSIndexPath *path) {
         NSIndexPath *message = ((id (*)(id, SEL, id))objc_msgSend)(controller, selector,
             @"SSMyUser621SideBarMessageContainerCell");
         if ([message isEqual:path]) return YES;
+        NSIndexPath *messageSkel = ((id (*)(id, SEL, id))objc_msgSend)(controller, selector,
+            @"SSMyUser621SideBarMessageSkeletonCell");
+        if ([messageSkel isEqual:path]) return YES;
     }
     if (!FQXSidebarPrefEnabled(@"FanqieX.SidebarGames.1")) {
         NSIndexPath *game1 = ((id (*)(id, SEL, id))objc_msgSend)(controller, selector,
@@ -16880,13 +25248,17 @@ static void FQXRefreshDramaCommentCaption(UIView *view) {
 }
 static void (*OrigDramaCommentLayout)(id, SEL);
 static void HookDramaCommentLayout(UIView *view, SEL cmd) {
+    FQXResetDramaActionTransformsBeforeLayout(view, "commentIcon");
     OrigDramaCommentLayout(view, cmd);
     FQXRefreshDramaCommentCaption(view);
+    FQXSyncDramaActionControl(view, "commentIcon", 1);
 }
 static void (*OrigHostDramaCommentLayout)(id, SEL);
 static void HookHostDramaCommentLayout(UIView *view, SEL cmd) {
+    FQXResetDramaActionTransformsBeforeLayout(view, "commentIcon");
     OrigHostDramaCommentLayout(view, cmd);
     FQXRefreshDramaCommentCaption(view);
+    FQXSyncDramaActionControl(view, "commentIcon", 1);
 }
 
 // Note: Do not override SSBookShelfViewModel.shouldShowEmptyBookCell during cold start;
@@ -17175,7 +25547,7 @@ static BOOL FQXHasOpaqueLightBadgeBackground(UIView *view) {
 }
 
 static void FQXStyleActiveCommentTextInput(UIView *view) {
-    if (!view || (!FQXCommentStylingEnabled() && FQXCurrentCommentComposerStyle() == FQXCommentComposerNative)) return;
+    if (!view || (!FQXCommentStylingEnabledForView(view) && FQXCurrentCommentComposerStyle() == FQXCommentComposerNative)) return;
     UIColor *targetInk = FQXPrimaryCommentTextColor();
     UIUserInterfaceStyle desiredUIStyle = FQXDesiredCommentInterfaceStyle();
     if ([view isKindOfClass:UITextView.class]) {
@@ -17307,13 +25679,14 @@ static NSAttributedString *FQXBoostAttributedString(NSAttributedString *src, UIT
 }
 
 static void FQXBoostCommentTypography(UIView *view, NSInteger depth) {
-    if (!FQXCommentStylingEnabled() || ![view isKindOfClass:UIView.class] || depth > 14) return;
-    if (FQXCurrentCommentMaterialStyle() == FQXCommentMaterialRegularGlass &&
+    if (!FQXCommentStylingEnabledForView(view) || ![view isKindOfClass:UIView.class] || depth > 14) return;
+    FQXCommentMaterialStyle effMat = FQXEffectiveCommentMaterialStyleForWindow(view.window);
+    if (effMat == FQXCommentMaterialRegularGlass &&
         !FQXCommentAppearanceOverrideActive()) return;
     if ([view isKindOfClass:UIVisualEffectView.class]) return;
     if (depth > 0 && FQXHasOpaqueLightBadgeBackground(view)) return;
 
-    NSUInteger mode = ((NSUInteger)FQXCurrentCommentMaterialStyle() << 1) | (FQXCommentsUseDarkTheme() ? 1u : 0u);
+    NSUInteger mode = ((NSUInteger)effMat << 1) | (FQXCommentsUseDarkTheme() ? 1u : 0u);
     UITraitCollection *traits = view.traitCollection;
     if ([view isKindOfClass:UILabel.class]) {
         UILabel *label = (UILabel *)view;
@@ -17584,7 +25957,9 @@ static void FQXNeutralizeHostEffectView(UIVisualEffectView *effectView, BOOL act
     }
     FQXClearCommentSurface(effectView, active);
     FQXClearCommentSurface(effectView.contentView, active);
-    FQXAudioSetHiddenTracked(effectView, active);
+    if (!active || effectView.contentView.subviews.count == 0) {
+        FQXAudioSetHiddenTracked(effectView, active);
+    }
 }
 
 static void FQXNeutralizeStrayBarGlass(UIView *view, UIVisualEffectView *keepGlass, BOOL active, NSInteger depth) {
@@ -17610,6 +25985,12 @@ static void FQXNeutralizeStrayBarGlass(UIView *view, UIVisualEffectView *keepGla
 
 static const char FQXK_SheetGlassKey = 0;
 #define SheetGlassKey ((const void *)&FQXK_SheetGlassKey)
+static const char FQXK_FQXAudioSheetSurfaceKey = 0;
+#define FQXAudioSheetSurfaceKey ((const void *)&FQXK_FQXAudioSheetSurfaceKey)
+static const char FQXK_FQXAudioSheetMarkedKey = 0;
+#define FQXAudioSheetMarkedKey ((const void *)&FQXK_FQXAudioSheetMarkedKey)
+static const char FQXK_FQXAudioSheetCleanedAncestorsKey = 0;
+#define FQXAudioSheetCleanedAncestorsKey ((const void *)&FQXK_FQXAudioSheetCleanedAncestorsKey)
 static const char FQXK_FQXBarIsFloatingPillKey = 0;
 #define FQXBarIsFloatingPillKey ((const void *)&FQXK_FQXBarIsFloatingPillKey)
 static const char FQXK_FQXComposerFloatingKey = 0;
@@ -17683,6 +26064,10 @@ static UIView *FQXEnclosingStyledCommentSheetForBar(UIView *toolbar) {
     for (UIView *cur = toolbar.superview; cur && cur != win; cur = cur.superview) {
         UIVisualEffectView *sheetGlass = objc_getAssociatedObject(cur, SheetGlassKey);
         if (sheetGlass && sheetGlass.superview == cur && !sheetGlass.hidden) {
+            return cur;
+        }
+        UIVisualEffectView *audioGlass = objc_getAssociatedObject(cur, FQXAudioSheetSurfaceKey);
+        if (audioGlass && audioGlass.superview == cur && !audioGlass.hidden) {
             return cur;
         }
     }
@@ -17773,7 +26158,7 @@ static BOOL FQXPlaceCommentComposerGlass(UIView *host, CGRect frame, CGFloat rad
 
     BOOL floatingDetached = (compStyle == FQXCommentComposerFloatingDetached);
     objc_setAssociatedObject(host, FQXComposerFloatingKey, @(floatingDetached), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    FQXCommentMaterialStyle matStyle = FQXComposerEffectiveMaterialStyle();
+    FQXCommentMaterialStyle matStyle = FQXComposerEffectiveMaterialStyleForWindow(host.window);
     BOOL darkTheme = FQXCommentsUseDarkTheme();
     FQXCommentCornerKind cornerKind = floatingDetached ? FQXCommentCornerFloatingCard : FQXCommentCornerTopSheet;
     CGFloat cornerRadius = floatingDetached ? 24.0 : (radius > 0.0 ? MIN(radius, 16.0) : 12.0);
@@ -17851,10 +26236,10 @@ static void FQXStyleCommentBar(UIView *toolbar) {
     UIView *emoji = FQXObjGet(toolbar, "textViewEmojiBtn") ?: FQXObjGet(toolbar, "emojiBtn");
     UIView *aigc = FQXObjGet(toolbar, "textViewAIGCImageBtn");
     UIView *bg = FQXObjGet(toolbar, "bgView");
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
+    FQXCommentMaterialStyle matStyle = FQXEffectiveCommentMaterialStyleForWindow(toolbar.window);
     CGFloat tbW = CGRectGetWidth(toolbar.bounds);
     CGFloat tbH = CGRectGetHeight(toolbar.bounds);
-    BOOL styled = toolbar.window && FQXCommentStylingEnabled() && tbW >= 44.0 && tbH >= 24.0;
+    BOOL styled = toolbar.window && FQXCommentStylingEnabledForWindow(toolbar.window) && tbW >= 44.0 && tbH >= 24.0;
     UIView *enclosingSheet = styled ? FQXEnclosingStyledCommentSheetForBar(toolbar) : nil;
     UIVisualEffectView *barGlass = objc_getAssociatedObject(toolbar, DramaComposerGlassKey);
     if (!styled) {
@@ -18075,10 +26460,17 @@ static NSHashTable<UIView *> *FQXTrackedCommentDimmers(void);
 static void FQXSetCommentDimmerZeroMask(UIView *view, BOOL masked);
 static void FQXClearCommentSurface(UIView *view, BOOL clear);
 
+static BOOL FQXIsBarHiddenByComment(UIView *bar) {
+    return bar && [objc_getAssociatedObject(bar, FQXDockHiddenByCommentKey) boolValue];
+}
+
 static void FQXSyncDockHiddenForCommentSheets(UIWindow *window, UIViewController *excludingVC) {
     if (!window) return;
     BOOL hasVisibleSheet = FQXHasVisibleCommentSheetInWindow(window, excludingVC);
-    BOOL shouldHideDock = FQXCommentStylingEnabled() && hasVisibleSheet;
+    BOOL shouldHideDock = FQXCommentStylingEnabledForWindow(window) && hasVisibleSheet;
+    if (hasVisibleSheet) {
+        [[FQXFeedDockPanController shared] cancelActivePan];
+    }
     if (!shouldHideDock) {
         for (UIView *dimmer in FQXTrackedCommentDimmers().allObjects) {
             if (!dimmer.window || dimmer.window == window) {
@@ -18122,18 +26514,82 @@ static CGFloat FQXReadHostSheetCornerRadius(UIView *sheet, UIView *root) {
     return 14.0;
 }
 
+static BOOL FQXColorIsNeutralSurface(UIColor *color, UITraitCollection *traits);
+static BOOL FQXIsAudioSheetDisallowedCardClass(UIView *view);
+static BOOL FQXViewIsInsideOrContainsMainAudioPlayer(UIView *view, UIViewController *audioVC);
+static void FQXScheduleCandidateShareInspection(UIView *candidate);
+static void FQXClearCommentCell(UIView *cell, BOOL clear);
+
+static NSMutableDictionary<NSString *, NSValue *> *gFQXDynamicCommentCellOrigLayouts = nil;
+
+static void HookDynamicCommentCellLayout(UIView *cell, SEL cmd) {
+    IMP orig = NULL;
+    if (gFQXDynamicCommentCellOrigLayouts) {
+        for (Class c = object_getClass(cell);
+             c && c != UICollectionViewCell.class && c != UITableViewCell.class && c != UIView.class;
+             c = class_getSuperclass(c)) {
+            NSValue *v = gFQXDynamicCommentCellOrigLayouts[NSStringFromClass(c) ?: @""];
+            if (v) { orig = (IMP)v.pointerValue; break; }
+        }
+    }
+    if (orig) ((void (*)(id, SEL))orig)(cell, cmd);
+    if (!cell.window || !FQXCommentStylingEnabledForView(cell)) return;
+    for (UIView *cur = cell.superview; cur; cur = cur.superview) {
+        if (objc_getAssociatedObject(cur, SheetGlassKey)) {
+            FQXClearCommentCell(cell, YES);
+            break;
+        }
+    }
+}
+
+static void FQXEnsureCommentCellClassHooked(UIView *cell) {
+    if (![cell isKindOfClass:UICollectionViewCell.class] &&
+        ![cell isKindOfClass:UITableViewCell.class] &&
+        ![cell isKindOfClass:UICollectionReusableView.class] &&
+        ![cell isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    Class cls = object_getClass(cell);
+    if (!cls || cls == UICollectionViewCell.class || cls == UITableViewCell.class ||
+        cls == UICollectionReusableView.class || cls == UITableViewHeaderFooterView.class) return;
+    NSString *name = NSStringFromClass(cls);
+    if (!name.length || [name hasPrefix:@"UI"] || [name hasPrefix:@"_UI"] ||
+        [name hasPrefix:@"FQX"] || [name hasPrefix:@"FanqieX"] ||
+        [name isEqualToString:@"FQCParagraphV1ListCell"] ||
+        [name isEqualToString:@"FQCParagraphReplyV1ListCell"] ||
+        [name isEqualToString:@"FQCShortVideoCommentCommonCell"] ||
+        [name isEqualToString:@"FQCShortVideoCommentInvisibleTipCell"] ||
+        [name isEqualToString:@"FQCCommentFoldCell"] ||
+        [name isEqualToString:@"FQCCommentEmptyCell"] ||
+        [name isEqualToString:@"FQCShortVideoCommentSeriesIntroCell"] ||
+        [name isEqualToString:@"FQCShortPlaySeriesCommentCell"]) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gFQXDynamicCommentCellOrigLayouts = [NSMutableDictionary dictionary]; });
+    if (gFQXDynamicCommentCellOrigLayouts[name]) return;
+    IMP orig = NULL;
+    if (FQXInstallOwnedHook(cls, @selector(layoutSubviews), NO, "v16@0:8",
+                            (IMP)HookDynamicCommentCellLayout, &orig) && orig) {
+        gFQXDynamicCommentCellOrigLayouts[name] = [NSValue valueWithPointer:(const void *)orig];
+    }
+}
+
 static BOOL FQXStyleGlassSheetWithRoot(UIView *sheet, UIView *root, BOOL commentSheet, BOOL readerSheet) {
     (void)readerSheet;
     if (!sheet) return NO;
     CGFloat commentRadius = commentSheet ? FQXReadHostSheetCornerRadius(sheet, root) : 22.0;
-    BOOL enabled = (commentSheet ? FQXCommentStylingEnabled() : FQXGlassEnabled()) &&
+    FQXCommentMaterialStyle matStyle = commentSheet
+        ? FQXEffectiveCommentMaterialStyleForWindow(sheet.window)
+        : FQXCommentMaterialClearGlass;
+    BOOL enabled = (commentSheet ? FQXCommentStylingEnabledForWindow(sheet.window) : FQXGlassEnabled()) &&
                    CGRectGetWidth(sheet.bounds) > 100.0 &&
                    CGRectGetHeight(sheet.bounds) > 72.0;
     if (commentSheet) {
         [FQXTrackedCommentSheetHosts() addObject:sheet];
     }
+    if (commentSheet && enabled &&
+        (matStyle == FQXCommentMaterialClearGlass || matStyle == FQXCommentMaterialRegularGlass) &&
+        !FQXGlassEnabled()) {
+        matStyle = FQXCommentMaterialGaussianBlur;
+    }
     UIVisualEffectView *glass = nil;
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
     if (enabled) {
         if (commentSheet) {
             glass = FQXEnsureCommentSurface(sheet, SheetGlassKey, matStyle);
@@ -18264,23 +26720,94 @@ static void FQXSuppressCommentScrollEdgeEffects(UIScrollView *scrollView, BOOL s
     }
 }
 
+static void FQXClearCommentCellSubtreeDepth(UIView *view, CGFloat cellW, BOOL clear, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 4) return;
+    if ([view isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+        [view isKindOfClass:FQXBackdropBlurView.class] ||
+        [view isKindOfClass:UIImageView.class] ||
+        [view isKindOfClass:UISwitch.class] ||
+        [view isKindOfClass:UISlider.class]) {
+        return;
+    }
+    if ([view isKindOfClass:UIVisualEffectView.class]) {
+        FQXNeutralizeHostEffectView((UIVisualEffectView *)view, clear);
+        return;
+    }
+    if ([view isKindOfClass:UILabel.class]) {
+        if (clear) {
+            if (view.layer.cornerRadius < 3.0 &&
+                FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXClearCommentSurface(view, YES);
+            }
+        } else {
+            FQXClearCommentSurface(view, NO);
+        }
+        return;
+    }
+    if ([view isKindOfClass:UIControl.class]) {
+        // Preserve colored/rounded buttons; only clear wide neutral non-rounded control wrappers.
+        if (clear) {
+            CGFloat vw = CGRectGetWidth(view.bounds);
+            CGFloat vh = CGRectGetHeight(view.bounds);
+            if (vw >= cellW * 0.72 && vh >= 24.0 && view.layer.cornerRadius < 4.0 &&
+                FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXClearCommentSurface(view, YES);
+            }
+        } else {
+            FQXClearCommentSurface(view, NO);
+        }
+        return;
+    }
+    CGFloat vw = CGRectGetWidth(view.bounds);
+    CGFloat vh = CGRectGetHeight(view.bounds);
+    if (clear) {
+        BOOL neutralBg = FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection);
+        if (!neutralBg && view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.001) {
+            neutralBg = FQXColorIsNeutralSurface([UIColor colorWithCGColor:view.layer.backgroundColor], view.traitCollection);
+        }
+        if (neutralBg && vh >= 12.0 && (vw >= cellW * 0.45 || [view isMemberOfClass:UIView.class])) {
+            BOOL isSmallBadge = (vw <= 120.0 && vh <= 36.0 && view.layer.cornerRadius >= 4.0);
+            if (!isSmallBadge) {
+                FQXClearCommentSurface(view, YES);
+            }
+        }
+    } else {
+        FQXClearCommentSurface(view, NO);
+    }
+    for (UIView *sub in view.subviews) {
+        FQXClearCommentCellSubtreeDepth(sub, cellW, clear, depth + 1);
+    }
+}
+
 static void FQXClearCommentCell(UIView *cell, BOOL clear) {
     if (![cell isKindOfClass:UIView.class]) return;
+    if (clear) FQXEnsureCommentCellClassHooked(cell);
     FQXClearCommentSurface(cell, clear);
+    UIView *contentView = nil;
     if ([cell isKindOfClass:UICollectionViewCell.class]) {
         UICollectionViewCell *cvCell = (UICollectionViewCell *)cell;
+        contentView = cvCell.contentView;
         FQXClearCommentSurface(cvCell.contentView, clear);
         FQXClearCommentSurface(cvCell.backgroundView, clear);
         FQXClearCommentSurface(cvCell.selectedBackgroundView, clear);
-        CGFloat cellW = CGRectGetWidth(cvCell.bounds);
-        if (cellW > 60.0) {
-            for (UIView *sub in cvCell.contentView.subviews) {
-                if ([sub isMemberOfClass:UIView.class] &&
-                    CGRectGetWidth(sub.bounds) >= cellW * 0.85 &&
-                    CGRectGetHeight(sub.bounds) >= 16.0) {
-                    FQXClearCommentSurface(sub, clear);
-                }
-            }
+    } else if ([cell isKindOfClass:UITableViewCell.class]) {
+        UITableViewCell *tvCell = (UITableViewCell *)cell;
+        contentView = tvCell.contentView;
+        FQXClearCommentSurface(tvCell.contentView, clear);
+        FQXClearCommentSurface(tvCell.backgroundView, clear);
+        FQXClearCommentSurface(tvCell.selectedBackgroundView, clear);
+    } else if ([cell isKindOfClass:UITableViewHeaderFooterView.class]) {
+        UITableViewHeaderFooterView *hf = (UITableViewHeaderFooterView *)cell;
+        contentView = hf.contentView;
+        FQXClearCommentSurface(hf.contentView, clear);
+        FQXClearCommentSurface(hf.backgroundView, clear);
+    } else {
+        contentView = cell;
+    }
+    CGFloat cellW = CGRectGetWidth(cell.bounds);
+    if (contentView && cellW > 60.0) {
+        for (UIView *sub in contentView.subviews) {
+            FQXClearCommentCellSubtreeDepth(sub, cellW, clear, 0);
         }
     }
     UIView *cellBg = FQXRawIvarObj(cell, "_bgView");
@@ -18296,12 +26823,14 @@ static void FQXClearCommentCell(UIView *cell, BOOL clear) {
 }
 
 static void FQXClearReplyFooter(UIView *footer, BOOL clear) {
+    if (clear) FQXEnsureCommentCellClassHooked(footer);
     FQXClearCommentSurface(footer, clear);
     FQXClearCommentSurface(FQXObjGet(footer, "expandView"), clear);
-    if ([footer isKindOfClass:UICollectionReusableView.class]) {
+    if ([footer isKindOfClass:UICollectionReusableView.class] ||
+        [footer isKindOfClass:UITableViewHeaderFooterView.class]) {
+        CGFloat fw = CGRectGetWidth(footer.bounds);
         for (UIView *view in footer.subviews) {
-            if ([view isMemberOfClass:UIView.class] && CGRectGetWidth(view.bounds) >= CGRectGetWidth(footer.bounds) * 0.9)
-                FQXClearCommentSurface(view, clear);
+            FQXClearCommentCellSubtreeDepth(view, fw, clear, 0);
         }
     }
     if (clear) {
@@ -18316,16 +26845,33 @@ static void FQXClearCommentCollection(UIView *view, BOOL clear) {
     FQXClearCommentSurface(view, clear);
     if (![view isKindOfClass:UIScrollView.class]) return;
     FQXSuppressCommentScrollEdgeEffects((UIScrollView *)view, clear);
+    if ([view isKindOfClass:UITableView.class]) {
+        UITableView *tv = (UITableView *)view;
+        FQXClearCommentSurface(tv.backgroundView, clear);
+        if (tv.tableHeaderView) {
+            FQXClearCommentSurface(tv.tableHeaderView, clear);
+            FQXClearCommentCellSubtreeDepth(tv.tableHeaderView, CGRectGetWidth(tv.bounds), clear, 0);
+        }
+        if (tv.tableFooterView) {
+            FQXClearCommentSurface(tv.tableFooterView, clear);
+            FQXClearCommentCellSubtreeDepth(tv.tableFooterView, CGRectGetWidth(tv.bounds), clear, 0);
+        }
+        for (UITableViewCell *cell in tv.visibleCells) {
+            FQXClearCommentCell(cell, clear);
+        }
+        for (UIView *sub in tv.subviews) {
+            if ([sub isKindOfClass:UITableViewHeaderFooterView.class]) {
+                FQXClearReplyFooter(sub, clear);
+            }
+        }
+        return;
+    }
     if (![view isKindOfClass:UICollectionView.class]) return;
     UICollectionView *collection = (UICollectionView *)view;
     FQXClearCommentSurface(collection.backgroundView, clear);
-    Class playFooter = objc_lookUpClass("FQCShortPlayReplySectionFooterView");
-    Class videoFooter = objc_lookUpClass("FQCShortVideoCommentSectionFooterView");
-    Class paraFooter = objc_lookUpClass("FQCParagraphCommentV1SectionFooterView");
     for (UIView *sub in collection.subviews) {
-        if ((playFooter && [sub isKindOfClass:playFooter]) ||
-            (videoFooter && [sub isKindOfClass:videoFooter]) ||
-            (paraFooter && [sub isKindOfClass:paraFooter])) {
+        if ([sub isKindOfClass:UICollectionReusableView.class] &&
+            ![sub isKindOfClass:UICollectionViewCell.class]) {
             FQXClearReplyFooter(sub, clear);
         }
     }
@@ -18350,14 +26896,36 @@ static void FQXClearCommentCoversDepth(UIView *view, CGFloat width, BOOL clear, 
             continue;
         }
         if ([child isKindOfClass:UIVisualEffectView.class]) {
-            FQXNeutralizeHostEffectView((UIVisualEffectView *)child, clear);
+            UIVisualEffectView *ev = (UIVisualEffectView *)child;
+            FQXNeutralizeHostEffectView(ev, clear);
+            if (ev.contentView.subviews.count > 0) {
+                FQXClearCommentCoversDepth(ev.contentView, width, clear, depth + 1);
+            }
             continue;
         }
         if ((toolbarClass && [child isKindOfClass:toolbarClass]) ||
             (gradBtnClass && [child isKindOfClass:gradBtnClass]) ||
-            [child isKindOfClass:UICollectionReusableView.class] || [child isKindOfClass:UIControl.class] ||
             [child isKindOfClass:UIImageView.class] || [child isKindOfClass:UILabel.class] ||
             [child isKindOfClass:UITextView.class]) continue;
+        if ([child isKindOfClass:UICollectionViewCell.class] ||
+            [child isKindOfClass:UITableViewCell.class]) {
+            FQXClearCommentCell(child, clear);
+            continue;
+        }
+        if ([child isKindOfClass:UICollectionReusableView.class] ||
+            [child isKindOfClass:UITableViewHeaderFooterView.class]) {
+            FQXClearReplyFooter(child, clear);
+            continue;
+        }
+        if ([child isKindOfClass:UIControl.class]) {
+            CGFloat cw = CGRectGetWidth(child.bounds);
+            CGFloat ch = CGRectGetHeight(child.bounds);
+            if (cw >= width * 0.55 && ch >= 20.0 && child.layer.cornerRadius < 4.0 &&
+                FQXColorIsNeutralSurface(child.backgroundColor, child.traitCollection)) {
+                FQXClearCommentSurface(child, clear);
+            }
+            continue;
+        }
         if ([child isKindOfClass:UICollectionView.class] || [child isKindOfClass:UITableView.class]) {
             FQXClearCommentCollection(child, clear);
             continue;
@@ -18370,7 +26938,13 @@ static void FQXClearCommentCoversDepth(UIView *view, CGFloat width, BOOL clear, 
         }
         CGFloat cw = CGRectGetWidth(child.bounds);
         CGFloat ch = CGRectGetHeight(child.bounds);
-        if (cw < width * 0.82) continue;
+        BOOL neutralBg = FQXColorIsNeutralSurface(child.backgroundColor, child.traitCollection);
+        if (!neutralBg && child.layer.backgroundColor && CGColorGetAlpha(child.layer.backgroundColor) > 0.001) {
+            neutralBg = FQXColorIsNeutralSurface([UIColor colorWithCGColor:child.layer.backgroundColor], child.traitCollection);
+        }
+        BOOL wideCover = (cw >= width * 0.82);
+        BOOL midNeutralBar = (!wideCover && neutralBg && cw >= width * 0.42 && ch >= 16.0 && child.layer.cornerRadius < 5.0);
+        if (!wideCover && !midNeutralBar) continue;
         if (ch >= 8.0) {
             FQXClearCommentSurface(child, clear);
         }
@@ -18719,9 +27293,12 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
     if (!root.window) return NO;
     UIView *sheet = root;
     UIView *transition = nil;
+    UIWindow *win = root.window;
     CGFloat rootW = CGRectGetWidth(root.bounds);
     CGFloat rootH = CGRectGetHeight(root.bounds);
-    CGFloat winH = CGRectGetHeight(root.window.bounds);
+    CGFloat winW = CGRectGetWidth(win.bounds);
+    CGFloat winH = CGRectGetHeight(win.bounds);
+    UIViewController *audioVC = FQXFindVisibleAudioPlayVCInWindow(win);
     static Class transCls = Nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ transCls = objc_lookUpClass("FQVTransitionView"); });
@@ -18730,16 +27307,51 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
             transition = view;
             UIView *content = FQXObjGet(view, "contentView");
             if (content && content != root && [root isDescendantOfView:content] &&
-                (reader || fabs(CGRectGetHeight(content.bounds) - rootH) <= 12.0)) {
+                (reader || audioVC != nil || fabs(CGRectGetHeight(content.bounds) - rootH) <= 12.0)) {
                 sheet = content;
             }
             break;
         }
         CGFloat vh = CGRectGetHeight(view.bounds);
         CGFloat vw = CGRectGetWidth(view.bounds);
-        if (vh < winH - 20.0 && vw >= rootW - 4.0 && vh >= rootH - 4.0 && vh <= rootH + 24.0) {
-            sheet = view;
+        if (vh < winH - 16.0 && vw >= rootW - 4.0 && vh >= rootH - 4.0) {
+            if (vh <= rootH + 24.0) {
+                if (!FQXIsAudioSheetDisallowedCardClass(view)) {
+                    sheet = view;
+                }
+            } else if (audioVC != nil && !FQXIsAudioSheetDisallowedCardClass(view)) {
+                CGRect vInWin = [view convertRect:view.bounds toView:win];
+                if (FQXAudioSheetCardGeometryValid(CGRectGetMinY(vInWin), CGRectGetMaxY(vInWin),
+                                                   CGRectGetWidth(vInWin), CGRectGetHeight(vInWin),
+                                                   winW, winH) &&
+                    !FQXViewIsInsideOrContainsMainAudioPlayer(view, audioVC)) {
+                    sheet = view;
+                }
+            }
         }
+    }
+    // If an outer audio half-sheet already owns the glass surface for this subtree,
+    // yield to it instead of stacking a second SheetGlassKey inside it.
+    UIView *existingAudioGlassHost = nil;
+    for (UIView *cur = sheet; cur && cur != win; cur = cur.superview) {
+        if (objc_getAssociatedObject(cur, FQXAudioSheetMarkedKey) ||
+            objc_getAssociatedObject(cur, FQXAudioSheetSurfaceKey)) {
+            existingAudioGlassHost = cur;
+            break;
+        }
+    }
+    if (existingAudioGlassHost) {
+        if (objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
+        if (sheet != root && objc_getAssociatedObject(sheet, SheetGlassKey)) FQXRemoveGlassSheet(sheet);
+        BOOL audioGlass = FQXCommentStylingEnabledForWindow(win);
+        for (UIView *w = root; w && w != existingAudioGlassHost.superview; w = w.superview) {
+            if (w != existingAudioGlassHost) FQXClearCommentSurface(w, audioGlass);
+        }
+        FQXClearCommentCovers(root, CGRectGetWidth(root.bounds), audioGlass);
+        if (sheet != root) FQXClearCommentCovers(sheet, CGRectGetWidth(sheet.bounds), audioGlass);
+        if (audioGlass) FQXBoostCommentTypography(root, 0);
+        FQXSyncDockHiddenForCommentSheets(win, nil);
+        return audioGlass;
     }
     if (sheet != root && objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
     for (UIView *anc = sheet.superview; anc && ![anc isKindOfClass:UIWindow.class]; anc = anc.superview) {
@@ -18749,6 +27361,21 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
     BOOL glass = FQXStyleGlassSheetWithRoot(sheet, root, YES, reader);
     for (UIView *w = root; w && w != sheet.superview; w = w.superview) {
         FQXClearCommentSurface(w, glass);
+    }
+    // Clear sheet-sized wrapper ancestors (e.g. UIDropShadowView / UIViewControllerWrapperView)
+    // so an opaque white system sheet shell never sits behind Clear/Frosted Liquid Glass.
+    CGRect sheetInWin = [sheet convertRect:sheet.bounds toView:win];
+    UIView *anc = sheet.superview;
+    for (NSInteger step = 0; anc && anc != win && anc != transition && step < 5; ++step, anc = anc.superview) {
+        NSString *acls = NSStringFromClass(anc.class) ?: @"";
+        if ([acls isEqualToString:@"UITransitionView"] ||
+            (audioVC.isViewLoaded && anc == audioVC.view)) break;
+        CGRect ancInWin = [anc convertRect:anc.bounds toView:win];
+        if (CGRectGetHeight(ancInWin) >= winH - 16.0) break;
+        if (fabs(CGRectGetWidth(ancInWin) - CGRectGetWidth(sheetInWin)) <= 24.0 &&
+            fabs(CGRectGetHeight(ancInWin) - CGRectGetHeight(sheetInWin)) <= 28.0) {
+            FQXClearCommentSurface(anc, glass);
+        }
     }
     if (transition) {
         NSHashTable<UIView *> *trackedSheets = objc_getAssociatedObject(transition, FQXCommentTransitionSheetKey);
@@ -18762,9 +27389,9 @@ static BOOL FQXStyleCommentSheet(UIView *root, BOOL reader) {
         }
     }
     FQXCleanCommentPresentationBackdrops(sheet, transition, glass);
-    FQXClearCommentCovers(sheet, rootW, glass);
+    FQXClearCommentCovers(sheet, CGRectGetWidth(sheet.bounds), glass);
     if (glass) FQXBoostCommentTypography(sheet, 0);
-    FQXSyncDockHiddenForCommentSheets(root.window, nil);
+    FQXSyncDockHiddenForCommentSheets(win, nil);
     return glass;
 }
 
@@ -18860,7 +27487,7 @@ static BOOL FQXStyleDramaCommentList(UIViewController *controller) {
     if (!root.window) return NO;
     BOOL embedded = FQXCommentControllerIsEmbedded(controller, root);
     if (embedded && objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
-    BOOL glass = embedded ? FQXCommentStylingEnabled() : FQXStyleCommentSheet(root, NO);
+    BOOL glass = embedded ? FQXCommentStylingEnabledForView(root) : FQXStyleCommentSheet(root, NO);
     FQXClearCommentSurface(root, glass);
     FQXClearCommentSurface(FQXObjGet(controller, "fqc_headerView"), glass);
     UICollectionView *collection = FQXObjGet(controller, "collectionView");
@@ -19242,7 +27869,7 @@ static void FQXStyleCommentSearchEntrance(UIView *entrance) {
     CGFloat width = CGRectGetWidth(entrance.bounds);
     CGFloat height = CGRectGetHeight(entrance.bounds);
     BOOL active = entrance.window && !entrance.hidden && entrance.alpha > 0.01 &&
-                  FQXCommentStylingEnabled() && width > 80.0 && height > 16.0;
+                  FQXCommentStylingEnabledForView(entrance) && width > 80.0 && height > 16.0;
     if (!active) {
         if (pill) {
             [pill removeFromSuperview];
@@ -19349,7 +27976,7 @@ static void FQXApplyBannerRowState(UIView *leaf, UIView *root, BOOL isSearch) {
     if (container) {
         [tracker addObject:container];
         FQXSetCommentBannerCollapsed(container, hide);
-        if (!hide && FQXCommentStylingEnabled()) {
+        if (!hide && FQXCommentStylingEnabledForView(container)) {
             FQXClearCommentSurface(container, YES);
             if (isSearch) {
                 UIUserInterfaceStyle desiredUIStyle = FQXDesiredCommentInterfaceStyle();
@@ -19377,7 +28004,7 @@ static void FQXApplyBannerRowState(UIView *leaf, UIView *root, BOOL isSearch) {
             [tracker addObject:sib];
             FQXAudioSetHiddenTracked(sib, hide);
             sib.alpha = hide ? 0.0 : 1.0;
-            if (!hide && FQXCommentStylingEnabled()) {
+            if (!hide && FQXCommentStylingEnabledForView(sib)) {
                 if (isSearch) FQXStyleSearchBannerSubtree(sib, 0);
                 else FQXBoostCommentTypography(sib, 0);
             }
@@ -19386,7 +28013,7 @@ static void FQXApplyBannerRowState(UIView *leaf, UIView *root, BOOL isSearch) {
         [tracker addObject:leaf];
         FQXAudioSetHiddenTracked(leaf, hide);
         leaf.alpha = hide ? 0.0 : 1.0;
-        if (!hide && FQXCommentStylingEnabled()) {
+        if (!hide && FQXCommentStylingEnabledForView(leaf)) {
             if (isSearch) FQXStyleSearchBannerSubtree(leaf, 0);
             else FQXBoostCommentTypography(leaf, 0);
         }
@@ -19405,7 +28032,7 @@ static void FQXScanBannerNode(UIView *view, UIView *root, NSInteger depth) {
         BOOL hideBanner = !FQXCommentActivityBannerEnabled();
         [FQXTrackedDynamicNoticeBanners() addObject:view];
         FQXSetCommentBannerCollapsed(view, hideBanner);
-        if (!hideBanner && FQXCommentStylingEnabled()) {
+        if (!hideBanner && FQXCommentStylingEnabledForView(view)) {
             FQXClearCommentSurface(view, YES);
             FQXBoostCommentTypography(view, 0);
         }
@@ -19506,7 +28133,7 @@ static void HookTopSectionPluginDidLayoutEnd(id plugin, SEL cmd) {
         BOOL hideBanner = !FQXCommentActivityBannerEnabled();
         [FQXTrackedDynamicNoticeBanners() addObject:titleView];
         FQXSetCommentBannerCollapsed(titleView, hideBanner);
-        if (!hideBanner && FQXCommentStylingEnabled()) {
+        if (!hideBanner && FQXCommentStylingEnabledForView(titleView)) {
             FQXClearCommentSurface(titleView, YES);
             FQXBoostCommentTypography(titleView, 0);
         }
@@ -19549,7 +28176,7 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
     for (UIView *banner in FQXTrackedDynamicSearchBanners().allObjects) {
         if (!banner.superview) continue;
         FQXSetCommentBannerCollapsed(banner, hideSearch);
-        if (!hideSearch && FQXCommentStylingEnabled()) {
+        if (!hideSearch && FQXCommentStylingEnabledForView(banner)) {
             FQXClearCommentSurface(banner, YES);
             FQXStyleSearchBannerSubtree(banner, 0);
         }
@@ -19558,7 +28185,7 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
     for (UIView *banner in FQXTrackedDynamicNoticeBanners().allObjects) {
         if (!banner.superview) continue;
         FQXSetCommentBannerCollapsed(banner, hideNotice);
-        if (!hideNotice && FQXCommentStylingEnabled()) {
+        if (!hideNotice && FQXCommentStylingEnabledForView(banner)) {
             FQXClearCommentSurface(banner, YES);
             FQXInvalidateTypographyStamps(banner, 0);
             FQXBoostCommentTypography(banner, 0);
@@ -19607,11 +28234,14 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
     for (UIView *composer in FQXTrackedExpandedComposers().allObjects) {
         if (composer.window) [composer setNeedsLayout];
     }
-    if (!FQXCommentStylingEnabled()) {
+    if (!FQXCommentStylingEnabled() || FQXCurrentAudioSheetMaterialStyle() == FQXShareMaterialNative) {
         for (UIVisualEffectView *ev in FQXTrackedNeutralizedEffectViews().allObjects) {
-            FQXNeutralizeHostEffectView(ev, NO);
+            if (!FQXCommentStylingEnabledForView(ev)) {
+                FQXNeutralizeHostEffectView(ev, NO);
+            }
         }
         for (UIView *edge in FQXTrackedSuppressedScrollEdges().allObjects) {
+            if (FQXCommentStylingEnabledForView(edge)) continue;
             if ([edge isKindOfClass:UIScrollView.class]) {
                 FQXSuppressCommentScrollEdgeEffects((UIScrollView *)edge, NO);
             } else {
@@ -19619,10 +28249,12 @@ static void FQXReapplyAllTrackedCommentGlass(void) {
             }
         }
         for (UIView *dimmer in FQXTrackedCommentDimmers().allObjects) {
+            if (FQXCommentStylingEnabledForView(dimmer)) continue;
             FQXSetCommentDimmerZeroMask(dimmer, NO);
             FQXClearCommentSurface(dimmer, NO);
         }
         for (UIView *cleaned in FQXTrackedCommentCleanedViews().allObjects) {
+            if (FQXCommentStylingEnabledForView(cleaned)) continue;
             FQXClearCommentSurface(cleaned, NO);
         }
     }
@@ -19648,7 +28280,7 @@ static void FQXScheduleCommentForegroundRefresh(void) {
 static void FQXStyleWriteReviewButton(UIView *btn, BOOL active) {
     if (![btn isKindOfClass:UIView.class]) return;
     UIVisualEffectView *glass = objc_getAssociatedObject(btn, WriteReviewGlassKey);
-    BOOL canStyle = active && btn.window && FQXCommentStylingEnabled() &&
+    BOOL canStyle = active && btn.window && FQXCommentStylingEnabledForView(btn) &&
                     CGRectGetWidth(btn.bounds) >= 44.0 && CGRectGetHeight(btn.bounds) >= 24.0;
     // FQCommunityGradientButton's +layerClass is CAGradientLayer, so btn.gradientLayer == btn.layer!
     // Never set hidden = YES on btn.layer (that would hide the entire writeReviewButton).
@@ -19692,7 +28324,7 @@ static void FQXStyleWriteReviewButton(UIView *btn, BOOL active) {
         }
         return;
     }
-    FQXCommentMaterialStyle matStyle = FQXCurrentCommentMaterialStyle();
+    FQXCommentMaterialStyle matStyle = FQXEffectiveCommentMaterialStyleForWindow(btn.window);
     glass = FQXEnsureCommentSurface(btn, WriteReviewGlassKey, matStyle);
     if (!glass) return;
     [UIView performWithoutAnimation:^{
@@ -19770,20 +28402,20 @@ static void (*OrigSeriesWriteReviewUpdate)(id, SEL, BOOL);
 static void HookSeriesWriteReviewUpdate(UIViewController *controller, SEL cmd, BOOL animated) {
     OrigSeriesWriteReviewUpdate(controller, cmd, animated);
     UIView *writeBtn = FQXRawIvarObj(controller, "_writeReviewButton");
-    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabled());
+    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabledForView(writeBtn));
 }
 
 static void (*OrigSeriesWriteReviewHidden)(id, SEL, BOOL, BOOL);
 static void HookSeriesWriteReviewHidden(UIViewController *controller, SEL cmd, BOOL hidden, BOOL animated) {
     OrigSeriesWriteReviewHidden(controller, cmd, hidden, animated);
     UIView *writeBtn = FQXRawIvarObj(controller, "_writeReviewButton");
-    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabled());
+    if (writeBtn) FQXStyleWriteReviewButton(writeBtn, FQXCommentStylingEnabledForView(writeBtn));
 }
 
 static void (*OrigSeriesCommentCellLayout)(id, SEL);
 static void HookSeriesCommentCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigSeriesCommentCellLayout(cell, cmd);
-    BOOL glass = FQXCommentStylingEnabled();
+    BOOL glass = FQXCommentStylingEnabledForView(cell);
     FQXClearCommentSurface(cell, glass);
     FQXClearCommentSurface(cell.contentView, glass);
     FQXClearCommentSurface(cell.backgroundView, glass);
@@ -19792,7 +28424,7 @@ static void HookSeriesCommentCellLayout(UICollectionViewCell *cell, SEL cmd) {
 static void (*OrigSeriesScoreUpdateViews)(id, SEL);
 static void HookSeriesScoreUpdateViews(UIView *scoreView, SEL cmd) {
     OrigSeriesScoreUpdateViews(scoreView, cmd);
-    BOOL glass = FQXCommentStylingEnabled();
+    BOOL glass = FQXCommentStylingEnabledForView(scoreView);
     FQXClearCommentSurface(scoreView, glass);
     FQXClearCommentSurface(FQXObjGet(scoreView, "contentView"), glass);
 }
@@ -19800,14 +28432,14 @@ static void HookSeriesScoreUpdateViews(UIView *scoreView, SEL cmd) {
 static void (*OrigDramaCommentHeaderUpdate)(id, SEL, id);
 static void HookDramaCommentHeaderUpdate(UIView *header, SEL cmd, id model) {
     OrigDramaCommentHeaderUpdate(header, cmd, model);
-    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabled());
+    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabledForView(header));
     if (header.window) FQXScanAndStyleCommentTopBanners(header);
 }
 
 static void (*OrigDramaCommentHeaderResume)(id, SEL);
 static void HookDramaCommentHeaderResume(UIView *header, SEL cmd) {
     OrigDramaCommentHeaderResume(header, cmd);
-    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabled());
+    FQXClearCommentSurface(FQXObjGet(header, "v727BackgroundView"), FQXCommentStylingEnabledForView(header));
 }
 
 static void (*OrigDramaCommentListLayout)(id, SEL);
@@ -19863,7 +28495,7 @@ static void FQXStyleGenericCommentList(UIViewController *controller) {
     if (!root.window || CGRectGetWidth(root.bounds) < 100.0 || CGRectGetHeight(root.bounds) < 72.0) return;
     BOOL embedded = FQXCommentControllerIsEmbedded(controller, root);
     if (embedded && objc_getAssociatedObject(root, SheetGlassKey)) FQXRemoveGlassSheet(root);
-    BOOL glass = embedded ? FQXCommentStylingEnabled() : FQXStyleCommentSheet(root, YES);
+    BOOL glass = embedded ? FQXCommentStylingEnabledForView(root) : FQXStyleCommentSheet(root, YES);
     FQXClearCommentSurface(root, glass);
     UIView *nav = FQXObjGet(controller, "customNavigationBar");
     FQXClearCommentSurface(nav, glass);
@@ -19872,11 +28504,33 @@ static void FQXStyleGenericCommentList(UIViewController *controller) {
     UIView *header = FQXObjGet(controller, "headerView") ?: FQXObjGet(controller, "fqc_headerView");
     FQXClearCommentSurface(header, glass);
     FQXClearCommentSurface(FQXObjGet(header, "backgroundView"), glass);
+    UIView *catTitle = FQXObjGet(controller, "categoryTitleView");
+    if (catTitle) {
+        FQXClearCommentSurface(catTitle, glass);
+        FQXClearCommentCollection(FQXObjGet(catTitle, "collectionView"), glass);
+    }
+    UIView *catCont = FQXObjGet(controller, "categoryContainerView") ?: FQXObjGet(controller, "categeoryContainerView");
+    if (catCont) {
+        FQXClearCommentSurface(catCont, glass);
+        FQXClearCommentCollection(FQXObjGet(catCont, "contentScrollView"), glass);
+    }
+    UIView *scroll = FQXObjGet(controller, "containerScrollView");
+    if (scroll) FQXClearCommentCollection(scroll, glass);
+    UIView *listView = FQXObjGet(controller, "listView") ?: FQXObjGet(controller, "tableView");
+    if (listView) FQXClearCommentCollection(listView, glass);
     UICollectionView *collection = FQXObjGet(controller, "collectionView");
     if (collection) FQXClearCommentCollection(collection, glass);
+    for (UIViewController *child in controller.childViewControllers) {
+        if (child.isViewLoaded && child.view.window) {
+            FQXClearCommentSurface(child.view, glass);
+            FQXClearCommentCovers(child.view, CGRectGetWidth(child.view.bounds), glass);
+        }
+    }
     UIView *bar = FQXObjGet(controller, "bottomToolBar");
     if ([collection isKindOfClass:UIScrollView.class]) {
         FQXExtendCommentCollectionForFloatingBar(collection, bar, glass);
+    } else if ([listView isKindOfClass:UIScrollView.class]) {
+        FQXExtendCommentCollectionForFloatingBar((UIScrollView *)listView, bar, glass);
     }
     if (bar) FQXStyleCommentBar(bar);
     FQXClearCommentCovers(root, CGRectGetWidth(root.bounds), glass);
@@ -19997,7 +28651,8 @@ static void FQXScheduleDelayedReaderCommentRestyle(UIViewController *controller)
     __weak UIViewController *weakVC = controller;
     void (^restyle)(void) = ^{
         UIViewController *strongVC = weakVC;
-        if (strongVC && strongVC.isViewLoaded && strongVC.viewIfLoaded.window && FQXCommentStylingEnabled()) {
+        if (strongVC && strongVC.isViewLoaded && strongVC.viewIfLoaded.window &&
+            FQXCommentStylingEnabledForView(strongVC.viewIfLoaded)) {
             FQXStyleReaderCommentList(strongVC);
         }
     };
@@ -20027,7 +28682,7 @@ static void HookReaderCommentTransitionLayout(UIView *transition, SEL cmd) {
         FQXStyleReaderCommentList(controller);
         return;
     }
-    if (FQXCommentStylingEnabled() && transition.window) {
+    if (FQXCommentStylingEnabledForView(transition) && transition.window) {
         UIView *sheet = FQXTrackedSheetInTransition(transition);
         if (sheet) FQXCleanCommentPresentationBackdrops(sheet, transition, YES);
     }
@@ -20036,42 +28691,42 @@ static void HookReaderCommentTransitionLayout(UIView *transition, SEL cmd) {
 static void (*OrigReplyFooterLayout)(id, SEL);
 static void HookReplyFooterLayout(UIView *footer, SEL cmd) {
     OrigReplyFooterLayout(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigReplyFooterTheme)(id, SEL);
 static void HookReplyFooterTheme(UIView *footer, SEL cmd) {
     OrigReplyFooterTheme(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigVideoReplyFooterTheme)(id, SEL);
 static void HookVideoReplyFooterTheme(UIView *footer, SEL cmd) {
     OrigVideoReplyFooterTheme(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigVideoReplyFooterLayout)(id, SEL);
 static void HookVideoReplyFooterLayout(UIView *footer, SEL cmd) {
     OrigVideoReplyFooterLayout(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigParaFooterLayout)(id, SEL);
 static void HookParaFooterLayout(UIView *footer, SEL cmd) {
     OrigParaFooterLayout(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void (*OrigParaFooterTheme)(id, SEL);
 static void HookParaFooterTheme(UIView *footer, SEL cmd) {
     OrigParaFooterTheme(footer, cmd);
-    FQXClearReplyFooter(footer, FQXCommentStylingEnabled());
+    FQXClearReplyFooter(footer, FQXCommentStylingEnabledForView(footer));
 }
 
 static void FQXStyleVideoCommentReplyCell(UICollectionViewCell *cell) {
     if (![cell isKindOfClass:UICollectionViewCell.class]) return;
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigVideoReplyCellTheme)(id, SEL, BOOL);
@@ -20089,31 +28744,31 @@ static void HookVideoReplyCellLayout(UICollectionViewCell *cell, SEL cmd) {
 static void (*OrigInvisibleTipCellLayout)(id, SEL);
 static void HookInvisibleTipCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigInvisibleTipCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigInvisibleTipCellBind)(id, SEL, id);
 static void HookInvisibleTipCellBind(UICollectionViewCell *cell, SEL cmd, id vm) {
     OrigInvisibleTipCellBind(cell, cmd, vm);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigCommentFoldCellLayout)(id, SEL);
 static void HookCommentFoldCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigCommentFoldCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigCommentEmptyCellLayout)(id, SEL);
 static void HookCommentEmptyCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigCommentEmptyCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigSeriesIntroCellLayout)(id, SEL);
 static void HookSeriesIntroCellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigSeriesIntroCellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 // 1a. Comment activity ticker banner toggle (FQCShortVideoCommentTitleView)
@@ -20128,7 +28783,7 @@ static void HookCommentTitleLayout(UIView *view, SEL cmd) {
     OrigCommentTitleLayout(view, cmd);
     BOOL hide = !FQXCommentActivityBannerEnabled();
     FQXAudioSetHiddenTracked(view, hide);
-    if (!hide && FQXCommentStylingEnabled()) {
+    if (!hide && FQXCommentStylingEnabledForView(view)) {
         FQXClearCommentSurface(view, YES);
         FQXBoostCommentTypography(view, 0);
     }
@@ -20140,7 +28795,7 @@ static void HookCommentTitleUpdateModels(UIView *view, SEL cmd, id models) {
     BOOL hide = !FQXCommentActivityBannerEnabled();
     [FQXTrackedDynamicNoticeBanners() addObject:view];
     FQXSetCommentBannerCollapsed(view, hide);
-    if (!hide && FQXCommentStylingEnabled()) {
+    if (!hide && FQXCommentStylingEnabledForView(view)) {
         FQXClearCommentSurface(view, YES);
         FQXBoostCommentTypography(view, 0);
     }
@@ -20163,31 +28818,31 @@ static void HookCommentTitleSetAlpha(UIView *view, SEL cmd, CGFloat alpha) {
 static void (*OrigParaV1CellBind)(id, SEL, id);
 static void HookParaV1CellBind(UICollectionViewCell *cell, SEL cmd, id vm) {
     OrigParaV1CellBind(cell, cmd, vm);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaV1CellTheme)(id, SEL);
 static void HookParaV1CellTheme(UICollectionViewCell *cell, SEL cmd) {
     OrigParaV1CellTheme(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaV1CellLayout)(id, SEL);
 static void HookParaV1CellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigParaV1CellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaReplyV1CellTheme)(id, SEL);
 static void HookParaReplyV1CellTheme(UICollectionViewCell *cell, SEL cmd) {
     OrigParaReplyV1CellTheme(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 static void (*OrigParaReplyV1CellLayout)(id, SEL);
 static void HookParaReplyV1CellLayout(UICollectionViewCell *cell, SEL cmd) {
     OrigParaReplyV1CellLayout(cell, cmd);
-    FQXClearCommentCell(cell, FQXCommentStylingEnabled());
+    FQXClearCommentCell(cell, FQXCommentStylingEnabledForView(cell));
 }
 
 // 5. Drama comment panel: keep video full-screen without shifting upward
@@ -20291,6 +28946,7 @@ static void FQXCompactWeakTable(NSHashTable *table) {
 
 static NSHashTable<UIView *> *FQXTrackedShareSheets(void);
 static NSHashTable<UIView *> *FQXTrackedShareDimmers(void);
+static NSHashTable<UIView *> *FQXTrackedAudioPlaySheets(void);
 static NSCache<NSString *, UIImage *> *FQXMonochromeShareIconCache(void);
 
 static void FQXCompactRuntimeMemory(void) {
@@ -20335,12 +28991,148 @@ static void FQXCompactRuntimeMemory(void) {
     FQXCompactWeakTable(FQXTrackedSuppressedScrollEdges());
     FQXCompactWeakTable(FQXTrackedShareSheets());
     FQXCompactWeakTable(FQXTrackedShareDimmers());
+    FQXCompactWeakTable(FQXTrackedAudioPlaySheets());
+    FQXCompactWeakTable(FQXTrackedAudioPlayVCs());
     FQXCompactWeakTable(FQXAudioGlassOwners());
     FQXCompactWeakTable(FQXAudioPlayVCs());
 }
 
+@interface FQXNaloiaPanelSession : NSObject
+@property(nonatomic, weak) UIView *owner;
+@property(nonatomic, weak) UIWindow *window;
+@property(nonatomic, weak) id sourceModel;
+@property(nonatomic, copy) NSString *videoID;
+@property(nonatomic, weak) id sharePanel;
+@property(nonatomic) BOOL active;
+@end
+
+@implementation FQXNaloiaPanelSession
+@end
+
+static char FQXNaloiaCommentPanelSessionKey;
+static char FQXNaloiaSharePanelSessionKey;
+static FQXNaloiaPanelSession *FQXNaloiaCommentClickScope;
+
+static id FQXNaloiaPanelSourceModel(UIView *owner) {
+    id model = FQXObjGet(FQXObjGet(owner, "delegate"), "model");
+    if (model) return model;
+    Class cell = objc_lookUpClass("FQVShortVideoPlayerCellView");
+    for (UIView *parent = owner.superview; parent; parent = parent.superview) {
+        if ([parent isKindOfClass:cell]) return FQXObjGet(parent, "model");
+    }
+    return nil;
+}
+
+static NSString *FQXNaloiaPanelVideoID(id model) {
+    id value = FQXObjGet(model, "vid") ?: FQXObjGet(model, "videoModelTargetVid");
+    return [value isKindOfClass:NSString.class] && [value length] ? value : nil;
+}
+
+static FQXNaloiaPanelSession *FQXNaloiaCapturePanelTap(UIView *owner, FQXNaloiaRole role) {
+    if (!NSThread.isMainThread || !owner.window || !FQXNaloiaEnabled(role)) return nil;
+    id model = FQXNaloiaPanelSourceModel(owner);
+    if (!model) return nil;
+    FQXNaloiaPanelSession *session = [FQXNaloiaPanelSession new];
+    session.owner = owner;
+    session.window = owner.window;
+    session.sourceModel = model;
+    session.videoID = FQXNaloiaPanelVideoID(model);
+    return session;
+}
+
+static UIView *FQXNaloiaPanelOwner(FQXNaloiaPanelSession *session) {
+    UIView *owner = session.owner;
+    if (!owner.window || owner.window != session.window) return nil;
+    id model = FQXNaloiaPanelSourceModel(owner);
+    if (!model) return nil;
+    if (session.videoID) return [session.videoID isEqualToString:FQXNaloiaPanelVideoID(model)] ? owner : nil;
+    return session.sourceModel == model ? owner : nil;
+}
+
+static void (*OrigNaloiaCommentTap)(id, SEL);
+static void (*OrigNaloiaHostCommentTap)(id, SEL);
+static void FQXNaloiaWithCommentTap(UIView *view, SEL cmd, void (*original)(id, SEL)) {
+    if (!NSThread.isMainThread) {
+        original(view, cmd);
+        return;
+    }
+    FQXNaloiaPanelSession *previous = FQXNaloiaCommentClickScope;
+    FQXNaloiaPanelSession *session = FQXNaloiaCapturePanelTap(view, FQXNaloiaComment);
+    if (session) FQXNaloiaCommentClickScope = session;
+    original(view, cmd);
+    FQXNaloiaCommentClickScope = previous;
+}
+
+static void HookNaloiaCommentTap(UIView *view, SEL cmd) {
+    FQXNaloiaWithCommentTap(view, cmd, OrigNaloiaCommentTap);
+}
+
+static void HookNaloiaHostCommentTap(UIView *view, SEL cmd) {
+    FQXNaloiaWithCommentTap(view, cmd, OrigNaloiaHostCommentTap);
+}
+
+static void (*OrigNaloiaConfigCommentPanel)(id, SEL, id, id);
+static void HookNaloiaConfigCommentPanel(id self, SEL cmd, UIViewController *controller, id params) {
+    // The host binds its close callbacks to this same controller before presenting it.
+    FQXNaloiaPanelSession *session = NSThread.isMainThread ? FQXNaloiaCommentClickScope : nil;
+    if (session && [controller isKindOfClass:UIViewController.class]) {
+        FQXNaloiaPanelSession *existing = objc_getAssociatedObject(controller, &FQXNaloiaCommentPanelSessionKey);
+        if (!existing.active) {
+            objc_setAssociatedObject(controller, &FQXNaloiaCommentPanelSessionKey, session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    OrigNaloiaConfigCommentPanel(self, cmd, controller, params);
+}
+
+static void FQXNaloiaOpenCommentPanel(UIViewController *controller) {
+    if (!NSThread.isMainThread) return;
+    FQXNaloiaPanelSession *session = objc_getAssociatedObject(controller, &FQXNaloiaCommentPanelSessionKey);
+    if (!session) session = FQXNaloiaCommentClickScope;
+    UIView *owner = FQXNaloiaPanelOwner(session);
+    if (!owner || session.active) return;
+    session.active = YES;
+    objc_setAssociatedObject(controller, &FQXNaloiaCommentPanelSessionKey, session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FQXNaloiaPanelDidOpen(owner, FQXNaloiaComment);
+}
+
+static void FQXNaloiaCloseCommentPanel(UIViewController *controller) {
+    if (!NSThread.isMainThread) return;
+    FQXNaloiaPanelSession *session = objc_getAssociatedObject(controller, &FQXNaloiaCommentPanelSessionKey);
+    if (!session) return;
+    objc_setAssociatedObject(controller, &FQXNaloiaCommentPanelSessionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!session.active) return;
+    session.active = NO;
+    UIView *owner = FQXNaloiaPanelOwner(session);
+    if (owner) FQXNaloiaPanelDidClose(owner, FQXNaloiaComment);
+}
+
+static void (*OrigNaloiaCommentListWillShow)(id, SEL);
+static void HookNaloiaCommentListWillShow(UIViewController *controller, SEL cmd) {
+    FQXNaloiaOpenCommentPanel(controller);
+    OrigNaloiaCommentListWillShow(controller, cmd);
+}
+
+static void (*OrigNaloiaCommentListDismiss)(id, SEL);
+static void HookNaloiaCommentListDismiss(UIViewController *controller, SEL cmd) {
+    OrigNaloiaCommentListDismiss(controller, cmd);
+    FQXNaloiaCloseCommentPanel(controller);
+}
+
+static void (*OrigNaloiaKMPCommentWillShow)(id, SEL);
+static void HookNaloiaKMPCommentWillShow(UIViewController *controller, SEL cmd) {
+    FQXNaloiaOpenCommentPanel(controller);
+    OrigNaloiaKMPCommentWillShow(controller, cmd);
+}
+
+static void (*OrigNaloiaKMPCommentDismiss)(id, SEL);
+static void HookNaloiaKMPCommentDismiss(UIViewController *controller, SEL cmd) {
+    OrigNaloiaKMPCommentDismiss(controller, cmd);
+    FQXNaloiaCloseCommentPanel(controller);
+}
+
 static void (*OrigDramaPanelWillShow)(id, SEL);
 static void HookDramaPanelWillShow(UIViewController *controller, SEL cmd) {
+    FQXNaloiaOpenCommentPanel(controller);
     OrigDramaPanelWillShow(controller, cmd);
     if (controller.isViewLoaded && controller.view.window) {
         FQXStyleDramaPanel(controller);
@@ -20365,6 +29157,7 @@ static void (*OrigDramaPanelDismiss)(id, SEL);
 static void HookDramaPanelDismiss(UIViewController *controller, SEL cmd) {
     UIWindow *win = controller.viewIfLoaded.window;
     OrigDramaPanelDismiss(controller, cmd);
+    FQXNaloiaCloseCommentPanel(controller);
     FQXSyncDockHiddenAcrossWindows(win, controller);
     FQXScheduleOffscreenCommentGlassRelease(controller);
 }
@@ -20373,6 +29166,10 @@ static void (*OrigDramaCommentListDisappeared)(id, SEL, BOOL);
 static void HookDramaCommentListDisappeared(UIViewController *controller, SEL cmd, BOOL animated) {
     UIWindow *win = controller.viewIfLoaded.window;
     OrigDramaCommentListDisappeared(controller, cmd, animated);
+    if (controller.isBeingDismissed || controller.isMovingFromParentViewController ||
+        controller.parentViewController.isBeingDismissed) {
+        FQXNaloiaCloseCommentPanel(controller);
+    }
     FQXSyncDockHiddenAcrossWindows(win, controller);
     FQXScheduleOffscreenCommentGlassRelease(controller);
 }
@@ -20395,16 +29192,22 @@ static void HookSeriesCommentListDisappeared(UIViewController *controller, SEL c
 
 static void (*OrigTransitionShowInView)(id, SEL, id, BOOL, id);
 static void HookTransitionShowInView(UIView *self, SEL cmd, UIView *parent, BOOL animated, id completion) {
+    [[FQXFeedDockPanController shared] cancelActivePan];
     OrigTransitionShowInView(self, cmd, parent, animated, completion);
     UIWindow *win = parent.window ?: self.window;
     __weak UIView *weakTrans = self;
     void (^cleanBackdrop)(void) = ^{
         UIView *strongTrans = weakTrans;
-        if (!strongTrans || !strongTrans.window || !FQXCommentStylingEnabled()) return;
-        UIView *sheet = FQXTrackedSheetInTransition(strongTrans);
-        if (sheet) FQXCleanCommentPresentationBackdrops(sheet, strongTrans, YES);
+        if (!strongTrans || !strongTrans.window) return;
+        if (FQXCommentStylingEnabledForView(strongTrans)) {
+            UIView *sheet = FQXTrackedSheetInTransition(strongTrans);
+            if (sheet) FQXCleanCommentPresentationBackdrops(sheet, strongTrans, YES);
+        }
     };
     if (win) {
+        if (FQXFindVisibleAudioPlayVCInWindow(win) != nil) {
+            FQXScheduleCandidateShareInspection(self);
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             FQXSyncDockHiddenForCommentSheets(win, nil);
             cleanBackdrop();
@@ -21060,7 +29863,7 @@ static void FQXStyleExpandedCommentInput(UIView *editor, UIView *sheet, UIView *
         if (!objc_getAssociatedObject(sheet, ExpandedInputSavedClipsKey)) {
             objc_setAssociatedObject(sheet, ExpandedInputSavedClipsKey, @(sheet.clipsToBounds), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyle() == FQXCommentMaterialGaussianBlur);
+        BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyleForWindow(sheet.window) == FQXCommentMaterialGaussianBlur);
         if (sheet.clipsToBounds != wantClips) sheet.clipsToBounds = wantClips;
     } else {
         NSNumber *savedClips = objc_getAssociatedObject(sheet, ExpandedInputSavedClipsKey);
@@ -21159,7 +29962,7 @@ static void FQXStyleCommunityInput(UIView *editor) {
             if (!objc_getAssociatedObject(glassHost, ExpandedInputSavedClipsKey)) {
                 objc_setAssociatedObject(glassHost, ExpandedInputSavedClipsKey, @(glassHost.clipsToBounds), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
-            BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyle() == FQXCommentMaterialGaussianBlur);
+            BOOL wantClips = !floatingDetached && (FQXComposerEffectiveMaterialStyleForWindow(glassHost.window) == FQXCommentMaterialGaussianBlur);
             if (glassHost.clipsToBounds != wantClips) glassHost.clipsToBounds = wantClips;
         } else {
             NSNumber *savedClips = objc_getAssociatedObject(glassHost, ExpandedInputSavedClipsKey);
@@ -21437,6 +30240,50 @@ static UIViewController *FQXFindVisibleReaderVCInWindow(UIWindow *window) {
         }
     }
     return nil;
+}
+
+static UIViewController *FQXFindVisibleAudioPlayVCInWindow(UIWindow *window) {
+    Class audioCls = objc_lookUpClass("SSNewAudioPlayViewController");
+    if (!audioCls) return nil;
+    UIViewController *found = window.rootViewController
+        ? FQXFindVisibleVCKindInHierarchy(window.rootViewController, audioCls, 0) : nil;
+    if (found) return found;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *win in ((UIWindowScene *)scene).windows) {
+            if (win == window || win.hidden || win.alpha <= 0.01) continue;
+            found = FQXFindVisibleVCKindInHierarchy(win.rootViewController, audioCls, 0);
+            if (found) return found;
+        }
+    }
+    return nil;
+}
+
+static BOOL FQXViewSubtreeHasAudioMoreMarker(UIView *view, NSInteger *budget, NSInteger depth) {
+    if (!view || view.hidden || view.alpha <= 0.01 || depth > 14 || *budget <= 0) return NO;
+    (*budget)--;
+    NSString *text = nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *lbl = (UILabel *)view;
+        text = lbl.text.length ? lbl.text : lbl.attributedText.string;
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *btn = (UIButton *)view;
+        text = btn.currentTitle.length ? btn.currentTitle : btn.currentAttributedTitle.string;
+    }
+    if (text.length > 0 && text.length <= 24) {
+        if ([text isEqualToString:@"有声详情"] ||
+            [text isEqualToString:@"听书记录"] ||
+            [text isEqualToString:@"播放器样式"] ||
+            [text isEqualToString:@"真人讲书支持边听边读"] ||
+            [text isEqualToString:@"听书进度自动跟随左右翻页"] ||
+            [text isEqualToString:@"书末自动推荐下一本"]) {
+            return YES;
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        if (FQXViewSubtreeHasAudioMoreMarker(sub, budget, depth + 1)) return YES;
+    }
+    return NO;
 }
 
 static UIColor *FQXSampleCenterPixelColor(UIImage *image) {
@@ -22286,7 +31133,30 @@ static BOOL FQXStyleShareSheet(UIView *sheet, UIView *root, BOOL forceDarkDrama)
         return NO;
     }
 
-    FQXShareMaterialStyle style = FQXCurrentShareMaterialStyle();
+    BOOL isAudioMoreSheet = (FQXFindVisibleAudioPlayVCInWindow(sheet.window) != nil);
+    if (!isAudioMoreSheet) {
+        NSInteger markerBudget = 220;
+        isAudioMoreSheet = FQXViewSubtreeHasAudioMoreMarker(sheet, &markerBudget, 0);
+    }
+
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    id audioSheetBlurObj = [ud objectForKey:AudioSheetBlurPrefKey];
+    id audioMoreBlurObj = [ud objectForKey:AudioMoreBlurPrefKey];
+    BOOL hasAudioSheetBlurPref = (audioSheetBlurObj && [audioSheetBlurObj respondsToSelector:@selector(doubleValue)]);
+    BOOL hasAudioMoreBlurPref = (audioMoreBlurObj && [audioMoreBlurObj respondsToSelector:@selector(doubleValue)]);
+    NSInteger rawAudioMoreBlur = FQXResolveAudioSheetBlur(
+        hasAudioSheetBlurPref ? 1 : 0,
+        hasAudioSheetBlurPref ? (int)llround([audioSheetBlurObj doubleValue]) : 0,
+        hasAudioMoreBlurPref ? 1 : 0,
+        hasAudioMoreBlurPref ? (int)llround([audioMoreBlurObj doubleValue]) : 0);
+    NSInteger rawShareBlur = FQXBlurPercent([ud doubleForKey:ShareBlurPrefKey]);
+
+    FQXShareMaterialStyle style = isAudioMoreSheet
+        ? FQXCurrentAudioSheetMaterialStyle()
+        : FQXCurrentShareMaterialStyle();
+    if (!isAudioMoreSheet && FQXShouldPromoteAudioMoreSheetMaterial(0, (int)style, (int)rawAudioMoreBlur)) {
+        style = FQXShareMaterialClearGlass;
+    }
     if (style == FQXShareMaterialNative) {
         FQXRemoveShareSheetStyling(sheet);
         return NO;
@@ -22312,7 +31182,10 @@ static BOOL FQXStyleShareSheet(UIView *sheet, UIView *root, BOOL forceDarkDrama)
     CGFloat cornerR = (hostCornerR >= 10.0 && hostCornerR <= 22.0) ? hostCornerR : 18.0;
     BOOL reduceTrans = UIAccessibilityIsReduceTransparencyEnabled();
     BOOL darkTint = FQXGlassDarkTintEnabled();
-    NSInteger blurPct = reduceTrans ? 0 : FQXBlurPercent([NSUserDefaults.standardUserDefaults doubleForKey:ShareBlurPrefKey]);
+    NSInteger blurPct = reduceTrans ? 0 : FQXResolveAudioMoreSheetBlur(isAudioMoreSheet ? 1 : 0,
+                                                                       (hasAudioSheetBlurPref || hasAudioMoreBlurPref) ? 1 : 0,
+                                                                       (int)rawAudioMoreBlur,
+                                                                       (int)rawShareBlur);
     BOOL hadMask = (sheet.layer.mask != nil || objc_getAssociatedObject(sheet, FQXShareSavedMaskKey) != nil);
     BOOL hadClips = (sheet.clipsToBounds || [objc_getAssociatedObject(sheet, FQXShareSavedClipsKey) boolValue]);
     FQXShareCleanupStats stats = {0, 0};
@@ -22329,7 +31202,7 @@ static BOOL FQXStyleShareSheet(UIView *sheet, UIView *root, BOOL forceDarkDrama)
     NSInteger effectiveBlur = reduceTrans ? (wantsGaussian ? 100 : 0) : FQXSheetBlurPercent(blurPct, (int)minimumBlur);
     CGFloat maxGlassTint = (effStyle == FQXShareMaterialRegularGlass)
         ? (isDark ? 0.34 : 0.30)
-        : (isDark ? 0.22 : 0.18);
+        : (isAudioMoreSheet ? (isDark ? 0.36 : 0.34) : (isDark ? 0.22 : 0.18));
     UIVisualEffectView *surface = objc_getAssociatedObject(sheet, FQXShareGlassSurfaceKey);
     BOOL isBlurView = [surface isKindOfClass:FQXBackdropBlurView.class];
     BOOL isGlassView = [surface isKindOfClass:FQXCommentGlassSurfaceView.class];
@@ -22395,8 +31268,9 @@ static BOOL FQXStyleShareSheet(UIView *sheet, UIView *root, BOOL forceDarkDrama)
     }
 
     if (FQXDiagnosticsHubIsEnabled()) {
-        NSString *diagSig = [NSString stringWithFormat:@"%ld|%d|%ld|%d|%.0f|%ld|%ld|%ld",
+        NSString *diagSig = [NSString stringWithFormat:@"%ld|%d|%ld|%d|%d|%.0f|%ld|%ld|%ld",
                              (long)effStyle, isDark ? 1 : 0, (long)blurPct, darkTint ? 1 : 0,
+                             isAudioMoreSheet ? 1 : 0,
                              CGRectGetHeight(sb), (long)stats.monochromeIcons, (long)stats.neutralizedEffects, (long)clearedDimmers];
         if (![diagSig isEqualToString:objc_getAssociatedObject(sheet, FQXShareDiagLoggedKey)]) {
             objc_setAssociatedObject(sheet, FQXShareDiagLoggedKey, diagSig, OBJC_ASSOCIATION_COPY_NONATOMIC);
@@ -22406,6 +31280,8 @@ static BOOL FQXStyleShareSheet(UIView *sheet, UIView *root, BOOL forceDarkDrama)
                 @"materialStyle": @((NSInteger)effStyle),
                 @"blurPercent": @(blurPct),
                 @"effectiveBlurPercent": @(effectiveBlur),
+                @"isAudioMoreSheet": @(isAudioMoreSheet),
+                @"audioMoreBlurPercent": @(rawAudioMoreBlur),
                 @"fromReader": @(fromReader),
                 @"isDark": @(isDark),
                 @"darkTint": @(darkTint),
@@ -22615,6 +31491,1427 @@ static void FQXInspectCandidateShareContainer(UIView *root) {
     FQXStyleShareSheet(card, root, NO);
 }
 
+static NSHashTable<UIView *> *FQXTrackedAudioPlaySheets(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static const char FQXK_FQXAudioSheetStampKey = 0;
+#define FQXAudioSheetStampKey ((const void *)&FQXK_FQXAudioSheetStampKey)
+static const char FQXK_FQXAudioSheetRootKey = 0;
+#define FQXAudioSheetRootKey ((const void *)&FQXK_FQXAudioSheetRootKey)
+static const char FQXK_FQXAudioSheetCardKey = 0;
+#define FQXAudioSheetCardKey ((const void *)&FQXK_FQXAudioSheetCardKey)
+static const char FQXK_FQXAudioSheetSavedChipBgKey = 0;
+#define FQXAudioSheetSavedChipBgKey ((const void *)&FQXK_FQXAudioSheetSavedChipBgKey)
+static const char FQXK_FQXAudioSheetDiagKey = 0;
+#define FQXAudioSheetDiagKey ((const void *)&FQXK_FQXAudioSheetDiagKey)
+static const char FQXK_FQXAudioTouchObserverKey = 0;
+#define FQXAudioTouchObserverKey ((const void *)&FQXK_FQXAudioTouchObserverKey)
+static NSMutableDictionary<NSString *, NSValue *> *gFQXDynamicAudioSheetOrigLayouts = nil;
+static NSMutableDictionary<NSString *, NSValue *> *gFQXDynamicAudioSheetCellOrigLayouts = nil;
+
+static NSCache<NSNumber *, NSNumber *> *FQXNeutralImageBarCache(void) {
+    static NSCache<NSNumber *, NSNumber *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [NSCache new];
+        cache.countLimit = 128;
+    });
+    return cache;
+}
+
+static BOOL FQXImageIsNeutralBackdropBar(UIImage *image) {
+    CGImageRef cg = image.CGImage;
+    if (!cg) return NO;
+    NSNumber *key = @((uintptr_t)cg);
+    NSNumber *cached = [FQXNeutralImageBarCache() objectForKey:key];
+    if (cached) return cached.boolValue;
+    size_t w = CGImageGetWidth(cg);
+    size_t h = CGImageGetHeight(cg);
+    if (w < 4 || h < 2) {
+        [FQXNeutralImageBarCache() setObject:@NO forKey:key];
+        return NO;
+    }
+    size_t sw = MIN(w, (size_t)16);
+    size_t sh = MIN(h, (size_t)8);
+    uint8_t rgba[16 * 8 * 4];
+    memset(rgba, 0, sizeof(rgba));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(rgba, sw, sh, 8, sw * 4, cs,
+                                             (CGBitmapInfo)(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+    CGColorSpaceRelease(cs);
+    if (!ctx) return NO;
+    CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, (CGFloat)sw, (CGFloat)sh), cg);
+    CGContextRelease(ctx);
+
+    NSUInteger opaqueCount = 0;
+    NSUInteger chromaticCount = 0;
+    for (size_t i = 0; i < sw * sh; ++i) {
+        uint8_t a8 = rgba[i * 4 + 3];
+        if (a8 < 18) continue;
+        opaqueCount++;
+        double a = (double)a8 / 255.0;
+        double r = MIN(1.0, ((double)rgba[i * 4 + 0] / 255.0) / a);
+        double g = MIN(1.0, ((double)rgba[i * 4 + 1] / 255.0) / a);
+        double b = MIN(1.0, ((double)rgba[i * 4 + 2] / 255.0) / a);
+        double mx = MAX(r, MAX(g, b));
+        double mn = MIN(r, MIN(g, b));
+        if ((mx - mn) >= 0.14) chromaticCount++;
+    }
+    BOOL neutral = (opaqueCount > 0 && chromaticCount == 0);
+    [FQXNeutralImageBarCache() setObject:@(neutral) forKey:key];
+    return neutral;
+}
+
+static BOOL FQXGradientLayerIsNeutral(CAGradientLayer *gl, UITraitCollection *traits) {
+    NSArray *colors = gl.colors;
+    if (![colors isKindOfClass:NSArray.class] || colors.count == 0) return YES;
+    for (id cgObj in colors) {
+        CGColorRef cg = (__bridge CGColorRef)cgObj;
+        if (!cg || CGColorGetAlpha(cg) < 0.01) continue;
+        UIColor *col = [UIColor colorWithCGColor:cg];
+        if (!FQXColorIsNeutralSurface(col, traits)) return NO;
+    }
+    return YES;
+}
+
+static void FQXHideAudioSheetNeutralSublayers(UIView *view, BOOL hide) {
+    if (!view) return;
+    CGRect vb = view.bounds;
+    CGFloat vw = CGRectGetWidth(vb);
+    CGFloat vh = CGRectGetHeight(vb);
+    for (CALayer *sub in view.layer.sublayers) {
+        if (sub.delegate != nil) continue;
+        if (hide) {
+            if (sub.hidden) continue;
+            if ([sub isKindOfClass:CAGradientLayer.class]) {
+                if (FQXGradientLayerIsNeutral((CAGradientLayer *)sub, view.traitCollection)) {
+                    FQXAudioHideGradient(sub, YES);
+                }
+                continue;
+            }
+            BOOL coversView = (vw > 12.0 && vh > 12.0 &&
+                               CGRectGetWidth(sub.frame) >= vw * 0.65 &&
+                               CGRectGetHeight(sub.frame) >= vh * 0.50);
+            if (!coversView) continue;
+            if ([sub isKindOfClass:CAShapeLayer.class]) {
+                CAShapeLayer *sl = (CAShapeLayer *)sub;
+                if (sl.fillColor && CGColorGetAlpha(sl.fillColor) > 0.01 &&
+                    FQXColorIsNeutralSurface([UIColor colorWithCGColor:sl.fillColor], view.traitCollection)) {
+                    objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    sub.hidden = YES;
+                }
+            } else if (sub.backgroundColor && CGColorGetAlpha(sub.backgroundColor) > 0.01 &&
+                       FQXColorIsNeutralSurface([UIColor colorWithCGColor:sub.backgroundColor], view.traitCollection)) {
+                objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                sub.hidden = YES;
+            }
+        } else {
+            if ([sub isKindOfClass:CAGradientLayer.class]) {
+                FQXAudioHideGradient(sub, NO);
+            }
+            if ([objc_getAssociatedObject(sub, FQXShareHiddenSublayerKey) boolValue]) {
+                sub.hidden = NO;
+                objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+}
+
+static NSInteger FQXCurrentAudioSheetBlurPercent(void) {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    id sheetObj = [ud objectForKey:AudioSheetBlurPrefKey];
+    id moreObj = [ud objectForKey:AudioMoreBlurPrefKey];
+    BOOL hasSheet = (sheetObj && [sheetObj respondsToSelector:@selector(doubleValue)]);
+    BOOL hasMore = (moreObj && [moreObj respondsToSelector:@selector(doubleValue)]);
+    return FQXResolveAudioSheetBlur(
+        hasSheet ? 1 : 0, hasSheet ? (int)llround([sheetObj doubleValue]) : 0,
+        hasMore ? 1 : 0, hasMore ? (int)llround([moreObj doubleValue]) : 0);
+}
+
+static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root);
+static void FQXApplyAudioSheetSubtreeCleanup(UIView *view, UIView *rootSheet, BOOL clear, BOOL isDark, NSInteger depth);
+
+static const char FQXK_FQXDramaEpisodeSheetCardKey = 0;
+#define FQXDramaEpisodeSheetCardKey ((const void *)&FQXK_FQXDramaEpisodeSheetCardKey)
+static const char FQXK_FQXDramaEpisodeSheetMarkedKey = 0;
+#define FQXDramaEpisodeSheetMarkedKey ((const void *)&FQXK_FQXDramaEpisodeSheetMarkedKey)
+static const char FQXK_FQXDramaEpisodeSheetSurfaceKey = 0;
+#define FQXDramaEpisodeSheetSurfaceKey ((const void *)&FQXK_FQXDramaEpisodeSheetSurfaceKey)
+static const char FQXK_FQXDramaEpisodeSheetDarkModeKey = 0;
+#define FQXDramaEpisodeSheetDarkModeKey ((const void *)&FQXK_FQXDramaEpisodeSheetDarkModeKey)
+static void FQXStyleDramaEpisodeSheetCard(UIView *sheet);
+
+static void HookDynamicAudioSheetLayout(UIView *view, SEL cmd) {
+    IMP orig = NULL;
+    if (gFQXDynamicAudioSheetOrigLayouts) {
+        for (Class c = object_getClass(view); c && c != UIView.class; c = class_getSuperclass(c)) {
+            NSValue *v = gFQXDynamicAudioSheetOrigLayouts[NSStringFromClass(c) ?: @""];
+            if (v) { orig = (IMP)v.pointerValue; break; }
+        }
+    }
+    if (orig) ((void (*)(id, SEL))orig)(view, cmd);
+    if (!view.window) return;
+    UIView *card = FQXGetWeakAssocView(view, FQXAudioSheetCardKey);
+    if (!card && objc_getAssociatedObject(view, FQXAudioSheetMarkedKey)) {
+        card = view;
+    }
+    if (card && card.window) {
+        UIView *root = FQXGetWeakAssocView(card, FQXAudioSheetRootKey) ?: card.superview;
+        FQXStyleAudioPlaySheet(card, root);
+        return;
+    }
+    UIView *epCard = FQXGetWeakAssocView(view, FQXDramaEpisodeSheetCardKey);
+    if (!epCard && objc_getAssociatedObject(view, FQXDramaEpisodeSheetMarkedKey)) {
+        epCard = view;
+    }
+    if (epCard && epCard.window) {
+        FQXStyleDramaEpisodeSheetCard(epCard);
+    }
+}
+
+static void FQXEnsureAudioSheetClassHooked(UIView *target, UIView *card) {
+    if (!target) return;
+    if (card && target != card) {
+        FQXSetWeakAssocView(target, FQXAudioSheetCardKey, card);
+    }
+    Class cls = object_getClass(target);
+    if (!cls || cls == UIView.class) return;
+    NSString *name = NSStringFromClass(cls);
+    if (!name.length || [name hasPrefix:@"UI"] || [name hasPrefix:@"_UI"] ||
+        [name hasPrefix:@"FQX"] || [name hasPrefix:@"FanqieX"] ||
+        [name isEqualToString:@"SSReadingSharePanel"] ||
+        [name isEqualToString:@"SSVideoSharePanelView"]) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gFQXDynamicAudioSheetOrigLayouts = [NSMutableDictionary dictionary]; });
+    if (gFQXDynamicAudioSheetOrigLayouts[name]) return;
+    IMP orig = NULL;
+    if (FQXInstallOwnedHook(cls, @selector(layoutSubviews), NO, "v16@0:8",
+                            (IMP)HookDynamicAudioSheetLayout, &orig) && orig) {
+        gFQXDynamicAudioSheetOrigLayouts[name] = [NSValue valueWithPointer:(const void *)orig];
+    }
+}
+
+static void FQXHookAudioSheetContainerSubtree(UIView *card, UIView *root, UIView *audioRootView) {
+    if (!card) return;
+    FQXEnsureAudioSheetClassHooked(card, card);
+    if (root && root != card && root != audioRootView && !FQXIsAudioSheetDisallowedCardClass(root)) {
+        FQXEnsureAudioSheetClassHooked(root, card);
+    }
+    // Hook up to 6 distinct non-UIKit container subclasses inside the sheet (e.g., tab headers,
+    // JXCategoryTitleView, FQRJXCategoryListContainerView, custom sheet body/footer wrappers)
+    // so tab switches, plain-UIView outer cards, and async network updates stay translucent.
+    NSMutableArray<UIView *> *queue = [NSMutableArray array];
+    for (UIView *sub in card.subviews) {
+        if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+    }
+    NSInteger hookedCount = 0;
+    NSInteger visited = 0;
+    while (queue.count > 0 && visited < 80 && hookedCount < 6) {
+        UIView *cur = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        visited++;
+        if (cur == audioRootView ||
+            [cur isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+            [cur isKindOfClass:FQXBackdropBlurView.class] ||
+            [cur isKindOfClass:UILabel.class] ||
+            [cur isKindOfClass:UIImageView.class] ||
+            [cur isKindOfClass:UICollectionViewCell.class] ||
+            [cur isKindOfClass:UITableViewCell.class]) {
+            continue;
+        }
+        NSString *name = NSStringFromClass(cur.class) ?: @"";
+        if (name.length && ![name hasPrefix:@"UI"] && ![name hasPrefix:@"_UI"] &&
+            ![name hasPrefix:@"FQX"] && ![name hasPrefix:@"FanqieX"] &&
+            CGRectGetWidth(cur.bounds) >= 80.0 && CGRectGetHeight(cur.bounds) >= 24.0) {
+            FQXEnsureAudioSheetClassHooked(cur, card);
+            hookedCount++;
+        }
+        if (![cur isKindOfClass:UITableView.class] && ![cur isKindOfClass:UICollectionView.class]) {
+            for (UIView *sub in cur.subviews) {
+                if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+            }
+        }
+    }
+}
+
+static void FQXApplyDramaEpisodeWarmActiveTilePass(UIView *view, BOOL active, BOOL isDark, NSInteger depth);
+static void FQXCleanDramaEpisodeEdgeMasksAndSublayers(UIView *view, UIView *rootSheet, BOOL active, BOOL isDark, NSInteger depth);
+
+static void HookDynamicAudioSheetCellLayout(UIView *cell, SEL cmd) {
+    IMP orig = NULL;
+    if (gFQXDynamicAudioSheetCellOrigLayouts) {
+        for (Class c = object_getClass(cell);
+             c && c != UICollectionViewCell.class && c != UITableViewCell.class &&
+             c != UICollectionReusableView.class && c != UITableViewHeaderFooterView.class &&
+             c != UIView.class;
+             c = class_getSuperclass(c)) {
+            NSValue *v = gFQXDynamicAudioSheetCellOrigLayouts[NSStringFromClass(c) ?: @""];
+            if (v) { orig = (IMP)v.pointerValue; break; }
+        }
+    }
+    if (orig) ((void (*)(id, SEL))orig)(cell, cmd);
+    if (!cell.window || FQXHotPrefsSnapshot().glassDisabled) return;
+    BOOL audioActive = (FQXCurrentAudioSheetMaterialStyle() != FQXShareMaterialNative);
+    BOOL episodeActive = (FQXCurrentDramaEpisodeSheetMaterialStyle() != 0);
+    if (!audioActive && !episodeActive) return;
+    for (UIView *cur = cell.superview; cur; cur = cur.superview) {
+        if (audioActive && objc_getAssociatedObject(cur, FQXAudioSheetMarkedKey)) {
+            if (objc_getAssociatedObject(cur, FQXAudioSheetSurfaceKey)) {
+                BOOL isDark = FQXAppIsInNightMode();
+                FQXApplyAudioSheetSubtreeCleanup(cell, cur, YES, isDark, 0);
+            }
+            break;
+        }
+        if (episodeActive && objc_getAssociatedObject(cur, FQXDramaEpisodeSheetMarkedKey)) {
+            if (objc_getAssociatedObject(cur, FQXDramaEpisodeSheetSurfaceKey)) {
+                BOOL isDark = [objc_getAssociatedObject(cur, FQXDramaEpisodeSheetDarkModeKey) boolValue];
+                FQXApplyAudioSheetSubtreeCleanup(cell, cur, YES, isDark, 0);
+                FQXCleanDramaEpisodeEdgeMasksAndSublayers(cell, cur, YES, isDark, 0);
+                FQXApplyDramaEpisodeWarmActiveTilePass(cell, YES, isDark, 0);
+            }
+            break;
+        }
+    }
+}
+
+static void FQXEnsureAudioSheetCellClassHooked(UIView *cell) {
+    if (![cell isKindOfClass:UICollectionViewCell.class] &&
+        ![cell isKindOfClass:UITableViewCell.class] &&
+        ![cell isKindOfClass:UICollectionReusableView.class] &&
+        ![cell isKindOfClass:UITableViewHeaderFooterView.class]) return;
+    Class cls = object_getClass(cell);
+    if (!cls || cls == UICollectionViewCell.class || cls == UITableViewCell.class ||
+        cls == UICollectionReusableView.class || cls == UITableViewHeaderFooterView.class) return;
+    NSString *name = NSStringFromClass(cls);
+    if (!name.length || [name hasPrefix:@"UI"] || [name hasPrefix:@"_UI"] ||
+        [name hasPrefix:@"FQX"] || [name hasPrefix:@"FanqieX"]) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gFQXDynamicAudioSheetCellOrigLayouts = [NSMutableDictionary dictionary]; });
+    if (gFQXDynamicAudioSheetCellOrigLayouts[name]) return;
+    IMP orig = NULL;
+    if (FQXInstallOwnedHook(cls, @selector(layoutSubviews), NO, "v16@0:8",
+                            (IMP)HookDynamicAudioSheetCellLayout, &orig) && orig) {
+        gFQXDynamicAudioSheetCellOrigLayouts[name] = [NSValue valueWithPointer:(const void *)orig];
+    }
+}
+
+static void FQXCleanAudioSheetAncestors(UIView *sheet, UIWindow *win, UIView *audioRootView, BOOL clear) {
+    if (!sheet) return;
+    if (!clear) {
+        NSHashTable<UIView *> *cleaned = objc_getAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey);
+        for (UIView *anc in cleaned.allObjects) {
+            if ([anc isKindOfClass:UIVisualEffectView.class]) {
+                FQXNeutralizeHostEffectView((UIVisualEffectView *)anc, NO);
+            }
+            FQXSetShareSheetHostClipping(anc, NO);
+            FQXAudioSetHiddenTracked(anc, NO);
+            FQXAudioClearBackground(anc, NO);
+            FQXHideAudioSheetNeutralSublayers(anc, NO);
+            UIColor *savedLayerBg = objc_getAssociatedObject(anc, FQXCommentSavedLayerBgKey);
+            if ([savedLayerBg isKindOfClass:UIColor.class]) {
+                anc.layer.backgroundColor = savedLayerBg.CGColor;
+                objc_setAssociatedObject(anc, FQXCommentSavedLayerBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (objc_getAssociatedObject(anc, CommentSavedOpaqueKey)) {
+                anc.opaque = YES;
+                objc_setAssociatedObject(anc, CommentSavedOpaqueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+        objc_setAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!win) return;
+    CGFloat winH = CGRectGetHeight(win.bounds);
+    CGRect sheetInWin = [sheet convertRect:sheet.bounds toView:win];
+    CGFloat sheetW = CGRectGetWidth(sheetInWin);
+    CGFloat sheetH = CGRectGetHeight(sheetInWin);
+    CGFloat sheetMaxY = CGRectGetMaxY(sheetInWin);
+
+    NSHashTable<UIView *> *cleaned = objc_getAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey);
+    if (!cleaned) {
+        cleaned = [NSHashTable weakObjectsHashTable];
+        objc_setAssociatedObject(sheet, FQXAudioSheetCleanedAncestorsKey, cleaned, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    UIView *branch = sheet;
+    UIView *anc = sheet.superview;
+    for (NSInteger step = 0; anc && anc != win && anc != audioRootView && step < 6; ++step) {
+        NSString *acls = NSStringFromClass(anc.class) ?: @"";
+        if ([acls isEqualToString:@"UITransitionView"]) break;
+        CGRect ancInWin = [anc convertRect:anc.bounds toView:win];
+        CGFloat ancW = CGRectGetWidth(ancInWin);
+        CGFloat ancH = CGRectGetHeight(ancInWin);
+        if (ancH >= winH - 16.0 || CGRectGetMinY(ancInWin) < 12.0) break;
+        if (fabs(ancW - sheetW) <= 28.0 &&
+            fabs(CGRectGetMaxY(ancInWin) - sheetMaxY) <= 28.0 &&
+            ancH <= sheetH + 32.0) {
+            [cleaned addObject:anc];
+            FQXSetShareSheetHostClipping(anc, YES);
+            FQXAudioClearBackground(anc, YES);
+            if (anc.layer.backgroundColor && CGColorGetAlpha(anc.layer.backgroundColor) > 0.001) {
+                UIColor *lbg = [UIColor colorWithCGColor:anc.layer.backgroundColor];
+                if (FQXColorIsNeutralSurface(lbg, anc.traitCollection)) {
+                    if (!objc_getAssociatedObject(anc, FQXCommentSavedLayerBgKey)) {
+                        objc_setAssociatedObject(anc, FQXCommentSavedLayerBgKey, lbg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    }
+                    anc.layer.backgroundColor = NULL;
+                }
+            }
+            if (anc.opaque) {
+                objc_setAssociatedObject(anc, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                anc.opaque = NO;
+            }
+            FQXHideAudioSheetNeutralSublayers(anc, YES);
+
+            // Also neutralize non-content opaque backplate siblings stacked behind sheet inside anc
+            // (e.g. UIDropShadowView's internal card backdrop view or host white backgroundView).
+            NSArray<UIView *> *sibs = anc.subviews;
+            NSUInteger branchIdx = [sibs indexOfObjectIdenticalTo:branch];
+            if (branchIdx != NSNotFound) {
+                for (NSUInteger i = 0; i < branchIdx; ++i) {
+                    UIView *sib = sibs[i];
+                    if (sib.hidden || sib.alpha < 0.01) continue;
+                    if ([sib isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+                        [sib isKindOfClass:FQXBackdropBlurView.class]) continue;
+                    CGRect sibInWin = [sib convertRect:sib.bounds toView:win];
+                    if (CGRectGetWidth(sibInWin) < sheetW * 0.78 || CGRectGetHeight(sibInWin) < sheetH * 0.50) continue;
+                    if (FQXSubtreeHasVisibleContent(sib, 0)) continue;
+                    [cleaned addObject:sib];
+                    if ([sib isKindOfClass:UIVisualEffectView.class]) {
+                        FQXNeutralizeHostEffectView((UIVisualEffectView *)sib, YES);
+                    } else {
+                        FQXAudioClearBackground(sib, YES);
+                        FQXHideAudioSheetNeutralSublayers(sib, YES);
+                        if (sib.opaque) {
+                            objc_setAssociatedObject(sib, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                            sib.opaque = NO;
+                        }
+                        if ([sib isKindOfClass:UIImageView.class]) {
+                            FQXAudioSetHiddenTracked(sib, YES);
+                        }
+                    }
+                }
+            }
+        }
+        branch = anc;
+        anc = anc.superview;
+    }
+}
+
+static BOOL FQXViewHasColoredBacking(UIView *view, UIView *rootSheet) {
+    UIView *cur = view;
+    for (NSInteger step = 0; cur && cur != rootSheet && step < 3; ++step, cur = cur.superview) {
+        UIColor *bg = cur.backgroundColor;
+        if (bg) {
+            UIColor *resolved = [bg resolvedColorWithTraitCollection:cur.traitCollection];
+            CGFloat r = 0, g = 0, b = 0, a = 0;
+            if ([resolved getRed:&r green:&g blue:&b alpha:&a] && a >= 0.25 &&
+                !FQXColorIsNeutralSurface(resolved, cur.traitCollection)) {
+                return YES;
+            }
+        }
+        if (cur.layer.backgroundColor && CGColorGetAlpha(cur.layer.backgroundColor) >= 0.25) {
+            UIColor *lbg = [UIColor colorWithCGColor:cur.layer.backgroundColor];
+            if (!FQXColorIsNeutralSurface(lbg, cur.traitCollection)) return YES;
+        }
+        if ([cur.layer isKindOfClass:CAGradientLayer.class] &&
+            !FQXGradientLayerIsNeutral((CAGradientLayer *)cur.layer, cur.traitCollection)) {
+            return YES;
+        }
+        for (CALayer *sub in cur.layer.sublayers) {
+            if (!sub.hidden && sub.delegate == nil && [sub isKindOfClass:CAGradientLayer.class] &&
+                !FQXGradientLayerIsNeutral((CAGradientLayer *)sub, cur.traitCollection)) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static void FQXApplyAudioSheetSubtreeCleanup(UIView *view,
+                                             UIView *rootSheet,
+                                             BOOL clear,
+                                             BOOL isDark,
+                                             NSInteger depth) {
+    if (!view || depth > 18) return;
+    if ([view isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+        [view isKindOfClass:FQXBackdropBlurView.class] ||
+        [view isKindOfClass:UISwitch.class] ||
+        [view isKindOfClass:UISlider.class] ||
+        [view isKindOfClass:UIPageControl.class] ||
+        [view isKindOfClass:UIActivityIndicatorView.class] ||
+        [view isKindOfClass:UIProgressView.class]) {
+        return;
+    }
+    if ([view isKindOfClass:UIVisualEffectView.class]) {
+        UIVisualEffectView *ev = (UIVisualEffectView *)view;
+        FQXNeutralizeHostEffectView(ev, clear);
+        if (ev.contentView.subviews.count > 0) {
+            FQXApplyAudioSheetSubtreeCleanup(ev.contentView, rootSheet, clear, isDark, depth + 1);
+        }
+        return;
+    }
+    if (clear && ([view isKindOfClass:UICollectionViewCell.class] ||
+                  [view isKindOfClass:UITableViewCell.class] ||
+                  [view isKindOfClass:UICollectionReusableView.class] ||
+                  [view isKindOfClass:UITableViewHeaderFooterView.class])) {
+        FQXEnsureAudioSheetCellClassHooked(view);
+    }
+
+    CGRect b = view.bounds;
+    CGFloat w = CGRectGetWidth(b);
+    CGFloat h = CGRectGetHeight(b);
+    CGRect sb = rootSheet.bounds;
+    CGFloat sheetW = CGRectGetWidth(sb);
+    CGFloat sheetH = CGRectGetHeight(sb);
+    NSString *clsName = NSStringFromClass(view.class) ?: @"";
+
+    if ([clsName containsString:@"ScrollEdgeEffect"]) {
+        if (clear) [FQXTrackedSuppressedScrollEdges() addObject:view];
+        FQXAudioSetHiddenTracked(view, clear);
+        return;
+    }
+    if ([view isKindOfClass:UIScrollView.class]) {
+        FQXSuppressCommentScrollEdgeEffects((UIScrollView *)view, clear);
+    }
+
+    BOOL isHairline = ((h > 0.0 && h <= 2.0 && w >= 24.0) || (w > 0.0 && w <= 2.0 && h >= 12.0));
+    BOOL isGrabberPill = (w >= 20.0 && w <= 68.0 && h >= 2.0 && h <= 8.0 &&
+                          CGRectGetMinY([view convertRect:b toView:rootSheet]) <= 26.0 &&
+                          ![view isKindOfClass:UILabel.class] &&
+                          ![view isKindOfClass:UIImageView.class] &&
+                          ![view isKindOfClass:UIButton.class]);
+    BOOL isSliderThumbOrTrack = (h >= 2.0 && h <= 30.0 && w <= 34.0 &&
+                                 fabs(w - h) <= 4.0 && view.layer.cornerRadius >= MIN(w, h) * 0.40 &&
+                                 view.layer.shadowOpacity > 0.01);
+    BOOL isFullBleedWrapper = (view != rootSheet &&
+                               ![view isKindOfClass:UIScrollView.class] &&
+                               ![view isKindOfClass:UIImageView.class] &&
+                               w >= sheetW - 12.0 && h >= sheetH - 12.0);
+    BOOL isFullBleedBgImage = ([view isKindOfClass:UIImageView.class] &&
+                               w >= sheetW * 0.72 && h >= sheetH * 0.45);
+    BOOL isWideNeutralFadeImage = ([view isKindOfClass:UIImageView.class] &&
+                                   !isFullBleedBgImage &&
+                                   w >= sheetW * 0.84 && h >= 12.0 && h <= 120.0 &&
+                                   ((UIImageView *)view).image != nil &&
+                                   FQXImageIsNeutralBackdropBar(((UIImageView *)view).image));
+
+    if (clear) {
+        if (isFullBleedWrapper) {
+            FQXSetShareSheetHostClipping(view, YES);
+        }
+        if (isFullBleedBgImage || isWideNeutralFadeImage) {
+            FQXAudioSetHiddenTracked(view, YES);
+        }
+        if ([view isKindOfClass:UIImageView.class]) {
+            if (FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXAudioClearBackground(view, YES);
+            }
+        } else if ([view isKindOfClass:UILabel.class]) {
+            if (view.layer.cornerRadius < 3.0 &&
+                FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection)) {
+                FQXAudioClearBackground(view, YES);
+                if (view.opaque) {
+                    objc_setAssociatedObject(view, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    view.opaque = NO;
+                }
+            }
+        } else if (isGrabberPill) {
+            if (view.backgroundColor && !objc_getAssociatedObject(view, FQXShareSavedGrabberBgKey)) {
+                objc_setAssociatedObject(view, FQXShareSavedGrabberBgKey, view.backgroundColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            view.backgroundColor = [UIColor colorWithWhite:(isDark ? 1.0 : 0.0) alpha:0.32];
+        } else if (!isHairline && !isSliderThumbOrTrack) {
+            BOOL isCellContent = ([view.superview isKindOfClass:UICollectionViewCell.class] &&
+                                  view == ((UICollectionViewCell *)view.superview).contentView) ||
+                                 ([view.superview isKindOfClass:UITableViewCell.class] &&
+                                  view == ((UITableViewCell *)view.superview).contentView) ||
+                                 ([view.superview isKindOfClass:UITableViewHeaderFooterView.class] &&
+                                  view == ((UITableViewHeaderFooterView *)view.superview).contentView);
+            BOOL isContainerClass = ([view isKindOfClass:UICollectionView.class] ||
+                                     [view isKindOfClass:UIScrollView.class] ||
+                                     [view isKindOfClass:UICollectionViewCell.class] ||
+                                     [view isKindOfClass:UICollectionReusableView.class] ||
+                                     [view isKindOfClass:UITableView.class] ||
+                                     [view isKindOfClass:UITableViewCell.class] ||
+                                     [view isKindOfClass:UITableViewHeaderFooterView.class] ||
+                                     [view isKindOfClass:UINavigationBar.class] ||
+                                     [clsName isEqualToString:@"FQRJXCategoryListContainerView"] ||
+                                     [clsName hasPrefix:@"JXCategory"] ||
+                                     [clsName isEqualToString:@"_UIBarBackground"] ||
+                                     view == rootSheet ||
+                                     isFullBleedWrapper ||
+                                     isCellContent);
+            UIColor *bg = view.backgroundColor;
+            UIColor *effectiveBg = bg;
+            BOOL isNeutralBg = FQXColorIsNeutralSurface(bg, view.traitCollection);
+            if (!isNeutralBg && view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.001) {
+                UIColor *lbg = [UIColor colorWithCGColor:view.layer.backgroundColor];
+                if (FQXColorIsNeutralSurface(lbg, view.traitCollection)) {
+                    isNeutralBg = YES;
+                    effectiveBg = lbg;
+                }
+            }
+            CGFloat bgLuma = 0.5;
+            BOOL hasLuma = isNeutralBg && FQXColorLuminance(effectiveBg, view.traitCollection, &bgLuma);
+            BOOL isPureSheetSurface = isNeutralBg && (!hasLuma || bgLuma >= 0.965 || bgLuma <= 0.14);
+            BOOL isButtonOrCtrl = ([view isKindOfClass:UIButton.class] || [view isKindOfClass:UIControl.class]);
+            BOOL isRoundedOrBtn = (view.layer.cornerRadius >= 4.0 || view.layer.mask != nil || isButtonOrCtrl);
+            BOOL hasBorder = (view.layer.borderWidth >= 0.25);
+
+            int action = FQXClassifyAudioSheetNeutralView(
+                isContainerClass ? 1 : 0,
+                isNeutralBg ? 1 : 0,
+                isPureSheetSurface ? 1 : 0,
+                isRoundedOrBtn ? 1 : 0,
+                isButtonOrCtrl ? 1 : 0,
+                hasBorder ? 1 : 0,
+                w, h, sheetW, sheetH);
+
+            if (action == FQXAudioSheetViewActionTranslucentChip) {
+                if (effectiveBg && !objc_getAssociatedObject(view, FQXAudioSheetSavedChipBgKey)) {
+                    objc_setAssociatedObject(view, FQXAudioSheetSavedChipBgKey, effectiveBg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                UIColor *chipFill = isDark
+                    ? [UIColor colorWithWhite:1.0 alpha:0.14]
+                    : [UIColor colorWithWhite:0.0 alpha:0.065];
+                if (![view.backgroundColor isEqual:chipFill]) {
+                    view.backgroundColor = chipFill;
+                }
+                if (view.opaque) {
+                    objc_setAssociatedObject(view, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    view.opaque = NO;
+                }
+                FQXHideAudioSheetNeutralSublayers(view, YES);
+            } else if (action == FQXAudioSheetViewActionClearTransparent) {
+                FQXAudioClearBackground(view, YES);
+                if (view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.001) {
+                    UIColor *lbg = [UIColor colorWithCGColor:view.layer.backgroundColor];
+                    if (FQXColorIsNeutralSurface(lbg, view.traitCollection)) {
+                        if (!objc_getAssociatedObject(view, FQXCommentSavedLayerBgKey)) {
+                            objc_setAssociatedObject(view, FQXCommentSavedLayerBgKey, lbg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        }
+                        view.layer.backgroundColor = NULL;
+                    }
+                }
+                if (view.opaque) {
+                    objc_setAssociatedObject(view, CommentSavedOpaqueKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                    view.opaque = NO;
+                }
+                FQXHideAudioSheetNeutralSublayers(view, YES);
+            }
+        }
+
+        // Adapt neutral text ink while preserving orange/colored highlights, colored CTA button labels,
+        // and secondary hierarchy.
+        UIColor *primaryInk = isDark
+            ? [UIColor colorWithWhite:1.0 alpha:0.95]
+            : [UIColor colorWithWhite:0.0 alpha:0.93];
+        UIColor *secondaryInk = isDark
+            ? [UIColor colorWithWhite:1.0 alpha:0.68]
+            : [UIColor colorWithWhite:0.0 alpha:0.62];
+        if ([view isKindOfClass:UILabel.class] && !FQXViewHasColoredBacking(view, rootSheet)) {
+            UILabel *lbl = (UILabel *)view;
+            if (lbl.attributedText.length > 0) {
+                NSAttributedString *origAttr = objc_getAssociatedObject(lbl, FQXShareSavedAttrTextKey);
+                if (!origAttr || ![origAttr.string isEqualToString:lbl.attributedText.string]) {
+                    origAttr = [lbl.attributedText copy];
+                    objc_setAssociatedObject(lbl, FQXShareSavedAttrTextKey, origAttr, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                }
+                NSMutableAttributedString *mut = [origAttr mutableCopy];
+                __block BOOL changed = NO;
+                [origAttr enumerateAttribute:NSForegroundColorAttributeName
+                                     inRange:NSMakeRange(0, origAttr.length)
+                                     options:0
+                                  usingBlock:^(id val, NSRange range, __unused BOOL *stop) {
+                    UIColor *col = [val isKindOfClass:UIColor.class] ? (UIColor *)val : lbl.textColor;
+                    if (col && FQXColorIsNeutralSurface(col, lbl.traitCollection)) {
+                        CGFloat luma = 0.0;
+                        BOOL muted = FQXColorLuminance(col, lbl.traitCollection, &luma) && luma > 0.38 && luma < 0.85;
+                        UIColor *desired = muted ? secondaryInk : primaryInk;
+                        [mut addAttribute:NSForegroundColorAttributeName value:desired range:range];
+                        changed = YES;
+                    }
+                }];
+                if (changed && ![lbl.attributedText isEqualToAttributedString:mut]) {
+                    lbl.attributedText = mut;
+                }
+            } else if (lbl.text.length > 0 && lbl.textColor &&
+                       FQXColorIsNeutralSurface(lbl.textColor, lbl.traitCollection)) {
+                UIColor *orig = objc_getAssociatedObject(lbl, FQXShareSavedTextColorKey);
+                if (!orig) {
+                    orig = lbl.textColor;
+                    objc_setAssociatedObject(lbl, FQXShareSavedTextColorKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                CGFloat luma = 0.0;
+                BOOL muted = FQXColorLuminance(orig, lbl.traitCollection, &luma) && luma > 0.38 && luma < 0.85;
+                UIColor *desired = muted ? secondaryInk : primaryInk;
+                if (![lbl.textColor isEqual:desired]) lbl.textColor = desired;
+            }
+        } else if ([view isKindOfClass:UIButton.class] && !FQXViewHasColoredBacking(view, rootSheet)) {
+            UIButton *btn = (UIButton *)view;
+            UIColor *curTitleCol = [btn titleColorForState:UIControlStateNormal];
+            if ((btn.currentTitle.length > 0 || btn.currentAttributedTitle.length > 0) && curTitleCol &&
+                FQXColorIsNeutralSurface(curTitleCol, btn.traitCollection)) {
+                UIColor *orig = objc_getAssociatedObject(btn, FQXShareSavedBtnTitleColorKey);
+                if (!orig) {
+                    orig = curTitleCol;
+                    objc_setAssociatedObject(btn, FQXShareSavedBtnTitleColorKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                CGFloat luma = 0.0;
+                BOOL muted = FQXColorLuminance(orig, btn.traitCollection, &luma) && luma > 0.38 && luma < 0.85;
+                UIColor *desired = muted ? secondaryInk : primaryInk;
+                if (![curTitleCol isEqual:desired]) [btn setTitleColor:desired forState:UIControlStateNormal];
+            }
+        }
+    } else {
+        FQXSetShareSheetHostClipping(view, NO);
+        FQXAudioSetHiddenTracked(view, NO);
+        FQXHideAudioSheetNeutralSublayers(view, NO);
+        UIColor *savedGrabber = objc_getAssociatedObject(view, FQXShareSavedGrabberBgKey);
+        if ([savedGrabber isKindOfClass:UIColor.class]) {
+            view.backgroundColor = savedGrabber;
+            objc_setAssociatedObject(view, FQXShareSavedGrabberBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        UIColor *savedChip = objc_getAssociatedObject(view, FQXAudioSheetSavedChipBgKey);
+        if ([savedChip isKindOfClass:UIColor.class]) {
+            view.backgroundColor = savedChip;
+            objc_setAssociatedObject(view, FQXAudioSheetSavedChipBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        FQXAudioClearBackground(view, NO);
+        UIColor *savedLayerBg = objc_getAssociatedObject(view, FQXCommentSavedLayerBgKey);
+        if ([savedLayerBg isKindOfClass:UIColor.class]) {
+            view.layer.backgroundColor = savedLayerBg.CGColor;
+            objc_setAssociatedObject(view, FQXCommentSavedLayerBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (objc_getAssociatedObject(view, CommentSavedOpaqueKey)) {
+            view.opaque = YES;
+            objc_setAssociatedObject(view, CommentSavedOpaqueKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if ([view isKindOfClass:UILabel.class]) {
+            NSAttributedString *savedAttr = objc_getAssociatedObject(view, FQXShareSavedAttrTextKey);
+            if ([savedAttr isKindOfClass:NSAttributedString.class]) {
+                ((UILabel *)view).attributedText = savedAttr;
+                objc_setAssociatedObject(view, FQXShareSavedAttrTextKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            UIColor *savedText = objc_getAssociatedObject(view, FQXShareSavedTextColorKey);
+            if ([savedText isKindOfClass:UIColor.class]) {
+                ((UILabel *)view).textColor = savedText;
+                objc_setAssociatedObject(view, FQXShareSavedTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        } else if ([view isKindOfClass:UIButton.class]) {
+            UIColor *savedBtn = objc_getAssociatedObject(view, FQXShareSavedBtnTitleColorKey);
+            if ([savedBtn isKindOfClass:UIColor.class]) {
+                [(UIButton *)view setTitleColor:savedBtn forState:UIControlStateNormal];
+                objc_setAssociatedObject(view, FQXShareSavedBtnTitleColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+
+    if ([view isKindOfClass:UITableView.class]) {
+        UITableView *tv = (UITableView *)view;
+        if (tv.backgroundView) FQXApplyAudioSheetSubtreeCleanup(tv.backgroundView, rootSheet, clear, isDark, depth + 1);
+        if (tv.tableHeaderView) FQXApplyAudioSheetSubtreeCleanup(tv.tableHeaderView, rootSheet, clear, isDark, depth + 1);
+        if (tv.tableFooterView) FQXApplyAudioSheetSubtreeCleanup(tv.tableFooterView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UICollectionView.class]) {
+        UICollectionView *cv = (UICollectionView *)view;
+        if (cv.backgroundView) FQXApplyAudioSheetSubtreeCleanup(cv.backgroundView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UITableViewCell.class]) {
+        UITableViewCell *cell = (UITableViewCell *)view;
+        if (cell.backgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.backgroundView, rootSheet, clear, isDark, depth + 1);
+        if (cell.selectedBackgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.selectedBackgroundView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UICollectionViewCell.class]) {
+        UICollectionViewCell *cell = (UICollectionViewCell *)view;
+        if (cell.backgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.backgroundView, rootSheet, clear, isDark, depth + 1);
+        if (cell.selectedBackgroundView) FQXApplyAudioSheetSubtreeCleanup(cell.selectedBackgroundView, rootSheet, clear, isDark, depth + 1);
+    } else if ([view isKindOfClass:UITableViewHeaderFooterView.class]) {
+        UITableViewHeaderFooterView *hf = (UITableViewHeaderFooterView *)view;
+        if (hf.backgroundView) FQXApplyAudioSheetSubtreeCleanup(hf.backgroundView, rootSheet, clear, isDark, depth + 1);
+    }
+
+    for (UIView *sub in view.subviews) {
+        FQXApplyAudioSheetSubtreeCleanup(sub, rootSheet, clear, isDark, depth + 1);
+    }
+}
+
+static void FQXRemoveAudioPlaySheetStyling(UIView *sheet) {
+    if (!sheet) return;
+    UIVisualEffectView *surface = objc_getAssociatedObject(sheet, FQXAudioSheetSurfaceKey);
+    if (surface) {
+        FQXReleaseCommentSurface(surface);
+        objc_setAssociatedObject(sheet, FQXAudioSheetSurfaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    objc_setAssociatedObject(sheet, FQXAudioSheetStampKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (sheet.overrideUserInterfaceStyle != UIUserInterfaceStyleUnspecified) {
+        sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+    }
+    FQXCleanAudioSheetAncestors(sheet, nil, nil, NO);
+    FQXSetShareSheetHostClipping(sheet, NO);
+    FQXSyncShareBackdropDimmer(sheet, NO);
+    FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, NO, NO, 0);
+}
+
+static void FQXPurgeNestedAudioSheetSurfacesDepth(UIView *view, UIView *activeSheet, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 10) return;
+    if (view != activeSheet) {
+        if (objc_getAssociatedObject(view, FQXAudioSheetSurfaceKey)) {
+            FQXRemoveAudioPlaySheetStyling(view);
+            objc_setAssociatedObject(view, FQXAudioSheetMarkedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (objc_getAssociatedObject(view, SheetGlassKey)) {
+            FQXRemoveGlassSheet(view);
+        }
+    }
+    for (UIView *sub in [view.subviews copy]) {
+        FQXPurgeNestedAudioSheetSurfacesDepth(sub, activeSheet, depth + 1);
+    }
+}
+
+static BOOL FQXStyleAudioPlaySheet(UIView *sheet, UIView *root) {
+    if (![sheet isKindOfClass:UIView.class]) return NO;
+    CGRect sb = sheet.bounds;
+    if (CGRectGetWidth(sb) < 120.0 || CGRectGetHeight(sb) < 100.0) return NO;
+    UIWindow *win = sheet.window;
+    UIViewController *audioVC = win ? FQXFindVisibleAudioPlayVCInWindow(win) : nil;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
+    if (FQXViewIsInsideOrContainsMainAudioPlayer(sheet, audioVC)) {
+        return NO;
+    }
+    if (objc_getAssociatedObject(sheet, FQXShareMarkedSheetKey) ||
+        objc_getAssociatedObject(sheet, SheetGlassKey)) {
+        return NO;
+    }
+
+    [FQXTrackedAudioPlaySheets() addObject:sheet];
+    objc_setAssociatedObject(sheet, FQXAudioSheetMarkedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (root && root != sheet) {
+        FQXSetWeakAssocView(sheet, FQXAudioSheetRootKey, root);
+    }
+
+    if (FQXHotPrefsSnapshot().glassDisabled) {
+        FQXRemoveAudioPlaySheetStyling(sheet);
+        return NO;
+    }
+
+    FQXShareMaterialStyle style = FQXCurrentAudioSheetMaterialStyle();
+    if (style == FQXShareMaterialNative) {
+        FQXRemoveAudioPlaySheetStyling(sheet);
+        return NO;
+    }
+
+    // Ensure no smaller inner subview carries a stale nested glass surface inside this card.
+    FQXPurgeNestedAudioSheetSurfacesDepth(sheet, sheet, 0);
+
+    BOOL isDark = FQXAppIsInNightMode();
+    CGFloat hostCornerR = FQXReadHostSheetCornerRadius(sheet, root);
+    CGFloat cornerR = (hostCornerR >= 10.0 && hostCornerR <= 24.0) ? hostCornerR : 18.0;
+    BOOL reduceTrans = UIAccessibilityIsReduceTransparencyEnabled();
+    BOOL darkTint = FQXGlassDarkTintEnabled();
+    NSInteger blurPct = reduceTrans ? 0 : FQXCurrentAudioSheetBlurPercent();
+    FQXSyncShareBackdropDimmer(sheet, YES);
+
+    FQXCommentCornerKind cornerKind = FQXCommentCornerTopSheet;
+    if (win) {
+        CGRect inWin = [sheet convertRect:sb toView:win];
+        if (FQXAudioSheetCardUsesFloatingCorners(CGRectGetMaxY(inWin), CGRectGetWidth(inWin),
+                                                 CGRectGetWidth(win.bounds), CGRectGetHeight(win.bounds))) {
+            cornerKind = FQXCommentCornerFloatingCard;
+        }
+    }
+
+    FQXShareMaterialStyle effStyle = style;
+    if ((effStyle == FQXShareMaterialClearGlass || effStyle == FQXShareMaterialRegularGlass) && !FQXGlassEnabled()) {
+        effStyle = FQXShareMaterialGaussianBlur;
+    }
+
+    BOOL wantsGaussian = (effStyle == FQXShareMaterialGaussianBlur);
+    NSInteger minimumBlur = wantsGaussian ? 35 : 0;
+    NSInteger effectiveBlur = reduceTrans ? (wantsGaussian ? 100 : 0) : FQXSheetBlurPercent((int)blurPct, (int)minimumBlur);
+    CGFloat maxGlassTint = (effStyle == FQXShareMaterialRegularGlass)
+        ? (isDark ? 0.34 : 0.30)
+        : (isDark ? 0.36 : 0.34);
+
+    UIVisualEffectView *surface = objc_getAssociatedObject(sheet, FQXAudioSheetSurfaceKey);
+    BOOL isBlurView = [surface isKindOfClass:FQXBackdropBlurView.class];
+    BOOL isGlassView = [surface isKindOfClass:FQXCommentGlassSurfaceView.class];
+    if (surface && ((wantsGaussian && !isBlurView) || (!wantsGaussian && !isGlassView))) {
+        FQXReleaseCommentSurface(surface);
+        objc_setAssociatedObject(sheet, FQXAudioSheetSurfaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        surface = nil;
+    }
+    if (!surface) {
+        if (wantsGaussian) {
+            surface = FQXNewSheetBlur();
+        } else {
+            FQXCommentGlassSurfaceView *gv = [[FQXCommentGlassSurfaceView alloc] initWithEffect:nil];
+            gv->_isSheetBackdrop = YES;
+            gv->_flexSourceView = nil;
+            gv->_isBarGlass = NO;
+            surface = gv;
+        }
+        surface.userInteractionEnabled = NO;
+        surface.accessibilityElementsHidden = YES;
+        surface.isAccessibilityElement = NO;
+        surface.alpha = 1.0;
+        surface.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        objc_setAssociatedObject(sheet, FQXAudioSheetSurfaceKey, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    UIUserInterfaceStyle surfaceUIStyle = (effStyle == FQXShareMaterialClearGlass)
+        ? UIUserInterfaceStyleUnspecified
+        : (isDark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
+    UIUserInterfaceStyle hostUIStyle = isDark
+        ? UIUserInterfaceStyleDark
+        : ((effStyle == FQXShareMaterialClearGlass) ? UIUserInterfaceStyleUnspecified : UIUserInterfaceStyleLight);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    FQXCleanAudioSheetAncestors(sheet, win, audioRootView, YES);
+    FQXSetShareSheetHostClipping(sheet, YES);
+    if (sheet.overrideUserInterfaceStyle != hostUIStyle) sheet.overrideUserInterfaceStyle = hostUIStyle;
+    if (surface.overrideUserInterfaceStyle != surfaceUIStyle) surface.overrideUserInterfaceStyle = surfaceUIStyle;
+    FQXSyncSheetBlurWithCornerKind(sheet, surface, wantsGaussian, effectiveBlur, isDark, maxGlassTint, cornerR, cornerKind);
+    FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, YES, isDark, 0);
+    [CATransaction commit];
+
+    if (!wantsGaussian) {
+        FQXCommentGlassSurfaceView *gv = (FQXCommentGlassSurfaceView *)surface;
+        gv->_isSheetBackdrop = YES;
+        gv->_flexSourceView = nil;
+        NSInteger desiredStamp = ((NSInteger)effStyle * 100) + (isDark ? 10 : 0) + (darkTint ? 2 : 0) + (reduceTrans ? 1 : 0);
+        NSNumber *appliedStamp = objc_getAssociatedObject(gv, FQXAudioSheetStampKey);
+        if (!gv.effect || !appliedStamp || appliedStamp.integerValue != desiredStamp) {
+            NSInteger glassStyle = (reduceTrans || effStyle == FQXShareMaterialRegularGlass) ? 0 : 1;
+            UIColor *tint = (!reduceTrans && effStyle == FQXShareMaterialClearGlass && darkTint && isDark)
+                ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil;
+            UIVisualEffect *glassEffect = FQXMakeGlassEffect(glassStyle, NO, tint);
+            [UIView performWithoutAnimation:^{
+                gv.overrideUserInterfaceStyle = surfaceUIStyle;
+                gv.effect = glassEffect;
+            }];
+            objc_setAssociatedObject(gv, FQXAudioSheetStampKey, @(desiredStamp), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    if (FQXDiagnosticsHubIsEnabled()) {
+        NSString *diagSig = [NSString stringWithFormat:@"%ld|%d|%ld|%.0f|%ld",
+                             (long)effStyle, isDark ? 1 : 0, (long)blurPct, CGRectGetHeight(sb), (long)cornerKind];
+        if (![diagSig isEqualToString:objc_getAssociatedObject(sheet, FQXAudioSheetDiagKey)]) {
+            objc_setAssociatedObject(sheet, FQXAudioSheetDiagKey, diagSig, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            FQXDiagRecordEvent(FQXDiagCategoryUI, @"audio_sheet_styled", @{
+                @"sheetClass": NSStringFromClass(sheet.class) ?: @"",
+                @"rootClass": root ? (NSStringFromClass(root.class) ?: @"") : @"",
+                @"materialStyle": @((NSInteger)effStyle),
+                @"blurPercent": @(blurPct),
+                @"effectiveBlurPercent": @(effectiveBlur),
+                @"isDark": @(isDark),
+                @"cornerKind": @((NSInteger)cornerKind),
+                @"surfaceEffectClass": surface.effect ? (NSStringFromClass(surface.effect.class) ?: @"") : @"nil",
+                @"sheetFrame": FQXDockRectArray(sb),
+            }, NO);
+        }
+    }
+    return YES;
+}
+
+static void FQXRefreshAllAudioPlaySheets(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshAllAudioPlaySheets(); });
+        return;
+    }
+    for (UIView *sheet in FQXTrackedAudioPlaySheets().allObjects) {
+        if (!sheet.superview) continue;
+        UIView *root = FQXGetWeakAssocView(sheet, FQXAudioSheetRootKey) ?: sheet.superview;
+        FQXStyleAudioPlaySheet(sheet, root);
+    }
+}
+
+static NSString *FQXExtractMarkerTextFromView(UIView *view) {
+    if (!view) return nil;
+    NSString *text = nil;
+    if ([view isKindOfClass:UILabel.class]) {
+        UILabel *lbl = (UILabel *)view;
+        text = lbl.text.length ? lbl.text : lbl.attributedText.string;
+    } else if ([view isKindOfClass:UIButton.class]) {
+        UIButton *btn = (UIButton *)view;
+        text = btn.currentTitle.length ? btn.currentTitle : btn.currentAttributedTitle.string;
+    } else if ([view isKindOfClass:UITextField.class]) {
+        UITextField *tf = (UITextField *)view;
+        text = tf.placeholder.length ? tf.placeholder : tf.text;
+    } else if ([view isKindOfClass:UITextView.class]) {
+        UITextView *tv = (UITextView *)view;
+        if (tv.text.length > 0 && tv.text.length <= 36) text = tv.text;
+    } else {
+        NSString *rich = FQXDirectTextOfView(view);
+        if (rich.length > 0 && rich.length <= 36) text = rich;
+    }
+    if (!text.length && view.accessibilityLabel.length > 0 && view.accessibilityLabel.length <= 28) {
+        text = view.accessibilityLabel;
+    }
+    return text;
+}
+
+// Breadth-first marker scan so headers, tab bars, and bottom action bars (often added AFTER
+// large UITableView/UICollectionView chapter lists) are always inspected before cell subtrees
+// can consume the traversal budget.
+static BOOL FQXViewMatchesAudioSheetMarkers(UIView *root,
+                                            NSMutableSet<NSString *> *secondaryHits,
+                                            BOOL *vetoed,
+                                            NSInteger *budget,
+                                            NSInteger depth) {
+    (void)depth;
+    if (!root || root.hidden || root.alpha <= 0.01 || !budget || *budget <= 0 || (vetoed && *vetoed)) return NO;
+
+    static NSSet<NSString *> *singleExact = nil;
+    static NSSet<NSString *> *secMarkers = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        singleExact = [NSSet setWithArray:@[
+            // 1. 章评
+            @"全部章评", @"期待你的第一条评论", @"本章评论", @"章节评论", @"暂无章评", @"发一条友善的评论",
+            // 2. 下载 / 选择章节
+            @"选择章节", @"我的下载", @"批量下载", @"选择下载章节", @"下载章节", @"全本下载",
+            @"缓存章节", @"下载当前音色", @"立即下载", @"免费下载", @"缓存管理", @"下载管理",
+            // 3. 已加书架
+            @"已加书架", @"移动到分组", @"移出书架",
+            // 4. 语速
+            @"仅对本书生效",
+            // 5. 定时关闭
+            @"定时关闭", @"播完本章", @"播完本集", @"播完2章", @"播完3章", @"播完5章",
+            @"播完当前章节后再关闭", @"播完当前章节", @"不开启定时", @"定时停止", @"关闭定时",
+            // 6. 简介 / 播放目录
+            @"播放目录", @"顺序播放", @"单章循环", @"播完停止", @"倒序播放", @"正序播放",
+            @"定位当前", @"定位到当前章节", @"当前播放", @"章节目录",
+            // 7. 音色设置
+            @"离线朗读", @"甜美少女音", @"开朗青年音", @"清亮青叔音", @"温柔淑女音",
+            @"成熟大叔离线版", @"甜美少女离线版",
+        ]];
+        secMarkers = [NSSet setWithArray:@[
+            @"章评", @"最热", @"最新", @"评论", @"想法", @"全部评论", @"只看本章",
+            @"全选", @"取消全选", @"已下载", @"已缓存", @"下载", @"缓存",
+            @"语速", @"重置",
+            @"按章节", @"按时间", @"不开启", @"10分钟", @"15分钟", @"20分钟",
+            @"30分钟", @"45分钟", @"60分钟", @"90分钟", @"播完整章", @"取消", @"自定义",
+            @"简介", @"目录", @"倒序", @"正序", @"已完结", @"连载中", @"书签", @"全部章节", @"听书目录", @"书籍简介",
+            @"音色设置", @"真人讲书", @"智能朗读", @"超自然", @"自然流畅",
+        ]];
+    });
+
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger qIdx = 0;
+    BOOL matched = NO;
+    while (qIdx < queue.count && *budget > 0) {
+        UIView *cur = queue[qIdx++];
+        if (!cur || cur.hidden || cur.alpha <= 0.01) continue;
+        (*budget)--;
+
+        NSString *text = FQXExtractMarkerTextFromView(cur);
+        if (text.length > 0 && text.length <= 36) {
+            NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            // Hard veto: "边听边读" belongs exclusively to the main audiobook player body.
+            if ([trimmed isEqualToString:@"边听边读"]) {
+                if (vetoed) *vetoed = YES;
+                return NO;
+            }
+            if (!matched) {
+                if ([singleExact containsObject:trimmed] ||
+                    [trimmed hasPrefix:@"发表本章看法"] ||
+                    [trimmed hasPrefix:@"说点什么"] ||
+                    [trimmed hasPrefix:@"写下你的想法"] ||
+                    [trimmed hasPrefix:@"发表想法"] ||
+                    [trimmed hasPrefix:@"当前下载音色"] ||
+                    [trimmed hasPrefix:@"剩余可下载"] ||
+                    [trimmed hasPrefix:@"语速·"] ||
+                    [trimmed hasPrefix:@"语速 ·"] ||
+                    [trimmed hasPrefix:@"自定义时长"] ||
+                    [trimmed hasPrefix:@"主播："] ||
+                    [trimmed hasPrefix:@"主播:"]) {
+                    matched = YES;
+                } else if ([secMarkers containsObject:trimmed]) {
+                    [secondaryHits addObject:trimmed];
+                    if (secondaryHits.count >= 2) matched = YES;
+                }
+            }
+        }
+
+        // Cap deep cell fan-out inside tables/collections so headers & footers are never starved.
+        if ([cur isKindOfClass:UITableView.class] || [cur isKindOfClass:UICollectionView.class]) {
+            NSInteger cellCount = 0;
+            for (UIView *sub in cur.subviews) {
+                if (sub.hidden || sub.alpha <= 0.01) continue;
+                if ([sub isKindOfClass:UITableViewCell.class] || [sub isKindOfClass:UICollectionViewCell.class]) {
+                    if (cellCount >= 6) continue;
+                    cellCount++;
+                }
+                [queue addObject:sub];
+            }
+        } else {
+            for (UIView *sub in cur.subviews) {
+                if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+            }
+        }
+    }
+    return (vetoed && *vetoed) ? NO : matched;
+}
+
+static BOOL FQXClassIsExactMainAudioPlayerView(NSString *cls) {
+    if (!cls.length) return NO;
+    return [cls isEqualToString:@"SSNewAudioPlayNavigationView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayBookView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayMenuView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayMenuViewCell"] ||
+           [cls isEqualToString:@"SSNewAudioPlayControlView"] ||
+           [cls isEqualToString:@"SSNewAudioPlayBackgroundView"] ||
+           [cls isEqualToString:@"SSAudioPageBackView"] ||
+           [cls isEqualToString:@"SSAudioPlayToneView611"] ||
+           [cls isEqualToString:@"SSAudioPlayToneListView"] ||
+           [cls isEqualToString:@"SSAudioPlayToneCell"] ||
+           [cls isEqualToString:@"SSAudioReadingGuideView"] ||
+           [cls isEqualToString:@"SSAudioV4ReadingGuideView"] ||
+           [cls hasPrefix:@"SSAudioPlayTTS"];
+}
+
+static BOOL FQXViewMatchesAudioVCMainPlayerIvar(UIView *view, UIViewController *audioVC) {
+    if (!view || !audioVC) return NO;
+    static const char *const kMainIvarGetters[] = {
+        "bookView", "menuView", "controlView", "navigationView", "bgView",
+        "pageContainerView", "nestedContainerScrollView", "contentScrollView",
+        "bottomSlideContainerView", "pinnedControlContainerView", "ttsCaptionView", NULL
+    };
+    for (int i = 0; kMainIvarGetters[i]; ++i) {
+        UIView *iv = FQXObjGet(audioVC, kMainIvarGetters[i]);
+        if (iv == view) return YES;
+    }
+    UIViewController *ttsReader = FQXObjGet(audioVC, "ttsReaderPageViewController");
+    if ([ttsReader isKindOfClass:UIViewController.class] && ttsReader.isViewLoaded && ttsReader.view == view) return YES;
+    UIViewController *ttsPage = FQXObjGet(audioVC, "ttsPageViewController");
+    if ([ttsPage isKindOfClass:UIViewController.class] && ttsPage.isViewLoaded && ttsPage.view == view) return YES;
+    return NO;
+}
+
+static BOOL FQXIsCoreAudioPlayerOwnView(UIView *view, UIViewController *audioVC) {
+    if (!view) return YES;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
+    if (audioRootView && (view == audioRootView || [audioRootView isDescendantOfView:view])) return YES;
+    if (FQXViewMatchesAudioVCMainPlayerIvar(view, audioVC)) return YES;
+    NSString *cls = NSStringFromClass(view.class) ?: @"";
+    if (FQXClassIsExactMainAudioPlayerView(cls) || [cls isEqualToString:@"SSReadingSharePanel"]) {
+        return YES;
+    }
+    // Only treat JXCategory/FQRJXCategoryListContainerView/SSNestedContainerScrollView as main-player
+    // own views when they actually live inside audioRootView's own main-player body, NOT inside
+    // secondary half-sheets (目录 简介/播放目录, 定时 按时间/按章节, 章评, 选择章节).
+    if (audioRootView && [view isDescendantOfView:audioRootView] &&
+        ([cls isEqualToString:@"FQRJXCategoryListContainerView"] ||
+         [cls hasPrefix:@"JXCategory"] ||
+         [cls isEqualToString:@"SSNestedContainerScrollView"])) {
+        for (UIView *anc = view.superview; anc && anc != audioRootView; anc = anc.superview) {
+            if (FQXViewMatchesAudioVCMainPlayerIvar(anc, audioVC)) return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL FQXIsAudioSheetDisallowedCardClass(UIView *view) {
+    if (!view) return YES;
+    if ([view isKindOfClass:UIScrollView.class]) return YES;
+    NSString *cls = NSStringFromClass(view.class) ?: @"";
+    return [cls isEqualToString:@"FQRJXCategoryListContainerView"] ||
+           [cls hasPrefix:@"JXCategory"] ||
+           [cls isEqualToString:@"SSNestedContainerScrollView"] ||
+           [cls isEqualToString:@"UILayoutContainerView"] ||
+           [cls isEqualToString:@"UINavigationTransitionView"] ||
+           [cls isEqualToString:@"UIViewControllerWrapperView"] ||
+           [cls isEqualToString:@"UITransitionView"] ||
+           [cls isEqualToString:@"UIDropShadowView"] ||
+           [cls isEqualToString:@"UINavigationBar"];
+}
+
+static BOOL FQXViewHasVisibleNavigationBarChild(UIView *view) {
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:UINavigationBar.class] && !sub.hidden && sub.alpha > 0.01 &&
+            CGRectGetHeight(sub.bounds) >= 24.0) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL FQXSubtreeContainsMainAudioPlayer(UIView *view, UIViewController *audioVC, NSInteger *budget, NSInteger depth) {
+    if (!view || depth > 10 || *budget <= 0) return NO;
+    (*budget)--;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
+    if (audioRootView && view == audioRootView) return YES;
+    if (FQXViewMatchesAudioVCMainPlayerIvar(view, audioVC)) return YES;
+    NSString *cls = NSStringFromClass(view.class) ?: @"";
+    if (FQXClassIsExactMainAudioPlayerView(cls)) {
+        return YES;
+    }
+    if ([view isKindOfClass:UILabel.class] && !view.hidden && view.alpha > 0.01) {
+        UILabel *lbl = (UILabel *)view;
+        NSString *t = lbl.text.length ? lbl.text : lbl.attributedText.string;
+        if (t.length > 0 && t.length <= 16) {
+            NSString *trimmed = [t stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if ([trimmed isEqualToString:@"边听边读"]) return YES;
+        }
+    }
+    for (UIView *sub in view.subviews) {
+        if (FQXSubtreeContainsMainAudioPlayer(sub, audioVC, budget, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static BOOL FQXViewIsInsideOrContainsMainAudioPlayer(UIView *view, UIViewController *audioVC) {
+    if (!view) return YES;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
+    int isScroll = [view isKindOfClass:UIScrollView.class] ? 1 : 0;
+    NSString *cls = NSStringFromClass(view.class) ?: @"";
+    int isCat = ([cls isEqualToString:@"FQRJXCategoryListContainerView"] ||
+                 [cls hasPrefix:@"JXCategory"] ||
+                 [cls isEqualToString:@"SSNestedContainerScrollView"]) ? 1 : 0;
+    if (FQXAudioSheetCandidateIsMainPlayer(isScroll, isCat, 0)) return YES;
+    if (audioRootView && (view == audioRootView || [audioRootView isDescendantOfView:view])) return YES;
+    if (FQXViewMatchesAudioVCMainPlayerIvar(view, audioVC) || FQXClassIsExactMainAudioPlayerView(cls)) return YES;
+
+    // Walk up ancestors: reject anything nested inside the main player's own control/scroll/TTS body.
+    // Secondary sheets presented as modals, window overlays, or sibling overlays on audioRootView pass cleanly.
+    for (UIView *anc = view.superview; anc && anc != audioRootView; anc = anc.superview) {
+        if (FQXViewMatchesAudioVCMainPlayerIvar(anc, audioVC)) return YES;
+        NSString *acls = NSStringFromClass(anc.class) ?: @"";
+        if (FQXClassIsExactMainAudioPlayerView(acls)) return YES;
+    }
+
+    // Walk down descendants: reject any container wrapping the main player body or "边听边读".
+    NSInteger budget = 260;
+    int containsMain = FQXSubtreeContainsMainAudioPlayer(view, audioVC, &budget, 0) ? 1 : 0;
+    return FQXAudioSheetCandidateIsMainPlayer(0, 0, containsMain) != 0;
+}
+
+static UIView *FQXFindAudioSheetCardInRoot(UIView *root, UIWindow *window, UIViewController *audioVC) {
+    if (!root || !window) return nil;
+    CGFloat winW = CGRectGetWidth(window.bounds);
+    CGFloat winH = CGRectGetHeight(window.bounds);
+    if (winW < 200.0 || winH < 300.0) return nil;
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
+
+    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSUInteger qIdx = 0;
+    NSInteger inspected = 0;
+    while (qIdx < queue.count && inspected < 420) {
+        UIView *cur = queue[qIdx++];
+        if (!cur || cur.hidden || cur.alpha <= 0.01) continue;
+        if ([cur isKindOfClass:UIScrollView.class]) continue;
+        if (FQXIsCoreAudioPlayerOwnView(cur, audioVC)) {
+            if (cur == audioRootView) {
+                for (UIView *sub in cur.subviews) {
+                    if (!sub.hidden && sub.alpha > 0.01 && !FQXIsCoreAudioPlayerOwnView(sub, audioVC)) {
+                        [queue addObject:sub];
+                    }
+                }
+            }
+            continue;
+        }
+        inspected++;
+        NSString *curCls = NSStringFromClass(cur.class) ?: @"";
+        BOOL allowSheetNavLayout = [curCls isEqualToString:@"UILayoutContainerView"] &&
+                                   FQXViewHasVisibleNavigationBarChild(cur);
+        if (!FQXIsAudioSheetDisallowedCardClass(cur) || allowSheetNavLayout) {
+            CGRect inWin = [cur convertRect:cur.bounds toView:window];
+            if (FQXAudioSheetCardGeometryValid(CGRectGetMinY(inWin), CGRectGetMaxY(inWin),
+                                               CGRectGetWidth(inWin), CGRectGetHeight(inWin),
+                                               winW, winH) &&
+                !FQXViewIsInsideOrContainsMainAudioPlayer(cur, audioVC)) {
+                NSMutableSet<NSString *> *sec = [NSMutableSet set];
+                BOOL vetoed = NO;
+                NSInteger budget = 900;
+                if (FQXViewMatchesAudioSheetMarkers(cur, sec, &vetoed, &budget, 0) && !vetoed) {
+                    return cur;
+                }
+            }
+        }
+        for (UIView *sub in cur.subviews) {
+            if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+        }
+    }
+    return nil;
+}
+
+static void FQXInspectCandidateAudioSheetContainer(UIView *root) {
+    if (!root || !root.window || root.hidden || root.alpha <= 0.01) return;
+    UIWindow *win = root.window;
+    UIViewController *audioVC = FQXFindVisibleAudioPlayVCInWindow(win);
+    if (!audioVC) return;
+    NSString *clsName = NSStringFromClass(root.class) ?: @"";
+    if (FQXShouldSkipShareCandidateClass(clsName)) return;
+    if (objc_getAssociatedObject(root, FQXShareMarkedSheetKey) ||
+        objc_getAssociatedObject(root, SheetGlassKey)) return;
+
+    UIView *audioRootView = audioVC.isViewLoaded ? audioVC.view : nil;
+    if (FQXIsCoreAudioPlayerOwnView(root, audioVC) && root != audioRootView) return;
+    UIView *card = FQXFindAudioSheetCardInRoot(root, win, audioVC);
+    if (!card) return;
+    if (FQXViewIsInsideOrContainsMainAudioPlayer(card, audioVC)) return;
+    if (objc_getAssociatedObject(card, FQXShareMarkedSheetKey) ||
+        objc_getAssociatedObject(card, SheetGlassKey)) return;
+
+    // Never nest a second glass surface inside an already-styled comment/share/audio sheet.
+    for (UIView *anc = card.superview; anc && anc != win; anc = anc.superview) {
+        if (objc_getAssociatedObject(anc, FQXShareMarkedSheetKey) ||
+            objc_getAssociatedObject(anc, SheetGlassKey) ||
+            objc_getAssociatedObject(anc, FQXAudioSheetMarkedKey)) {
+            return;
+        }
+    }
+    // If a comment sheet already styled a view with essentially the same frame inside card, yield to it.
+    UIView *innerCommentGlassOwner = FQXFindSheetGlassOwnerDepth(card, 0);
+    if (innerCommentGlassOwner && innerCommentGlassOwner != card) {
+        CGRect cardInWin = [card convertRect:card.bounds toView:win];
+        CGRect innerInWin = [innerCommentGlassOwner convertRect:innerCommentGlassOwner.bounds toView:win];
+        if (fabs(CGRectGetWidth(cardInWin) - CGRectGetWidth(innerInWin)) <= 20.0 &&
+            fabs(CGRectGetHeight(cardInWin) - CGRectGetHeight(innerInWin)) <= 24.0) {
+            return;
+        }
+    }
+
+    FQXHookAudioSheetContainerSubtree(card, root, audioRootView);
+    FQXStyleAudioPlaySheet(card, root);
+}
+
+static UIView *FQXEnclosingModalSheetRootForView(UIView *view);
+
+static void FQXInspectPresentedChainForAudioSheets(UIViewController *start) {
+    NSInteger guard = 0;
+    for (UIViewController *cur = start; cur && guard < 8; cur = cur.presentedViewController, ++guard) {
+        if (cur.isViewLoaded && cur.view.window) {
+            UIView *modalRoot = FQXEnclosingModalSheetRootForView(cur.view);
+            FQXInspectCandidateAudioSheetContainer(modalRoot ?: cur.view);
+        }
+    }
+}
+
+static void FQXScanWindowForAudioPlaySheets(UIWindow *window) {
+    if (!window) return;
+    UIViewController *audioVC = FQXFindVisibleAudioPlayVCInWindow(window);
+    if (!audioVC) return;
+    UIView *audioRootView = audioVC.isViewLoaded ? audioVC.view : nil;
+
+    // 1. Scan all visible windows in connected scenes (covers both key window & dedicated overlay windows).
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *win in ((UIWindowScene *)scene).windows) {
+            if (win.hidden || win.alpha <= 0.01) continue;
+            NSString *wcls = NSStringFromClass(win.class) ?: @"";
+            if ([wcls containsString:@"Keyboard"] || [wcls containsString:@"Effects"]) continue;
+            for (UIView *sub in win.subviews.reverseObjectEnumerator) {
+                if (sub.hidden || sub.alpha <= 0.01) continue;
+                FQXInspectCandidateAudioSheetContainer(sub);
+            }
+            if (win.rootViewController.presentedViewController) {
+                FQXInspectPresentedChainForAudioSheets(win.rootViewController.presentedViewController);
+            }
+            if ([win.rootViewController isKindOfClass:UITabBarController.class]) {
+                UIViewController *sel = ((UITabBarController *)win.rootViewController).selectedViewController;
+                if (sel.presentedViewController) {
+                    FQXInspectPresentedChainForAudioSheets(sel.presentedViewController);
+                }
+            }
+        }
+    }
+
+    // 2. Scan navigation controller overlay subviews (skipping main transition container & nav bar).
+    if (audioVC.navigationController.isViewLoaded && audioVC.navigationController.view) {
+        for (UIView *sub in audioVC.navigationController.view.subviews.reverseObjectEnumerator) {
+            if (sub.hidden || sub.alpha <= 0.01) continue;
+            NSString *sc = NSStringFromClass(sub.class) ?: @"";
+            if ([sc isEqualToString:@"UINavigationTransitionView"] ||
+                [sc isEqualToString:@"UINavigationBar"]) continue;
+            FQXInspectCandidateAudioSheetContainer(sub);
+        }
+    }
+
+    // 3. Scan sibling overlay subviews & child VCs on audioVC (strictly skipping main player body).
+    if (audioRootView) {
+        for (UIView *sub in audioRootView.subviews.reverseObjectEnumerator) {
+            if (sub.hidden || sub.alpha <= 0.01) continue;
+            if (FQXIsCoreAudioPlayerOwnView(sub, audioVC)) continue;
+            FQXInspectCandidateAudioSheetContainer(sub);
+        }
+    }
+    for (UIViewController *child in audioVC.childViewControllers) {
+        if (child.isViewLoaded && child.view.window &&
+            !FQXViewIsInsideOrContainsMainAudioPlayer(child.view, audioVC)) {
+            FQXInspectCandidateAudioSheetContainer(child.view);
+        }
+    }
+    FQXInspectPresentedChainForAudioSheets(audioVC.presentedViewController);
+    FQXInspectPresentedChainForAudioSheets(audioVC.navigationController.presentedViewController);
+    FQXInspectPresentedChainForAudioSheets(audioVC.tabBarController.presentedViewController);
+}
+
+static void FQXScheduleAudioSheetScanInWindow(UIWindow *window) {
+    if (!window) return;
+    __weak UIWindow *weakWin = window;
+    static const double delays[] = {0.04, 0.16, 0.40, 0.85};
+    for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
+        double d = delays[i];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(d * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIWindow *w = weakWin;
+            if (w && !w.hidden) FQXScanWindowForAudioPlaySheets(w);
+        });
+    }
+}
+
+@interface FQXAudioTouchObserverGesture : UIGestureRecognizer
+@end
+
+@implementation FQXAudioTouchObserverGesture
+- (instancetype)init {
+    self = [super initWithTarget:nil action:NULL];
+    if (self) {
+        self.cancelsTouchesInView = NO;
+        self.delaysTouchesBegan = NO;
+        self.delaysTouchesEnded = NO;
+    }
+    return self;
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesEnded:touches withEvent:event];
+    if (self.view.window) {
+        FQXScheduleAudioSheetScanInWindow(self.view.window);
+    }
+    self.state = UIGestureRecognizerStateFailed;
+}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    [super touchesCancelled:touches withEvent:event];
+    if (self.view.window) {
+        FQXScheduleAudioSheetScanInWindow(self.view.window);
+    }
+    self.state = UIGestureRecognizerStateFailed;
+}
+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer *)preventedGestureRecognizer {
+    (void)preventedGestureRecognizer;
+    return NO;
+}
+- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)preventingGestureRecognizer {
+    (void)preventingGestureRecognizer;
+    return NO;
+}
+@end
+
+static void FQXEnsureAudioSheetTouchObserverOnVC(UIViewController *vc) {
+    if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded || !vc.view) return;
+    FQXAudioTouchObserverGesture *obs = objc_getAssociatedObject(vc.view, FQXAudioTouchObserverKey);
+    if (!obs || obs.view != vc.view) {
+        obs = [[FQXAudioTouchObserverGesture alloc] init];
+        [vc.view addGestureRecognizer:obs];
+        objc_setAssociatedObject(vc.view, FQXAudioTouchObserverKey, obs, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
 static void FQXScheduleCandidateShareInspection(UIView *candidate) {
     if (!candidate) return;
     NSString *clsName = NSStringFromClass(candidate.class) ?: @"";
@@ -22629,6 +32926,7 @@ static void FQXScheduleCandidateShareInspection(UIView *candidate) {
             UIView *v = weakView;
             if (!v || !v.window) return;
             FQXInspectCandidateShareContainer(v);
+            FQXInspectCandidateAudioSheetContainer(v);
         };
         if (d <= 0.0) {
             dispatch_async(dispatch_get_main_queue(), task);
@@ -22640,13 +32938,18 @@ static void FQXScheduleCandidateShareInspection(UIView *candidate) {
 
 static UIView *FQXEnclosingModalSheetRootForView(UIView *view) {
     if (!view || !view.window) return view;
+    UIWindow *win = view.window;
+    UIViewController *audioVC = FQXFindVisibleAudioPlayVCInWindow(win);
+    UIView *audioRootView = (audioVC && audioVC.isViewLoaded) ? audioVC.view : nil;
     UIView *best = view;
-    for (UIView *cur = view.superview; cur && cur != view.window; cur = cur.superview) {
+    for (UIView *cur = view.superview; cur && cur != win && cur != audioRootView; cur = cur.superview) {
+        if (audioRootView && [audioRootView isDescendantOfView:cur]) break;
         NSString *cname = NSStringFromClass(cur.class) ?: @"";
         if ([cname containsString:@"Transition"] || [cname containsString:@"DropShadow"] ||
             [cname containsString:@"Sheet"] || [cname containsString:@"Share"] ||
             [cname containsString:@"Modal"] || [cname containsString:@"Pop"] ||
-            [cname containsString:@"LayoutContainer"]) {
+            [cname containsString:@"Half"] || [cname containsString:@"Panel"] ||
+            [cname containsString:@"Dialog"] || [cname containsString:@"LayoutContainer"]) {
             best = cur;
         }
     }
@@ -22657,6 +32960,8 @@ static void (*OrigWindowAddSubviewForShare)(id, SEL, id);
 static void HookWindowAddSubviewForShare(UIWindow *window, SEL cmd, UIView *subview) {
     if (OrigWindowAddSubviewForShare) OrigWindowAddSubviewForShare(window, cmd, subview);
     if (!window || !subview) return;
+    FQXInspectWindowAddedSubviewForAudioCoin(subview);
+    FQXInspectWindowAddedSubviewForBookstorePromoPopup(subview);
     NSString *winName = NSStringFromClass(window.class) ?: @"";
     if ([winName containsString:@"Keyboard"] || [winName containsString:@"Effects"]) return;
     FQXScheduleCandidateShareInspection(subview);
@@ -22695,6 +33000,7 @@ static void HookVCPresentForShare(UIViewController *self, SEL cmd, UIViewControl
             if (!s || !s.isViewLoaded || !s.view.window) return;
             UIView *modalRoot = FQXEnclosingModalSheetRootForView(s.view);
             FQXInspectCandidateShareContainer(modalRoot ?: s.view);
+            FQXInspectCandidateAudioSheetContainer(modalRoot ?: s.view);
         };
         if (d <= 0.0) {
             dispatch_async(dispatch_get_main_queue(), task);
@@ -22715,6 +33021,11 @@ static void HookVCViewDidAppearForShare(UIViewController *self, SEL cmd, BOOL an
         return;
     }
     NSString *vcName = NSStringFromClass(self.class) ?: @"";
+    if ([vcName isEqualToString:@"SSNewAudioPlayViewController"]) {
+        FQXNoteAudioPlayVCActive(self);
+        FQXEnsureAudioSheetTouchObserverOnVC(self);
+        return;
+    }
     if ([vcName hasPrefix:@"FQX"] || [vcName hasPrefix:@"FanqieX"] ||
         [vcName hasPrefix:@"BDReader"] || [vcName hasPrefix:@"SSBookShelf"] ||
         [vcName hasPrefix:@"SSBookStore"] || [vcName hasPrefix:@"SSVideoSeriesFeed"] ||
@@ -22723,14 +33034,21 @@ static void HookVCViewDidAppearForShare(UIViewController *self, SEL cmd, BOOL an
     }
     UIWindow *win = self.view.window;
     CGFloat winH = CGRectGetHeight(win.bounds);
+    BOOL inAudioPlayer = (FQXFindVisibleAudioPlayVCInWindow(win) != nil);
     BOOL isModalOrSheet = (self.presentingViewController != nil) ||
                           (self.navigationController.presentingViewController != nil) ||
-                          (winH > 300.0 && CGRectGetHeight(self.view.bounds) <= winH * 0.82) ||
+                          (winH > 300.0 && CGRectGetHeight(self.view.bounds) <= winH - 16.0) ||
+                          inAudioPlayer ||
                           [vcName containsString:@"Share"] ||
                           [vcName containsString:@"Sheet"];
     if (!isModalOrSheet) return;
-    UIView *modalRoot = FQXEnclosingModalSheetRootForView(self.navigationController.viewIfLoaded ?: self.view);
-    FQXScheduleCandidateShareInspection(modalRoot ?: self.view);
+    UIView *navView = self.navigationController.viewIfLoaded;
+    BOOL navIsModalSheet = (navView != nil) &&
+                           ((self.navigationController.presentingViewController != nil) ||
+                            (winH > 300.0 && CGRectGetHeight(navView.bounds) <= winH - 16.0));
+    UIView *baseView = navIsModalSheet ? navView : self.view;
+    UIView *modalRoot = FQXEnclosingModalSheetRootForView(baseView);
+    FQXScheduleCandidateShareInspection(modalRoot ?: baseView);
 }
 
 static void (*OrigNavPushForShare)(id, SEL, id, BOOL);
@@ -22745,14 +33063,19 @@ static void HookNavPushForShare(UINavigationController *nav, SEL cmd, UIViewCont
         UINavigationController *sNav = weakNav;
         UIViewController *sVC = weakVC;
         if (!sNav || !sNav.isViewLoaded || !sNav.view.window) return;
-        CGFloat winH = CGRectGetHeight(sNav.view.window.bounds);
-        BOOL isModalOrSheet = (sNav.presentingViewController != nil) ||
-                              (winH > 300.0 && CGRectGetHeight(sNav.view.bounds) <= winH * 0.82) ||
+        UIWindow *win = sNav.view.window;
+        CGFloat winH = CGRectGetHeight(win.bounds);
+        BOOL inAudioPlayer = (FQXFindVisibleAudioPlayVCInWindow(win) != nil);
+        BOOL navIsSheet = (sNav.presentingViewController != nil) ||
+                          (winH > 300.0 && CGRectGetHeight(sNav.view.bounds) <= winH - 16.0);
+        BOOL isModalOrSheet = navIsSheet ||
+                              inAudioPlayer ||
                               [vcName containsString:@"Share"] ||
                               [vcName containsString:@"Sheet"];
         if (!isModalOrSheet) return;
-        UIView *modalRoot = FQXEnclosingModalSheetRootForView(sNav.view);
-        FQXScheduleCandidateShareInspection(modalRoot ?: (sVC.viewIfLoaded ?: sNav.view));
+        UIView *baseView = navIsSheet ? sNav.view : (sVC.viewIfLoaded ?: sNav.view);
+        UIView *modalRoot = FQXEnclosingModalSheetRootForView(baseView);
+        FQXScheduleCandidateShareInspection(modalRoot ?: baseView);
     });
 }
 
@@ -22766,6 +33089,62 @@ static void (*OrigReadingSharePanelDidMoveWindow)(id, SEL);
 static void HookReadingSharePanelDidMoveWindow(UIView *panel, SEL cmd) {
     if (OrigReadingSharePanelDidMoveWindow) OrigReadingSharePanelDidMoveWindow(panel, cmd);
     if (panel.window) FQXScheduleCandidateShareInspection(panel);
+}
+
+static void (*OrigNaloiaShareTap)(id, SEL, id);
+static void HookNaloiaShareTap(id manager, SEL cmd, UIView *view) {
+    if (NSThread.isMainThread && [view isKindOfClass:objc_lookUpClass("SSShortVideoRightInteractionShareView")]) {
+        FQXNaloiaPanelSession *existing = objc_getAssociatedObject(manager, &FQXNaloiaSharePanelSessionKey);
+        if (!existing.active || !existing.sharePanel || !FQXNaloiaPanelOwner(existing)) {
+            FQXNaloiaPanelSession *session = FQXNaloiaCapturePanelTap(view, FQXNaloiaShare);
+            objc_setAssociatedObject(manager, &FQXNaloiaSharePanelSessionKey, session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    OrigNaloiaShareTap(manager, cmd, view);
+}
+
+static void FQXNaloiaSharePanelShown(id manager, id panel) {
+    if (!NSThread.isMainThread || !panel) return;
+    FQXNaloiaPanelSession *session = objc_getAssociatedObject(manager, &FQXNaloiaSharePanelSessionKey);
+    if (!session || session.active) return;
+    UIView *owner = FQXNaloiaPanelOwner(session);
+    if (!owner) return;
+    session.active = YES;
+    session.sharePanel = panel;
+    FQXNaloiaPanelDidOpen(owner, FQXNaloiaShare);
+}
+
+static void FQXNaloiaSharePanelClosed(id manager, id panel) {
+    if (!NSThread.isMainThread || !panel) return;
+    FQXNaloiaPanelSession *session = objc_getAssociatedObject(manager, &FQXNaloiaSharePanelSessionKey);
+    if (!session.active || session.sharePanel != panel) return;
+    objc_setAssociatedObject(manager, &FQXNaloiaSharePanelSessionKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIView *owner = FQXNaloiaPanelOwner(session);
+    if (owner) FQXNaloiaPanelDidClose(owner, FQXNaloiaShare);
+}
+
+static void (*OrigNaloiaLegacyShareShown)(id, SEL, id, id);
+static void HookNaloiaLegacyShareShown(id manager, SEL cmd, id panel, id params) {
+    OrigNaloiaLegacyShareShown(manager, cmd, panel, params);
+    FQXNaloiaSharePanelShown(manager, panel);
+}
+
+static void (*OrigNaloiaLegacyShareClosed)(id, SEL, id, id, BOOL);
+static void HookNaloiaLegacyShareClosed(id manager, SEL cmd, id panel, id params, BOOL byChannel) {
+    OrigNaloiaLegacyShareClosed(manager, cmd, panel, params, byChannel);
+    FQXNaloiaSharePanelClosed(manager, panel);
+}
+
+static void (*OrigNaloiaKMPShareShown)(id, SEL, id);
+static void HookNaloiaKMPShareShown(id manager, SEL cmd, id panel) {
+    OrigNaloiaKMPShareShown(manager, cmd, panel);
+    FQXNaloiaSharePanelShown(manager, panel);
+}
+
+static void (*OrigNaloiaKMPShareClosed)(id, SEL, id);
+static void HookNaloiaKMPShareClosed(id manager, SEL cmd, id panel) {
+    OrigNaloiaKMPShareClosed(manager, cmd, panel);
+    FQXNaloiaSharePanelClosed(manager, panel);
 }
 
 static void (*OrigSharePanelLayout)(id, SEL);
@@ -22956,6 +33335,9 @@ static void FQXStyleDramaPlaybackOptions(UIViewController *controller) {
         BOOL followDock = material != FQXCommentMaterialClearGlass && material != FQXCommentMaterialRegularGlass &&
                           material != FQXCommentMaterialGaussianBlur;
         FQXDockMaterialMode dockMode = FQXCurrentDockMaterialMode();
+        if (dockMode == FQXDockMaterialVideoBase || dockMode == FQXDockMaterialRoseMistGlass) {
+            dockMode = FQXDockMaterialNewGlass;
+        }
         BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
         BOOL gaussian = !reduce && (!FQXGlassEnabled() || (followDock && dockMode == FQXDockMaterialIOS18Gaussian) ||
                                      material == FQXCommentMaterialGaussianBlur);
@@ -23089,6 +33471,595 @@ static id HookDramaPlaybackOptionsCell(UIViewController *controller, SEL cmd, UI
     BOOL active = objc_getAssociatedObject(controller.viewIfLoaded, &DramaPlaybackOptionsSurfaceKey) != nil;
     FQXSetPlaybackOptionsBackground(cell, active, DramaPlaybackOptionsGroupAlpha);
     return cell;
+}
+
+#pragma mark - Short Drama Episode Picker Sheet Liquid Glass / Blur Glass
+
+static const char FQXK_FQXDramaEpisodeSheetStampKey = 0;
+#define FQXDramaEpisodeSheetStampKey ((const void *)&FQXK_FQXDramaEpisodeSheetStampKey)
+static const char FQXK_FQXDramaEpisodeSheetReadabilityKey = 0;
+#define FQXDramaEpisodeSheetReadabilityKey ((const void *)&FQXK_FQXDramaEpisodeSheetReadabilityKey)
+static const char FQXK_FQXDramaEpisodeSheetDiagKey = 0;
+#define FQXDramaEpisodeSheetDiagKey ((const void *)&FQXK_FQXDramaEpisodeSheetDiagKey)
+static const char FQXK_FQXDramaEpSavedWarmTileKey = 0;
+#define FQXDramaEpSavedWarmTileKey ((const void *)&FQXK_FQXDramaEpSavedWarmTileKey)
+
+static NSHashTable<UIView *> *FQXTrackedDramaEpisodeSheetCards(void) {
+    static NSHashTable<UIView *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static NSHashTable<UIViewController *> *FQXTrackedDramaEpisodeSheetVCs(void) {
+    static NSHashTable<UIViewController *> *table;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
+    return table;
+}
+
+static BOOL FQXColorIsDramaEpisodeWarmPeachTile(UIColor *color, UITraitCollection *traits) {
+    if (!color) return NO;
+    UIColor *resolved = traits ? [color resolvedColorWithTraitCollection:traits] : color;
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (![resolved getRed:&r green:&g blue:&b alpha:&a]) return NO;
+    if (a < 0.70) return NO;
+    CGFloat luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return (luma >= 0.84 && (r - b) >= 0.025 && (r - b) <= 0.22 && r >= g && g >= b);
+}
+
+static void FQXApplyDramaEpisodeWarmActiveTilePass(UIView *view, BOOL active, BOOL isDark, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 14) return;
+    if ([view isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+        [view isKindOfClass:FQXBackdropBlurView.class]) return;
+
+    UIColor *saved = objc_getAssociatedObject(view, FQXDramaEpSavedWarmTileKey);
+    if (!active || !isDark) {
+        if ([saved isKindOfClass:UIColor.class]) {
+            view.backgroundColor = saved;
+            objc_setAssociatedObject(view, FQXDramaEpSavedWarmTileKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } else if (![view isKindOfClass:UILabel.class] && ![view isKindOfClass:UIImageView.class]) {
+        CGRect b = view.bounds;
+        CGFloat w = CGRectGetWidth(b), h = CGRectGetHeight(b);
+        if (w >= 32.0 && w <= 128.0 && h >= 26.0 && h <= 96.0) {
+            UIColor *bg = view.backgroundColor;
+            if (bg && FQXColorIsDramaEpisodeWarmPeachTile(bg, view.traitCollection)) {
+                if (!saved) {
+                    objc_setAssociatedObject(view, FQXDramaEpSavedWarmTileKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                UIColor *warmGlassTile = [UIColor colorWithRed:1.0 green:0.44 blue:0.18 alpha:0.24];
+                if (![view.backgroundColor isEqual:warmGlassTile]) {
+                    view.backgroundColor = warmGlassTile;
+                }
+            }
+        }
+    }
+
+    for (UIView *sub in view.subviews) {
+        FQXApplyDramaEpisodeWarmActiveTilePass(sub, active, isDark, depth + 1);
+    }
+}
+
+static void FQXSyncDramaEpisodeReadabilityVeil(UIVisualEffectView *surface, BOOL show, BOOL dark, CGFloat radius) {
+    if (!surface) return;
+    UIView *fill = objc_getAssociatedObject(surface, FQXDramaEpisodeSheetReadabilityKey);
+    if (!show) {
+        if (fill) {
+            [fill removeFromSuperview];
+            objc_setAssociatedObject(surface, FQXDramaEpisodeSheetReadabilityKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    if (!fill) {
+        fill = [[UIView alloc] initWithFrame:surface.contentView.bounds];
+        fill.userInteractionEnabled = NO;
+        fill.opaque = NO;
+        fill.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        fill.layer.cornerCurve = kCACornerCurveContinuous;
+        fill.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        objc_setAssociatedObject(surface, FQXDramaEpisodeSheetReadabilityKey, fill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (fill.superview != surface.contentView) {
+        fill.frame = surface.contentView.bounds;
+        [surface.contentView addSubview:fill];
+    } else if (!CGRectEqualToRect(fill.frame, surface.contentView.bounds)) {
+        fill.frame = surface.contentView.bounds;
+    }
+    UIColor *color = [UIColor colorWithWhite:(dark ? 0.0 : 1.0) alpha:(dark ? 0.18 : 0.14)];
+    if (![fill.backgroundColor isEqual:color]) fill.backgroundColor = color;
+    if (fabs(fill.layer.cornerRadius - radius) > 0.25) fill.layer.cornerRadius = radius;
+}
+
+static BOOL FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(UIView *view, NSInteger depth) {
+    if (!view || depth > 4) return NO;
+    if ([view isKindOfClass:UILabel.class] ||
+        [view isKindOfClass:UIButton.class] ||
+        [view isKindOfClass:UIControl.class] ||
+        [view isKindOfClass:UIScrollView.class] ||
+        [view isKindOfClass:UITextView.class] ||
+        [view isKindOfClass:UITextField.class]) {
+        return YES;
+    }
+    for (UIView *sub in view.subviews) {
+        if (!sub.hidden && sub.alpha > 0.01 &&
+            FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(sub, depth + 1)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void FQXCleanDramaEpisodeEdgeMasksAndSublayers(UIView *view,
+                                                      UIView *rootSheet,
+                                                      BOOL active,
+                                                      BOOL isDark,
+                                                      NSInteger depth) {
+    (void)isDark;
+    if (![view isKindOfClass:UIView.class] || !rootSheet || depth > 18) return;
+    if ([view isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+        [view isKindOfClass:FQXBackdropBlurView.class] ||
+        [view isKindOfClass:UISwitch.class] ||
+        [view isKindOfClass:UISlider.class] ||
+        [view isKindOfClass:UIPageControl.class]) {
+        return;
+    }
+    NSString *clsName = NSStringFromClass(view.class) ?: @"";
+    if ([clsName containsString:@"ScrollIndicator"]) return;
+
+    if (!active) {
+        FQXHideAudioSheetNeutralSublayers(view, NO);
+        FQXAudioSetHiddenTracked(view, NO);
+        FQXAudioClearBackground(view, NO);
+        for (UIView *sub in view.subviews) {
+            FQXCleanDramaEpisodeEdgeMasksAndSublayers(sub, rootSheet, NO, NO, depth + 1);
+        }
+        return;
+    }
+
+    // 1. Unconditionally hide neutral gradient/shape/backdrop sublayers even when view.backgroundColor == nil,
+    //    plus narrow left/right edge mask sublayers that FQXHideAudioSheetNeutralSublayers' 65% width filter skips.
+    if (![view isKindOfClass:UILabel.class] && ![view isKindOfClass:UIButton.class]) {
+        FQXHideAudioSheetNeutralSublayers(view, YES);
+        CGFloat hostW = CGRectGetWidth(view.bounds);
+        for (CALayer *sub in view.layer.sublayers) {
+            if (sub.delegate != nil || sub.hidden) continue;
+            CGRect sf = sub.frame;
+            if (FQXDramaEpisodeLayerIsSideEdgeMask(CGRectGetMinX(sf), CGRectGetMaxX(sf),
+                                                   CGRectGetWidth(sf), CGRectGetHeight(sf), hostW)) {
+                BOOL neutralLayer = [sub isKindOfClass:CAGradientLayer.class]
+                    ? FQXGradientLayerIsNeutral((CAGradientLayer *)sub, view.traitCollection)
+                    : YES;
+                if (neutralLayer) {
+                    if ([sub isKindOfClass:CAGradientLayer.class]) {
+                        FQXAudioHideGradient(sub, YES);
+                    } else {
+                        objc_setAssociatedObject(sub, FQXShareHiddenSublayerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        sub.hidden = YES;
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Views whose own backing +layerClass is CAGradientLayer with neutral colors (e.g. side/bottom fade masks).
+    if ([view.layer isKindOfClass:CAGradientLayer.class] &&
+        !FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(view, 0) &&
+        FQXGradientLayerIsNeutral((CAGradientLayer *)view.layer, view.traitCollection)) {
+        FQXAudioSetHiddenTracked(view, YES);
+        return;
+    }
+
+    // 3. Narrow left/right vertical edge-mask or side-inset bars flush with sheet edges (e.g. 12..32pt
+    //    opaque white/black strips beside the horizontal episode range tabs & episode grid), plus wide
+    //    neutral fade-image overlays up to 240pt tall.
+    if (view != rootSheet) {
+        CGRect inSheet = [view convertRect:view.bounds toView:rootSheet];
+        CGFloat sheetW = CGRectGetWidth(rootSheet.bounds);
+        BOOL hasContent = FQXDramaEpisodeSubtreeHasInteractiveOrTextContent(view, 0);
+        if (!hasContent && [view isKindOfClass:UIImageView.class] &&
+            CGRectGetWidth(inSheet) >= sheetW * 0.80 &&
+            CGRectGetHeight(inSheet) >= 12.0 && CGRectGetHeight(inSheet) <= 240.0 &&
+            ((UIImageView *)view).image != nil &&
+            FQXImageIsNeutralBackdropBar(((UIImageView *)view).image)) {
+            FQXAudioClearBackground(view, YES);
+            FQXAudioSetHiddenTracked(view, YES);
+            return;
+        }
+        if (FQXDramaEpisodeViewIsSideEdgeMask(CGRectGetMinX(inSheet), CGRectGetMaxX(inSheet),
+                                              CGRectGetWidth(inSheet), CGRectGetHeight(inSheet),
+                                              sheetW, hasContent ? 1 : 0)) {
+            BOOL isNeutralEdge = NO;
+            if ([view isKindOfClass:UIImageView.class]) {
+                UIImage *img = ((UIImageView *)view).image;
+                isNeutralEdge = (!img || FQXImageIsNeutralBackdropBar(img) ||
+                                 FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection));
+            } else {
+                isNeutralEdge = FQXColorIsNeutralSurface(view.backgroundColor, view.traitCollection) ||
+                                (view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.005 &&
+                                 FQXColorIsNeutralSurface([UIColor colorWithCGColor:view.layer.backgroundColor], view.traitCollection)) ||
+                                [view.layer isKindOfClass:CAGradientLayer.class] ||
+                                [view.layer isKindOfClass:CAShapeLayer.class] ||
+                                view.layer.sublayers.count > 0;
+            }
+            if (isNeutralEdge) {
+                FQXAudioClearBackground(view, YES);
+                FQXAudioSetHiddenTracked(view, YES);
+                return;
+            }
+        }
+    }
+
+    for (UIView *sub in view.subviews) {
+        FQXCleanDramaEpisodeEdgeMasksAndSublayers(sub, rootSheet, YES, isDark, depth + 1);
+    }
+}
+
+static void FQXEnsureDramaEpisodeContainerClassHooked(UIView *target, UIView *card) {
+    if (!target || !card) return;
+    if (target != card) {
+        FQXSetWeakAssocView(target, FQXDramaEpisodeSheetCardKey, card);
+    }
+    Class cls = object_getClass(target);
+    if (!cls || cls == UIView.class) return;
+    NSString *name = NSStringFromClass(cls);
+    if (!name.length || [name hasPrefix:@"UI"] || [name hasPrefix:@"_UI"] ||
+        [name hasPrefix:@"FQX"] || [name hasPrefix:@"FanqieX"]) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ gFQXDynamicAudioSheetOrigLayouts = [NSMutableDictionary dictionary]; });
+    if (gFQXDynamicAudioSheetOrigLayouts[name]) return;
+    IMP orig = NULL;
+    if (FQXInstallOwnedHook(cls, @selector(layoutSubviews), NO, "v16@0:8",
+                            (IMP)HookDynamicAudioSheetLayout, &orig) && orig) {
+        gFQXDynamicAudioSheetOrigLayouts[name] = [NSValue valueWithPointer:(const void *)orig];
+    }
+}
+
+static void FQXHookDramaEpisodeContainerSubtree(UIView *card) {
+    if (!card) return;
+    FQXEnsureDramaEpisodeContainerClassHooked(card, card);
+    NSMutableArray<UIView *> *queue = [NSMutableArray array];
+    for (UIView *sub in card.subviews) {
+        if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+    }
+    NSInteger hookedCount = 0;
+    NSInteger visited = 0;
+    while (queue.count > 0 && visited < 120 && hookedCount < 10) {
+        UIView *cur = queue.firstObject;
+        [queue removeObjectAtIndex:0];
+        visited++;
+        if ([cur isKindOfClass:FQXCommentGlassSurfaceView.class] ||
+            [cur isKindOfClass:FQXBackdropBlurView.class] ||
+            [cur isKindOfClass:UILabel.class] ||
+            [cur isKindOfClass:UIImageView.class] ||
+            [cur isKindOfClass:UICollectionViewCell.class] ||
+            [cur isKindOfClass:UITableViewCell.class]) {
+            continue;
+        }
+        NSString *name = NSStringFromClass(cur.class) ?: @"";
+        if (name.length && ![name hasPrefix:@"UI"] && ![name hasPrefix:@"_UI"] &&
+            ![name hasPrefix:@"FQX"] && ![name hasPrefix:@"FanqieX"] &&
+            CGRectGetWidth(cur.bounds) >= 60.0 && CGRectGetHeight(cur.bounds) >= 24.0) {
+            FQXEnsureDramaEpisodeContainerClassHooked(cur, card);
+            hookedCount++;
+        }
+        for (UIView *sub in cur.subviews) {
+            if (!sub.hidden && sub.alpha > 0.01) [queue addObject:sub];
+        }
+    }
+}
+
+static void FQXRemoveDramaEpisodeSheetStyling(UIView *sheet) {
+    if (![sheet isKindOfClass:UIView.class]) return;
+    UIVisualEffectView *surface = objc_getAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey);
+    if (surface) {
+        FQXSyncDramaEpisodeReadabilityVeil(surface, NO, NO, 0.0);
+        FQXReleaseCommentSurface(surface);
+        objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetStampKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetDarkModeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetDiagKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (sheet.overrideUserInterfaceStyle != UIUserInterfaceStyleUnspecified) {
+        sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+    }
+    FQXSetShareSheetHostClipping(sheet, NO);
+    FQXApplyDramaEpisodeWarmActiveTilePass(sheet, NO, NO, 0);
+    FQXCleanDramaEpisodeEdgeMasksAndSublayers(sheet, sheet, NO, NO, 0);
+    FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, NO, NO, 0);
+}
+
+static void FQXPurgeNestedDramaEpisodeSurfaces(UIView *view, UIView *activeCard, NSInteger depth) {
+    if (![view isKindOfClass:UIView.class] || depth > 8) return;
+    if (view != activeCard && objc_getAssociatedObject(view, FQXDramaEpisodeSheetSurfaceKey)) {
+        FQXRemoveDramaEpisodeSheetStyling(view);
+        objc_setAssociatedObject(view, FQXDramaEpisodeSheetMarkedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    for (UIView *sub in [view.subviews copy]) {
+        FQXPurgeNestedDramaEpisodeSurfaces(sub, activeCard, depth + 1);
+    }
+}
+
+static BOOL FQXDramaEpisodeRectIsHalfSheetCard(CGRect inWin, CGFloat winW, CGFloat winH) {
+    if (winW < 240.0 || winH < 400.0 || winW > winH) return NO;
+    CGFloat w = CGRectGetWidth(inWin);
+    CGFloat h = CGRectGetHeight(inWin);
+    CGFloat minY = CGRectGetMinY(inWin);
+    CGFloat maxY = CGRectGetMaxY(inWin);
+    return (w >= winW * 0.85 && h >= 200.0 && h <= winH - 44.0 &&
+            minY >= 36.0 && maxY >= winH - 44.0);
+}
+
+static UIView *FQXResolveDramaEpisodeSheetCardForVC(UIViewController *vc) {
+    if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded) return nil;
+    UIView *vcView = vc.view;
+    UIWindow *win = vcView.window;
+    if (!win) return nil;
+    CGFloat winW = CGRectGetWidth(win.bounds);
+    CGFloat winH = CGRectGetHeight(win.bounds);
+    if (winW < 240.0 || winH < 400.0 || winW > winH) return nil;
+
+    UIViewController *owner = vc;
+    for (NSInteger up = 0; up < 4; ++up) {
+        UIViewController *parent = owner.parentViewController;
+        if (!parent || [parent isKindOfClass:UINavigationController.class] ||
+            [parent isKindOfClass:UITabBarController.class]) break;
+        NSString *pCls = NSStringFromClass(parent.class) ?: @"";
+        if ([pCls containsString:@"ShortVideoList"]) break;
+        if ([pCls containsString:@"Episode"] || [pCls containsString:@"Series"] ||
+            [pCls containsString:@"Sheet"] || [pCls containsString:@"Panel"] ||
+            [pCls containsString:@"Popup"] || [pCls containsString:@"Bottom"]) {
+            owner = parent;
+        } else {
+            break;
+        }
+    }
+
+    UIView *ownerView = owner.viewIfLoaded ?: vcView;
+    CGRect ownerInWin = [ownerView convertRect:ownerView.bounds toView:win];
+    if (FQXDramaEpisodeRectIsHalfSheetCard(ownerInWin, winW, winH)) {
+        return ownerView;
+    }
+
+    // Climb from child VC view to find the outermost half-sheet card container inside a full-screen overlay.
+    UIView *bestCard = nil;
+    for (UIView *cur = vcView; cur && cur != win; cur = cur.superview) {
+        CGRect curInWin = [cur convertRect:cur.bounds toView:win];
+        if (FQXDramaEpisodeRectIsHalfSheetCard(curInWin, winW, winH)) {
+            bestCard = cur;
+        } else if (bestCard && CGRectGetHeight(curInWin) > winH - 44.0) {
+            break;
+        }
+    }
+    if (bestCard) return bestCard;
+
+    static const char *const kCardGetters[] = {
+        "contentView", "containerView", "panelView", "sheetView",
+        "mainView", "cardView", "bodyView", "bgContentView", "wrapperView", NULL
+    };
+    for (int i = 0; kCardGetters[i]; ++i) {
+        UIView *cand = FQXObjGet(owner, kCardGetters[i]);
+        if ([cand isKindOfClass:UIView.class] && [cand isDescendantOfView:ownerView] && !cand.hidden) {
+            CGRect r = [cand convertRect:cand.bounds toView:win];
+            if (FQXDramaEpisodeRectIsHalfSheetCard(r, winW, winH)) return cand;
+        }
+    }
+
+    UIView *largest = nil;
+    CGFloat largestArea = 0.0;
+    for (UIView *sub in ownerView.subviews) {
+        if (sub.hidden || sub.alpha <= 0.02) continue;
+        CGRect r = [sub convertRect:sub.bounds toView:win];
+        if (FQXDramaEpisodeRectIsHalfSheetCard(r, winW, winH)) {
+            CGFloat area = CGRectGetWidth(r) * CGRectGetHeight(r);
+            if (area > largestArea) { largestArea = area; largest = sub; }
+        }
+        for (UIView *sub2 in sub.subviews) {
+            if (sub2.hidden || sub2.alpha <= 0.02) continue;
+            CGRect r2 = [sub2 convertRect:sub2.bounds toView:win];
+            if (FQXDramaEpisodeRectIsHalfSheetCard(r2, winW, winH)) {
+                CGFloat area2 = CGRectGetWidth(r2) * CGRectGetHeight(r2);
+                if (area2 > largestArea) { largestArea = area2; largest = sub2; }
+            }
+        }
+    }
+    return largest;
+}
+
+static BOOL FQXDramaEpisodeStylingInFlight = NO;
+
+static void FQXStyleDramaEpisodeSheetCard(UIView *sheet) {
+    if (FQXDramaEpisodeStylingInFlight || ![sheet isKindOfClass:UIView.class] || !sheet.window) return;
+    CGRect sb = sheet.bounds;
+    if (CGRectGetWidth(sb) < 200.0 || CGRectGetHeight(sb) < 180.0) return;
+
+    // Yield if an ancestor card is already our styled Drama Episode Sheet.
+    for (UIView *anc = sheet.superview; anc && ![anc isKindOfClass:UIWindow.class]; anc = anc.superview) {
+        if (objc_getAssociatedObject(anc, FQXDramaEpisodeSheetMarkedKey) &&
+            objc_getAssociatedObject(anc, FQXDramaEpisodeSheetSurfaceKey)) {
+            return;
+        }
+    }
+
+    FQXDramaEpisodeStylingInFlight = YES;
+    [FQXTrackedDramaEpisodeSheetCards() addObject:sheet];
+    objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetMarkedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    BOOL glassDisabled = FQXHotPrefsSnapshot().glassDisabled;
+    NSInteger rawMaterial = FQXCurrentDramaEpisodeSheetMaterialStyle();
+    BOOL reduceTrans = UIAccessibilityIsReduceTransparencyEnabled();
+    NSInteger userBlur = FQXCurrentDramaEpisodeSheetBlurPercent();
+    int effMatInt = 0;
+    int effBlurInt = 0;
+    int active = FQXResolveDramaEpisodeSheetSurfaceMode(
+        glassDisabled ? 1 : 0,
+        (int)rawMaterial,
+        FQXGlassEnabled() ? 1 : 0,
+        reduceTrans ? 1 : 0,
+        (int)userBlur,
+        &effMatInt,
+        &effBlurInt);
+    if (!active) {
+        if (objc_getAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey)) {
+            FQXRemoveDramaEpisodeSheetStyling(sheet);
+        }
+        FQXDramaEpisodeStylingInFlight = NO;
+        return;
+    }
+
+    FQXPurgeNestedDramaEpisodeSurfaces(sheet, sheet, 0);
+
+    FQXShareMaterialStyle effStyle = (FQXShareMaterialStyle)effMatInt;
+    BOOL wantsGaussian = (effStyle == FQXShareMaterialGaussianBlur);
+    BOOL clearGlass = (effStyle == FQXShareMaterialClearGlass);
+    // Clear Liquid Glass sits directly over the dark Short Drama video canvas, so dark ink-on-dark
+    // video would be unreadable; force dark-backdrop high-contrast light text on Clear Glass while
+    // letting Frosted/Regular Glass & Gaussian Blur follow in-app Light/Dark mode naturally.
+    BOOL isDark = clearGlass ? YES : FQXAppIsInNightMode();
+    BOOL darkTint = FQXGlassDarkTintEnabled();
+    CGFloat hostCornerR = FQXReadHostSheetCornerRadius(sheet, sheet.superview);
+    CGFloat cornerR = (hostCornerR >= 10.0 && hostCornerR <= 24.0) ? hostCornerR : 18.0;
+    CGFloat maxGlassTint = (effStyle == FQXShareMaterialRegularGlass)
+        ? (isDark ? 0.34 : 0.30)
+        : (isDark ? 0.36 : 0.34);
+
+    UIVisualEffectView *surface = objc_getAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey);
+    BOOL isBlurView = [surface isKindOfClass:FQXBackdropBlurView.class];
+    BOOL isGlassView = [surface isKindOfClass:FQXCommentGlassSurfaceView.class];
+    if (surface && ((wantsGaussian && !isBlurView) || (!wantsGaussian && !isGlassView))) {
+        FQXSyncDramaEpisodeReadabilityVeil(surface, NO, NO, 0.0);
+        FQXReleaseCommentSurface(surface);
+        objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        surface = nil;
+    }
+    if (!surface) {
+        if (wantsGaussian) {
+            surface = FQXNewSheetBlur();
+        } else {
+            FQXCommentGlassSurfaceView *gv = [[FQXCommentGlassSurfaceView alloc] initWithEffect:nil];
+            gv->_isSheetBackdrop = YES;
+            gv->_flexSourceView = nil;
+            gv->_isBarGlass = NO;
+            surface = gv;
+        }
+        surface.userInteractionEnabled = NO;
+        surface.accessibilityElementsHidden = YES;
+        surface.isAccessibilityElement = NO;
+        surface.alpha = 1.0;
+        surface.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        objc_setAssociatedObject(surface, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetSurfaceKey, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    UIUserInterfaceStyle surfaceUIStyle = isDark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetDarkModeKey, @(isDark), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    FQXSetShareSheetHostClipping(sheet, YES);
+    if (sheet.overrideUserInterfaceStyle != surfaceUIStyle) sheet.overrideUserInterfaceStyle = surfaceUIStyle;
+    if (surface.overrideUserInterfaceStyle != surfaceUIStyle) surface.overrideUserInterfaceStyle = surfaceUIStyle;
+    FQXSyncSheetBlurWithCornerKind(sheet, surface, wantsGaussian, effBlurInt, isDark, maxGlassTint, cornerR, FQXCommentCornerTopSheet);
+    FQXSyncDramaEpisodeReadabilityVeil(surface, clearGlass && !reduceTrans, isDark, cornerR);
+    FQXApplyAudioSheetSubtreeCleanup(sheet, sheet, YES, isDark, 0);
+    FQXCleanDramaEpisodeEdgeMasksAndSublayers(sheet, sheet, YES, isDark, 0);
+    FQXApplyDramaEpisodeWarmActiveTilePass(sheet, YES, isDark, 0);
+    [CATransaction commit];
+    FQXHookDramaEpisodeContainerSubtree(sheet);
+
+    if (!wantsGaussian) {
+        FQXCommentGlassSurfaceView *gv = (FQXCommentGlassSurfaceView *)surface;
+        gv->_isSheetBackdrop = YES;
+        gv->_flexSourceView = nil;
+        NSInteger desiredStamp = ((NSInteger)effStyle * 100) + (isDark ? 10 : 0) + (darkTint ? 2 : 0) + (reduceTrans ? 1 : 0);
+        NSNumber *appliedStamp = objc_getAssociatedObject(gv, FQXDramaEpisodeSheetStampKey);
+        if (!gv.effect || !appliedStamp || appliedStamp.integerValue != desiredStamp) {
+            NSInteger glassStyle = (reduceTrans || effStyle == FQXShareMaterialRegularGlass) ? 0 : 1;
+            UIColor *tint = (!reduceTrans && clearGlass && darkTint)
+                ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil;
+            UIVisualEffect *glassEffect = FQXMakeGlassEffect(glassStyle, NO, tint);
+            [UIView performWithoutAnimation:^{
+                gv.overrideUserInterfaceStyle = surfaceUIStyle;
+                gv.effect = glassEffect;
+            }];
+            objc_setAssociatedObject(gv, FQXDramaEpisodeSheetStampKey, @(desiredStamp), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+
+    if (FQXDiagnosticsHubIsEnabled()) {
+        NSString *diagSig = [NSString stringWithFormat:@"%ld|%d|%ld|%.0f",
+                             (long)effStyle, isDark ? 1 : 0, (long)effBlurInt, CGRectGetHeight(sb)];
+        if (![diagSig isEqualToString:objc_getAssociatedObject(sheet, FQXDramaEpisodeSheetDiagKey)]) {
+            objc_setAssociatedObject(sheet, FQXDramaEpisodeSheetDiagKey, diagSig, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            FQXDiagRecordEvent(FQXDiagCategoryUI, @"drama_episode_sheet_styled", @{
+                @"sheetClass": NSStringFromClass(sheet.class) ?: @"",
+                @"materialStyle": @((NSInteger)effStyle),
+                @"blurPercent": @(userBlur),
+                @"effectiveBlurPercent": @(effBlurInt),
+                @"isDark": @(isDark),
+                @"surfaceEffectClass": surface.effect ? (NSStringFromClass(surface.effect.class) ?: @"") : @"nil",
+                @"sheetFrame": FQXDockRectArray(sb),
+            }, NO);
+        }
+    }
+    FQXDramaEpisodeStylingInFlight = NO;
+}
+
+static const char FQXK_FQXDramaEpisodeSettleScheduledKey = 0;
+#define FQXDramaEpisodeSettleScheduledKey ((const void *)&FQXK_FQXDramaEpisodeSettleScheduledKey)
+
+static void FQXScheduleDramaEpisodeSheetSettle(UIView *sheet) {
+    if (!sheet || objc_getAssociatedObject(sheet, FQXDramaEpisodeSettleScheduledKey)) return;
+    objc_setAssociatedObject(sheet, FQXDramaEpisodeSettleScheduledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakSheet = sheet;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *s = weakSheet;
+        if (s && s.window && objc_getAssociatedObject(s, FQXDramaEpisodeSheetMarkedKey)) {
+            FQXStyleDramaEpisodeSheetCard(s);
+        }
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.28 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *s = weakSheet;
+        if (s) {
+            objc_setAssociatedObject(s, FQXDramaEpisodeSettleScheduledKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            if (s.window && objc_getAssociatedObject(s, FQXDramaEpisodeSheetMarkedKey)) {
+                FQXStyleDramaEpisodeSheetCard(s);
+            }
+        }
+    });
+}
+
+static void FQXStyleDramaEpisodeSheetForVC(UIViewController *vc) {
+    if (![vc isKindOfClass:UIViewController.class]) return;
+    [FQXTrackedDramaEpisodeSheetVCs() addObject:vc];
+    if (!vc.isViewLoaded || !vc.view.window) return;
+    UIView *card = FQXResolveDramaEpisodeSheetCardForVC(vc);
+    if (card) {
+        FQXStyleDramaEpisodeSheetCard(card);
+        if (FQXCurrentDramaEpisodeSheetMaterialStyle() != 0 && !FQXHotPrefsSnapshot().glassDisabled) {
+            FQXScheduleDramaEpisodeSheetSettle(card);
+        }
+    }
+}
+
+static void FQXRefreshAllDramaEpisodeSheets(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshAllDramaEpisodeSheets(); });
+        return;
+    }
+    for (UIView *card in FQXTrackedDramaEpisodeSheetCards().allObjects) {
+        if (!card.superview) continue;
+        UIVisualEffectView *surface = objc_getAssociatedObject(card, FQXDramaEpisodeSheetSurfaceKey);
+        if (surface) {
+            objc_setAssociatedObject(surface, FQXDramaEpisodeSheetStampKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        FQXStyleDramaEpisodeSheetCard(card);
+    }
+    for (UIViewController *vc in FQXTrackedDramaEpisodeSheetVCs().allObjects) {
+        if (vc.isViewLoaded && vc.view.window) {
+            FQXStyleDramaEpisodeSheetForVC(vc);
+        }
+    }
 }
 
 static CGPoint FQXAudioStockCenter(UIView *view) {
@@ -23355,6 +34326,7 @@ static CGRect FQXAudioCardColumnBounds(UIView *view) {
 
 static void FQXApplyAudioNavigationGlass(UIView *nav) {
     if (![nav isKindOfClass:UIView.class]) return;
+    FQXSyncAudioNavigationCoinUI(nav);
     FQXTrackAudioView(nav);
     BOOL enabled = FQXAudioGlassEnabled();
     FQXAudioSetUnclipped(nav, enabled);
@@ -23851,6 +34823,8 @@ static void FQXAudioSetBottomEdgeHidden(UIScrollView *scroll, BOOL hide) {
 static void FQXApplyAudioPlayControllerRefractionAndSeamless(UIViewController *vc) {
     if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded) return;
     [FQXAudioPlayVCs() addObject:vc];
+    FQXNoteAudioPlayVCActive(vc);
+    FQXEnsureAudioSheetTouchObserverOnVC(vc);
 
     BOOL glassOn = FQXAudioGlassEnabled();
     BOOL expanded = FQXBoolGet(vc, "isReaderVCExpanded", NO);
@@ -24159,6 +35133,7 @@ static void HookAudioBgBlurHidden(UIView *self, SEL cmd, BOOL hidden) {
 static void (*OrigAudioVCLayoutContent)(id, SEL);
 static void HookAudioVCLayoutContent(UIViewController *self, SEL _cmd) {
     if (OrigAudioVCLayoutContent) OrigAudioVCLayoutContent(self, _cmd);
+    FQXNoteAudioPlayVCActive(self);
     FQXApplyAudioPlayControllerRefractionAndSeamless(self);
     FQXApplyAudioBookGlass(FQXObjGet(self, "bookView"));
     UIView *nav = FQXObjGet(self, "navigationView");
@@ -24169,6 +35144,7 @@ static void HookAudioVCLayoutContent(UIViewController *self, SEL _cmd) {
 static void (*OrigAudioVCLayoutMasks)(id, SEL);
 static void HookAudioVCLayoutMasks(UIViewController *self, SEL _cmd) {
     if (OrigAudioVCLayoutMasks) OrigAudioVCLayoutMasks(self, _cmd);
+    FQXNoteAudioPlayVCActive(self);
     FQXApplyAudioPlayControllerRefractionAndSeamless(self);
 }
 static void (*OrigAudioVCSliderMasks)(id, SEL);
@@ -24185,6 +35161,80 @@ static void (*OrigAudioVCSlideMaskTheme)(id, SEL, id);
 static void HookAudioVCSlideMaskTheme(UIViewController *self, SEL _cmd, id color) {
     if (OrigAudioVCSlideMaskTheme) OrigAudioVCSlideMaskTheme(self, _cmd, color);
     FQXApplyAudioPlayControllerRefractionAndSeamless(self);
+}
+
+static void FQXNotifyAudioPopupVCLayout(UIViewController *vc) {
+    if (!vc || !vc.isViewLoaded) return;
+    UIView *v = vc.view;
+    UIWindow *win = v.window;
+    if (!win) return;
+    if (FQXFindVisibleAudioPlayVCInWindow(win) == nil) return;
+    for (UIView *cur = v; cur && cur != win; cur = cur.superview) {
+        if (objc_getAssociatedObject(cur, FQXAudioSheetMarkedKey)) {
+            UIView *root = FQXGetWeakAssocView(cur, FQXAudioSheetRootKey) ?: cur.superview;
+            FQXStyleAudioPlaySheet(cur, root);
+            return;
+        }
+    }
+    UIView *modalRoot = FQXEnclosingModalSheetRootForView(v);
+    FQXInspectCandidateAudioSheetContainer(modalRoot ?: v);
+    FQXScheduleCandidateShareInspection(modalRoot ?: v);
+}
+
+static void (*OrigAudioVCHandleDownload)(id, SEL);
+static void HookAudioVCHandleDownload(UIViewController *self, SEL _cmd) {
+    if (OrigAudioVCHandleDownload) OrigAudioVCHandleDownload(self, _cmd);
+    if (self.isViewLoaded && self.view.window) FQXScheduleAudioSheetScanInWindow(self.view.window);
+}
+static void (*OrigAudioVCGotoCatalog)(id, SEL);
+static void HookAudioVCGotoCatalog(UIViewController *self, SEL _cmd) {
+    if (OrigAudioVCGotoCatalog) OrigAudioVCGotoCatalog(self, _cmd);
+    if (self.isViewLoaded && self.view.window) FQXScheduleAudioSheetScanInWindow(self.view.window);
+}
+static void (*OrigAudioVCOpenTiming)(id, SEL);
+static void HookAudioVCOpenTiming(UIViewController *self, SEL _cmd) {
+    if (OrigAudioVCOpenTiming) OrigAudioVCOpenTiming(self, _cmd);
+    if (self.isViewLoaded && self.view.window) FQXScheduleAudioSheetScanInWindow(self.view.window);
+}
+static void (*OrigAudioTimingLayoutContent)(id, SEL);
+static void HookAudioTimingLayoutContent(UIViewController *self, SEL _cmd) {
+    if (OrigAudioTimingLayoutContent) OrigAudioTimingLayoutContent(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioTimingWillLayout)(id, SEL);
+static void HookAudioTimingWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioTimingWillLayout) OrigAudioTimingWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioDownloadWillLayout)(id, SEL);
+static void HookAudioDownloadWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioDownloadWillLayout) OrigAudioDownloadWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioCatalog543WillLayout)(id, SEL);
+static void HookAudioCatalog543WillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioCatalog543WillLayout) OrigAudioCatalog543WillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioCatalog543Refresh)(id, SEL);
+static void HookAudioCatalog543Refresh(UIViewController *self, SEL _cmd) {
+    if (OrigAudioCatalog543Refresh) OrigAudioCatalog543Refresh(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioDefaultChapterCommentWillLayout)(id, SEL);
+static void HookAudioDefaultChapterCommentWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioDefaultChapterCommentWillLayout) OrigAudioDefaultChapterCommentWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioChapterCommentDidShow)(id, SEL);
+static void HookAudioChapterCommentDidShow(UIViewController *self, SEL _cmd) {
+    if (OrigAudioChapterCommentDidShow) OrigAudioChapterCommentDidShow(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
+}
+static void (*OrigAudioBookCommentWillLayout)(id, SEL);
+static void HookAudioBookCommentWillLayout(UIViewController *self, SEL _cmd) {
+    if (OrigAudioBookCommentWillLayout) OrigAudioBookCommentWillLayout(self, _cmd);
+    FQXNotifyAudioPopupVCLayout(self);
 }
 
 static void (*OrigTTSReaderLayout)(id, SEL);
@@ -24224,13 +35274,13 @@ static void FQXInstallCommentTextViewObservers(void) {
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
         [nc addObserverForName:UITextViewTextDidBeginEditingNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             UIView *tv = note.object;
-            BOOL activeComposer = FQXCommentStylingEnabled() || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
+            BOOL activeComposer = FQXCommentStylingEnabledForView(tv) || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
             if (!activeComposer || !FQXIsCommentComposerTextView(tv)) return;
             FQXStyleActiveCommentTextInput(tv);
             __weak UIView *weakTV = tv;
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIView *strongTV = weakTV;
-                BOOL stillActive = FQXCommentStylingEnabled() || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
+                BOOL stillActive = FQXCommentStylingEnabledForView(strongTV) || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
                 if (strongTV && stillActive && FQXIsCommentComposerTextView(strongTV)) {
                     FQXStyleActiveCommentTextInput(strongTV);
                 }
@@ -24238,7 +35288,7 @@ static void FQXInstallCommentTextViewObservers(void) {
         }];
         [nc addObserverForName:UITextViewTextDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             UIView *tv = note.object;
-            BOOL activeComposer = FQXCommentStylingEnabled() || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
+            BOOL activeComposer = FQXCommentStylingEnabledForView(tv) || FQXCurrentCommentComposerStyle() != FQXCommentComposerNative;
             if (!activeComposer || !FQXIsCommentComposerTextView(tv)) return;
             FQXStyleActiveCommentTextInput(tv);
         }];
@@ -24270,8 +35320,11 @@ void FQXInstallMotionAndAudioHooks(void) {
                             (IMP)HookVisualEffectLayoutForProxyGuard, (IMP *)&OrigVisualEffectLayoutForProxyGuard);
         FQXInstallOwnedHook(UIVisualEffectView.class, @selector(didMoveToWindow), NO, "v16@0:8",
                             (IMP)HookVisualEffectWindowForProxyGuard, (IMP *)&OrigVisualEffectWindowForProxyGuard);
+        FQXInstallOwnedHook(UIWindow.class, @selector(sendEvent:), NO, "v24@0:8@16",
+                            (IMP)HookWindowSendEventForFeedMotion, (IMP *)&OrigWindowSendEventForFeedMotion);
         HOOK_INST("SSTabBar", "pointInside:withEvent:", "B40@0:8{CGPoint=dd}16@32", OrigSSTabBarPointInside, HookSSTabBarPointInside);
         HOOK_INST("SSTabBar", "hitTest:withEvent:", "@40@0:8{CGPoint=dd}16@32", OrigSSTabBarHitTest, HookSSTabBarHitTest);
+        HOOK_INST("SSTabBar", "setAlpha:", "v24@0:8d16", OrigSSTabBarSetAlpha, HookSSTabBarSetAlpha);
         HOOK_INST("SSTabBarController", "impactFeedback", "v16@0:8", OrigBottomImpactFeedback, HookBottomImpactFeedback);
         FQXInstallDockHapticSuppressionHooks();
         HOOK_INST("SSTabBarController", "preferredScreenEdgesDeferringSystemGestures", "Q16@0:8", OrigTabBarControllerDeferEdges, HookTabBarControllerDeferEdges);
@@ -24365,8 +35418,12 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQVShortVideoPlayerCellView", "resetToRecycle", "v16@0:8", OrigCellResetToRecycle, HookCellResetToRecycle);
             HOOK_INST("FQVShortVideoVPlayerControlView", "setPlayerViewFrame:", "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", OrigControlSetPlayerViewFrame, HookControlSetPlayerViewFrame);
             HOOK_INST("FQVShortVideoVPlayerControlView", "handleOutterFeedClipBounds:", "v20@0:8B16", OrigControlHandleOutterClip, HookControlHandleOutterClip);
+            HOOK_INST("UIScrollView", "didMoveToWindow", "v16@0:8", OrigFeedScrollViewDidMoveWindow, HookFeedScrollViewDidMoveWindow);
+            HOOK_INST("UICollectionView", "didMoveToWindow", "v16@0:8", OrigFeedCollectionViewDidMoveWindow, HookFeedCollectionViewDidMoveWindow);
+            HOOK_INST("UITableView", "didMoveToWindow", "v16@0:8", OrigFeedTableViewDidMoveWindow, HookFeedTableViewDidMoveWindow);
             HOOK_INST("FQVCollectionView", "layoutSubviews", "v16@0:8", OrigFQVCollectionLayout, HookFQVCollectionLayout);
             HOOK_INST("FQVCollectionView", "didMoveToWindow", "v16@0:8", OrigFQVCollectionDidMoveWindow, HookFQVCollectionDidMoveWindow);
+            [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
             HOOK_INST("FQVShortVideoListVCScrollComponent", "scrollViewDidScroll:", "v24@0:8@16", OrigScrollCompDidScroll, HookScrollCompDidScroll);
             HOOK_INST("FQVShortVideoListVCScrollComponent", "scrollViewDidEndDecelerating:", "v24@0:8@16", OrigScrollCompDidEndDecel, HookScrollCompDidEndDecel);
             HOOK_INST("FQVShortVideoListVCScrollComponent", "scrollViewDidEndScrollingAnimation:", "v24@0:8@16", OrigScrollCompDidEndAnim, HookScrollCompDidEndAnim);
@@ -24387,14 +35444,18 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "didMoveToWindow", "v16@0:8", OrigOuterDidMoveToWindow, HookOuterDidMoveToWindow);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "bindContentModel:", "v24@0:8@16", OrigOuterBindContent, HookOuterBindContent);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "resetToRecycle", "v16@0:8", OrigOuterResetToRecycle, HookOuterResetToRecycle);
+            HOOK_INST("SSShortVideoOutterMultiGenreFeedLeftContainerView", "renderViewModel", "v16@0:8", OrigDramaLeftContainerRender, HookDramaLeftContainerRender);
+            HOOK_INST("SSShortVideoOutterMultiGenreFeedLeftContainerView", "handleCardTap:", "v24@0:8@16", OrigDramaLeftContainerTap, HookDramaLeftContainerTap);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "hitTest:withEvent:", "@40@0:8{CGPoint=dd}16@32", OrigOuterHitTest, HookOuterHitTest);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "gestureRecognizerShouldBegin:", "B24@0:8@16", OrigOuterPinchSeekShouldBegin, HookOuterPinchSeekShouldBegin);
             HOOK_INST("FQVShortVideoListVCBackgroundPlaybackComponent", "shouldPauseInBackground", "B16@0:8", OrigDramaShouldPauseInBackground, HookDramaShouldPauseInBackground);
             HOOK_INST("FQVShortVideoListVCGestureComponent", "gestureRecognizerShouldBegin:", "B24@0:8@16", OrigGestureCompShouldBegin, HookGestureCompShouldBegin);
             HOOK_INST("FQVShortVideoListVCGestureComponent", "pinchGesture:", "v24@0:8@16", OrigGestureCompPinch, HookGestureCompPinch);
 
-            // Episode Selection Sheet 3 Module Switches ("原著和更多改编" / "同系列剧" / "底部推荐视频")
+            // Episode Selection Sheet 3 Module Switches ("原著和更多改编" / "同系列剧" / "底部推荐视频") + Glass Sheet Styling
             HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "viewDidLoad", "v16@0:8", OrigEpCompositeViewDidLoad, HookEpCompositeViewDidLoad);
+            HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigEpCompositeDidLayout, HookEpCompositeDidLayout);
+            HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "viewDidAppear:", "v20@0:8B16", OrigEpCompositeDidAppear, HookEpCompositeDidAppear);
             HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "showRelatedWorksSectionIfNeed", "B16@0:8", OrigEpCompositeShowRelatedWorks, HookEpCompositeShowRelatedWorks);
             HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "showRelateBookCardIfNeed", "B16@0:8", OrigEpCompositeShowRelateBook, HookEpCompositeShowRelateBook);
             HOOK_INST("SSShortVideoEpisodeCompositeSubViewController", "showDoubleColRecommendIfNeed", "B16@0:8", OrigEpCompositeShowDoubleCol, HookEpCompositeShowDoubleCol);
@@ -24408,6 +35469,8 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("SSShortVideoEpisodeGridSectionController", "sectionHeightForWidth:", "d24@0:8d16", OrigEpGridSectionHeight, HookEpGridSectionHeight);
             HOOK_INST("SSShortVideoEpisodeTitleSectionController", "sectionHeightForWidth:", "d24@0:8d16", OrigEpTitleSectionHeight, HookEpTitleSectionHeight);
             HOOK_INST("SSShortVideoEpisodesViewController", "viewDidLayoutSubviews", "v16@0:8", OrigEpisodesVCLayout, HookEpisodesVCLayout);
+            HOOK_INST("SSShortVideoEpisodesViewController", "viewWillAppear:", "v20@0:8B16", OrigEpisodesVCWillAppear, HookEpisodesVCWillAppear);
+            HOOK_INST("SSShortVideoEpisodesViewController", "viewDidAppear:", "v20@0:8B16", OrigEpisodesVCDidAppear, HookEpisodesVCDidAppear);
             HOOK_INST("SSShortVideoEpisodesViewController", "addMoreRelatedItem", "v16@0:8", OrigEpisodesVCAddMoreRelated, HookEpisodesVCAddMoreRelated);
             HOOK_INST("SSShortVideoEpisodesViewController", "episodePanelEnableSameSeriesVideos", "B16@0:8", OrigEpisodesVCEnableSameSeries, HookEpisodesVCEnableSameSeries);
             HOOK_INST("SSShortVideoEpisodesViewController", "shouldDisplayLegacySeriesSection", "B16@0:8", OrigEpisodesVCDisplayLegacySeries, HookEpisodesVCDisplayLegacySeries);
@@ -24425,8 +35488,10 @@ void FQXInstallMotionAndAudioHooks(void) {
                                         (IMP)HookSeriesTabShouldShow, (IMP *)&OrigSeriesTabShouldShow);
                 }
             }
+            HOOK_INST("SSShortVideoEpisodeSubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigEpSubVCLayout, HookEpSubVCLayout);
             HOOK_INST("SSShortVideoEpisodeSubViewController", "episodePanelEnableDoubleColRecommend", "B16@0:8", OrigEpSubVCEnableDoubleCol, HookEpSubVCEnableDoubleCol);
             HOOK_INST("SSShortVideoEpisodeSubViewController", "addDoubleColMoreVideo", "v16@0:8", OrigEpSubVCAddDoubleCol, HookEpSubVCAddDoubleCol);
+            HOOK_INST("SSShortVideoSeriesSubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigSeriesSubVCLayout, HookSeriesSubVCLayout);
             HOOK_INST("SSShortVideoSeriesSubViewController", "episodePanelEnableDoubleColRecommend", "B16@0:8", OrigSeriesSubVCEnableDoubleCol, HookSeriesSubVCEnableDoubleCol);
             HOOK_INST("SSShortVideoSeriesSubViewController", "addDoubleColMoreVideo", "v16@0:8", OrigSeriesSubVCAddDoubleCol, HookSeriesSubVCAddDoubleCol);
             HOOK_INST("SSShortVideoSeriesSubViewController", "addGridMoreVideo", "v16@0:8", OrigSeriesSubVCAddGridMore, HookSeriesSubVCAddGridMore);
@@ -24441,6 +35506,8 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQVShortVideoProgressView", "updateProgressViewWithStateChange:showDot:", "v28@0:8Q16B24", OrigDramaProgState, HookDramaProgState);
             HOOK_INST("FQVShortVideoProgressView", "updateProgressBarWithProgressBarType:configMaker:", "v32@0:8Q16@?24", OrigDramaProgConfigure, HookDramaProgConfigure);
             HOOK_INST("FQVShortVideoProgressView", "didMoveToWindow", "v16@0:8", OrigDramaProgDidMoveWindow, HookDramaProgDidMoveWindow);
+            HOOK_INST("SSShortVideoOutterMultiGenreProgressView", "layoutSubviews", "v16@0:8", OrigOuterProgLayoutSubviews, HookOuterProgLayoutSubviews);
+            HOOK_INST("SSShortVideoOutterMultiGenreProgressView", "didMoveToWindow", "v16@0:8", OrigOuterProgDidMoveWindow, HookOuterProgDidMoveWindow);
             HOOK_INST("SSShortVideoPlayIndicatorView", "setIsVisible:", "v20@0:8B16", OrigVideoIndicatorSetIsVisible, HookVideoIndicatorSetIsVisible);
             HOOK_INST("SSShortVideoPlayIndicatorView", "setHidden:", "v20@0:8B16", OrigVideoIndicatorSetHidden, HookVideoIndicatorSetHidden);
             HOOK_INST("SSShortVideoPlayIndicatorView", "didMoveToWindow", "v16@0:8", OrigVideoIndicatorDidMoveWindow, HookVideoIndicatorDidMoveWindow);
@@ -24464,11 +35531,32 @@ void FQXInstallMotionAndAudioHooks(void) {
                                                         usingBlock:^(__unused NSNotification *note) {
                 FQXScheduleCommentForegroundRefresh();
             }];
+            [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification
+                                                            object:nil
+                                                             queue:NSOperationQueue.mainQueue
+                                                        usingBlock:^(__unused NSNotification *note) {
+                [[FQXFeedDockPanController shared] clearStaleFeedPanIfNeeded];
+                BOOL hasActive = [[FQXFeedDockPanController shared] hasActiveFeedPan];
+                for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
+                    [inter reconcileFeedIdle:hasActive];
+                }
+            }];
             [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
                                                             object:nil
                                                              queue:NSOperationQueue.mainQueue
                                                         usingBlock:^(__unused NSNotification *note) {
                 FQXScheduleCommentForegroundRefresh();
+                [[FQXFeedDockPanController shared] clearStaleFeedPanIfNeeded];
+                if (FQXFeedMotionSupported() && FQXDockCollapseModeUsesFeedMotion(FQXCurrentDockCollapseMode())) {
+                    [[FQXFeedDockPanController shared] scanWindowsForMountedCollections];
+                }
+                BOOL hasActive = [[FQXFeedDockPanController shared] hasActiveFeedPan];
+                for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
+                    [inter reconcileFeedIdle:hasActive];
+                    if ([inter usesFeedMotion] && inter->_nativeDockActive && ![inter feedPhysicsActive]) {
+                        [inter applyFeedMotionExact:inter->_feedProgress exact:YES];
+                    }
+                }
             }];
             [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
                                                             object:nil
@@ -24481,6 +35569,10 @@ void FQXInstallMotionAndAudioHooks(void) {
                                                              queue:NSOperationQueue.mainQueue
                                                         usingBlock:^(__unused NSNotification *note) {
                 FQXComposerKeyboardFrame = CGRectZero;
+                [[FQXFeedDockPanController shared] cancelActivePan];
+                for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
+                    [inter settleFeedMotionImmediate];
+                }
                 FQXResetPinchCleanStates();
                 FQXCompactRuntimeMemory();
             }];
@@ -24490,6 +35582,8 @@ void FQXInstallMotionAndAudioHooks(void) {
                                                         usingBlock:^(__unused NSNotification *note) {
                 FQXReapplyAllTrackedCommentGlass();
                 FQXRefreshAllShareSheets();
+                FQXRefreshAllAudioPlaySheets();
+                FQXRefreshAllDramaEpisodeSheets();
             }];
         });
 
@@ -24576,6 +35670,14 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQCShortVideoCommentPanelViewController", "onVCWillShow", "v16@0:8", OrigDramaPanelWillShow, HookDramaPanelWillShow);
             HOOK_INST("FQCShortVideoCommentPanelViewController", "onVCDismiss", "v16@0:8", OrigDramaPanelDismiss, HookDramaPanelDismiss);
             HOOK_INST("FQCShortVideoCommentListViewController", "viewDidDisappear:", "v20@0:8B16", OrigDramaCommentListDisappeared, HookDramaCommentListDisappeared);
+            HOOK_INST("SSShortVideoRightInteractionCommentView", "commentViewDidClicked", "v16@0:8", OrigNaloiaCommentTap, HookNaloiaCommentTap);
+            HOOK_INST("SSShortVideoHostRightInteractionCommentView", "commentViewDidClicked", "v16@0:8", OrigNaloiaHostCommentTap, HookNaloiaHostCommentTap);
+            FQXInstallOwnedHook(objc_lookUpClass("SSBizShortVideoCommentUtil"), sel_registerName("configVCBlock:openParam:"),
+                                YES, "v32@0:8@16@24", (IMP)HookNaloiaConfigCommentPanel, (IMP *)&OrigNaloiaConfigCommentPanel);
+            HOOK_INST("FQCShortVideoCommentListViewController", "onVCWillShow", "v16@0:8", OrigNaloiaCommentListWillShow, HookNaloiaCommentListWillShow);
+            HOOK_INST("FQCShortVideoCommentListViewController", "onVCDismiss", "v16@0:8", OrigNaloiaCommentListDismiss, HookNaloiaCommentListDismiss);
+            HOOK_INST("SSBizShortVideoKmpCommentViewController", "onVCWillShow", "v16@0:8", OrigNaloiaKMPCommentWillShow, HookNaloiaKMPCommentWillShow);
+            HOOK_INST("SSBizShortVideoKmpCommentViewController", "onVCDismiss", "v16@0:8", OrigNaloiaKMPCommentDismiss, HookNaloiaKMPCommentDismiss);
             HOOK_INST("FQCParagraphCommentListViewController", "viewDidDisappear:", "v20@0:8B16", OrigReaderCommentListDisappeared, HookReaderCommentListDisappeared);
             HOOK_INST("FQCShortPlaySeriesCommentListViewController", "viewDidDisappear:", "v20@0:8B16", OrigSeriesCommentListDisappeared, HookSeriesCommentListDisappeared);
             HOOK_INST("FQVTransitionView", "showInView:animated:completion:", "v36@0:8@16B24@?28", OrigTransitionShowInView, HookTransitionShowInView);
@@ -24663,6 +35765,17 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("SSNewAudioPlayViewController", "sliderProgresslayoutTopAndBottomMaskViews", "v16@0:8", OrigAudioVCSliderMasks, HookAudioVCSliderMasks);
             HOOK_INST("SSNewAudioPlayViewController", "updateBottomMaskGradientThemeColor:", "v24@0:8@16", OrigAudioVCBottomMaskTheme, HookAudioVCBottomMaskTheme);
             HOOK_INST("SSNewAudioPlayViewController", "updateSlideBottomMaskGradientThemeColor:", "v24@0:8@16", OrigAudioVCSlideMaskTheme, HookAudioVCSlideMaskTheme);
+            HOOK_INST("SSNewAudioPlayViewController", "handleDownloadAudioBook", "v16@0:8", OrigAudioVCHandleDownload, HookAudioVCHandleDownload);
+            HOOK_INST("SSNewAudioPlayViewController", "gotoCatalog", "v16@0:8", OrigAudioVCGotoCatalog, HookAudioVCGotoCatalog);
+            HOOK_INST("SSNewAudioPlayViewController", "openTimingSettingControlPanel", "v16@0:8", OrigAudioVCOpenTiming, HookAudioVCOpenTiming);
+            HOOK_INST("SSAudioPlayTimingViewController", "layoutCurrentContentView", "v16@0:8", OrigAudioTimingLayoutContent, HookAudioTimingLayoutContent);
+            HOOK_INST("SSAudioPlayTimingViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioTimingWillLayout, HookAudioTimingWillLayout);
+            HOOK_INST("SSAudioDownloadViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioDownloadWillLayout, HookAudioDownloadWillLayout);
+            HOOK_INST("SSAudioPlay543CatalogViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioCatalog543WillLayout, HookAudioCatalog543WillLayout);
+            HOOK_INST("SSAudioPlay543CatalogViewController", "refreshLayout", "v16@0:8", OrigAudioCatalog543Refresh, HookAudioCatalog543Refresh);
+            HOOK_INST("SSAudioDefaultChapterCommentListViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioDefaultChapterCommentWillLayout, HookAudioDefaultChapterCommentWillLayout);
+            HOOK_INST("SSAudioChapterCommentListViewController", "chapterCommentListViewControllerDidShow", "v16@0:8", OrigAudioChapterCommentDidShow, HookAudioChapterCommentDidShow);
+            HOOK_INST("SSAudioBookCommentListViewController", "viewWillLayoutSubviews", "v16@0:8", OrigAudioBookCommentWillLayout, HookAudioBookCommentWillLayout);
             HOOK_INST("SSAudioPlayTTSReaderPageViewController", "layoutSubviews", "v16@0:8", OrigTTSReaderLayout, HookTTSReaderLayout);
             HOOK_INST("SSAudioPlayTTSReaderPageViewController", "updateCaptionMask", "v16@0:8", OrigTTSReaderUpdateMask, HookTTSReaderUpdateMask);
 
@@ -24670,6 +35783,11 @@ void FQXInstallMotionAndAudioHooks(void) {
             // UIViewController.viewDidAppear: stays LAST after all subclass viewDidAppear: hooks).
             HOOK_INST("SSVideoSharePanelView", "layoutSubviews", "v16@0:8", OrigSharePanelLayout, HookSharePanelLayout);
             HOOK_INST("SSUGKmpSharePanelContainerViewController", "viewDidLayoutSubviews", "v16@0:8", OrigKMPShareLayout, HookKMPShareLayout);
+            HOOK_INST("SSShortVideoRightInteractionShareViewManager", "shareViewDidClick:", "v24@0:8@16", OrigNaloiaShareTap, HookNaloiaShareTap);
+            HOOK_INST("SSShortVideoRightInteractionShareViewManager", "panelView:didShowWithParams:", "v32@0:8@16@24", OrigNaloiaLegacyShareShown, HookNaloiaLegacyShareShown);
+            HOOK_INST("SSShortVideoRightInteractionShareViewManager", "panelView:didDismissWithParams:byClickChannel:", "v36@0:8@16@24B32", OrigNaloiaLegacyShareClosed, HookNaloiaLegacyShareClosed);
+            HOOK_INST("SSShortVideoRightInteractionShareViewManager", "sharePanelDidShow:", "v24@0:8@16", OrigNaloiaKMPShareShown, HookNaloiaKMPShareShown);
+            HOOK_INST("SSShortVideoRightInteractionShareViewManager", "sharePanelDidDismiss:", "v24@0:8@16", OrigNaloiaKMPShareClosed, HookNaloiaKMPShareClosed);
             HOOK_INST("SSReadingSharePanel", "layoutSubviews", "v16@0:8", OrigReadingSharePanelLayout, HookReadingSharePanelLayout);
             HOOK_INST("SSReadingSharePanel", "didMoveToWindow", "v16@0:8", OrigReadingSharePanelDidMoveWindow, HookReadingSharePanelDidMoveWindow);
             FQXInstallOwnedHook(UIWindow.class, @selector(addSubview:), NO, "v24@0:8@16",
@@ -24724,6 +35842,7 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSHGBookStoreCategoryTitleView", "refreshSelectedCellModel:unselectedCellModel:", "v32@0:8@16@24", OrigDramaTabsRefreshSelectedModels, HookDramaTabsRefreshSelectedModels);
         POST_HOOK("SSHGBookStoreCategoryTitleView", "refreshLeftCellModel:rightCellModel:ratio:", "v40@0:8@16@24d32", OrigDramaTabsRefreshLeftRight, HookDramaTabsRefreshLeftRight);
         POST_HOOK("FQRJXCategoryListContainerView", "layoutSubviews", "v16@0:8", OrigDramaListContainerLayout, HookDramaListContainerLayout);
+        POST_HOOK("FQRJXCategoryListContainerView", "scrollDidStop", "v16@0:8", OrigDramaListContainerScrollStop, HookDramaListContainerScrollStop);
 
         // Mine 4-button shortcut enforcement (runs after AlignedGlass)
         POST_HOOK("SSScrollFoldFuncView", "layoutSubviews", "v16@0:8", OrigScrollFoldLayout, HookScrollFoldLayout);
@@ -24739,6 +35858,8 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSMyUser621FunctionEntryItemCell", "layoutSubviews", "v16@0:8", OrigMineEntryItemLayout, HookMineEntryItemLayout);
         POST_HOOK("SSMyUser621FunctionEntryItemCell", "setFrame:", "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", OrigMineEntryItemSetFrame, HookMineEntryItemSetFrame);
         POST_HOOK("SSMyUser621FunctionEntryItemCell", "applyLayoutAttributes:", "v24@0:8@16", OrigMineEntryItemApplyAttrs, HookMineEntryItemApplyAttrs);
+        POST_HOOK("SSMyUserBar", "layoutSubviews", "v16@0:8", OrigMineBarRedDotLayout, HookMineBarRedDotLayout);
+        POST_HOOK("SSMyUser621ViewController", "viewDidLayoutSubviews", "v16@0:8", OrigMine621DidLayoutForRedDots, HookMine621DidLayoutForRedDots);
 
         // Bookshelf header 14-toggle visibility & reflow (runs after AlignedGlass)
         POST_HOOK("SSBookShelfTabManager", "getBookshelfTabModelArray", "@16@0:8", OrigShelfRootTabModels, HookShelfRootTabModels);
@@ -24783,6 +35904,7 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSBookShelfFilterHeaderView", "layoutSubviews", "v16@0:8", OrigShelfFilterHeaderLayout, HookShelfFilterHeaderLayout);
         POST_HOOK("SSBookShelfFilterMixRowCollectionView", "layoutSubviews", "v16@0:8", OrigShelfFilterMixRowLayout, HookShelfFilterMixRowLayout);
         POST_HOOK("SSBookShelfFilter541Cell", "layoutSubviews", "v16@0:8", OrigShelfFilter541CellLayout, HookShelfFilter541CellLayout);
+        POST_HOOK("SSBookHistorySubViewController", "loadCategoryView:", "v24@0:8d16", OrigShelfHistoryLoadCategory, HookShelfHistoryLoadCategory);
         POST_HOOK("SSBookHistorySubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfHistoryVCDidLayout, HookShelfHistoryVCDidLayout);
         POST_HOOK("SSBookHistorySubViewController", "categoryLayout", "v16@0:8", OrigShelfHistoryCategoryLayout, HookShelfHistoryCategoryLayout);
         POST_HOOK("SSBookHistorySubViewController", "loadMaskView:", "v24@0:8d16", OrigShelfHistoryLoadMaskView, HookShelfHistoryLoadMaskView);
@@ -24791,6 +35913,7 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSBookHistorySubViewController", "viewDidAppear:", "v20@0:8B16", OrigShelfHistoryVCDidAppear, HookShelfHistoryVCDidAppear);
         POST_HOOK("SSBookHistorySubViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfHistoryCanSelect, HookShelfHistoryCanSelect);
         POST_HOOK("FQVShortVideoVPlayerControlView", "layoutSubviews", "v16@0:8", OrigVPlayerLayoutForSeriesPill, HookVPlayerLayoutForSeriesPill);
+        POST_HOOK("FQVShortVideoVPlayerSeriesControlView", "layoutSubviews", "v16@0:8", OrigVPlayerSeriesLayoutForSeriesPill, HookVPlayerSeriesLayoutForSeriesPill);
         POST_HOOK("SSShortVideoBelowLeftContainerViewManager", "shouldAddAiUsageView", "B16@0:8", OrigBelowLeftShouldAddAiUsage, HookBelowLeftShouldAddAiUsage);
         POST_HOOK("SSShortVideoBelowLeftContainerViewManager", "enableShowAiUsageTag", "B16@0:8", OrigBelowLeftEnableAiUsageTag, HookBelowLeftEnableAiUsageTag);
         POST_HOOK("SSShortVideoAiUsageView", "aiUsageString", "@16@0:8", OrigAiUsageString, HookAiUsageString);
@@ -24814,6 +35937,7 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSShortVideoOutterBookCardManager", "shouldShowBookCardWithPlaybackTime:", "B24@0:8d16", OrigOutterBookCardShouldShowTime, HookOutterBookCardShouldShowTime);
         POST_HOOK("SSShortVideoOutterBookCardManager", "shouldShowBookCardImmediately", "B16@0:8", OrigOutterBookCardShouldShowNow, HookOutterBookCardShouldShowNow);
         POST_HOOK("SSShortVideoRightInteractionRelateBookManager", "showRelateBook", "B16@0:8", OrigRightRelateBookShouldShow, HookRightRelateBookShouldShow);
+        FQXInstallDramaButtonSurfaceHooks();
 
 #undef POST_HOOK
     });

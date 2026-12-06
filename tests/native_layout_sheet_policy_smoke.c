@@ -99,6 +99,14 @@ static void test_shelf_and_history_compaction_and_pager(void) {
     assert(FQXStepVisiblePagerIndex(7, mask, 3, -1) == 0);
     assert(FQXStepVisiblePagerIndex(7, mask, 0, -1) == -1);
 
+    /* When only short story, comic and topic are shown, a hidden default must
+       move to short story before the history list container is initialized. */
+    unsigned int remaining = (1u << 4) | (1u << 5) | (1u << 6);
+    assert(FQXEvaluateVisiblePagerPolicy(7, remaining, 1, 0).redirectIndex == 4);
+    assert(FQXEvaluateVisiblePagerPolicy(7, remaining, 1, 3).redirectIndex == 4);
+    assert(FQXEvaluateVisiblePagerPolicy(7, remaining, 1, 5).redirectIndex == -1);
+    assert(FQXEvaluateVisiblePagerPolicy(7, 0, 1, 0).redirectIndex == -1);
+
     /* Single visible tab locks BOTH native scroll and step pan completely */
     unsigned int singleMask = (1u << 3);
     FQXVisiblePagerPolicy singlePol = FQXEvaluateVisiblePagerPolicy(7, singleMask, 1, 3);
@@ -352,6 +360,429 @@ static void test_pinch_pure_clean_session_and_745_gates(void) {
     assert(FQXShouldBlockBookstoreAndPopupAd(1, 0u) == 0);
 }
 
+static void test_audiobook_sheets_and_video_palette_policy(void) {
+    /* 1. Audiobook half-sheets material & blur resolution (7 sheets + More panel) */
+    assert(FQXResolveAudioSheetMaterial(0, 0, 1, 0) == 1);      /* Unset defaults to Liquid Glass (1) */
+    assert(FQXResolveAudioSheetMaterial(0, 0, 4, 0) == 4);      /* Unset inherits Regular Frosted (4) from Share */
+    assert(FQXResolveAudioSheetMaterial(1, 0, 1, 50) == 0);     /* Explicit Native (0) stays Native */
+    assert(FQXResolveAudioSheetMaterial(1, 4, 1, 20) == 4);     /* Explicit Frosted Glass (4) */
+    assert(FQXResolveAudioSheetMaterial(1, 2, 1, 40) == 2);     /* Explicit Gaussian Blur (2) */
+    assert(FQXResolveAudioSheetMaterial(1, 3, 1, 0) == 0);      /* Legacy 3 normalizes to 0 */
+    assert(FQXResolveAudioSheetMaterial(1, 99, 1, 0) == 1);     /* Out-of-range defaults to Liquid Glass (1) */
+
+    assert(FQXResolveAudioSheetBlur(1, 42, 1, 15) == 42);       /* Prefers AudioSheetBlur */
+    assert(FQXResolveAudioSheetBlur(0, 0, 1, 35) == 35);        /* Falls back to legacy AudioMoreBlur */
+    assert(FQXResolveAudioSheetBlur(0, 0, 0, 0) == 0);
+    assert(FQXResolveAudioSheetBlur(1, 140, 0, 0) == 100);      /* Clamped to 0..100 */
+    assert(FQXResolveAudioSheetBlur(1, -10, 0, 0) == 0);
+
+    /* 2. Audiobook sheet card geometry: accepts short sheets (已加书架/语速 ~240pt),
+          tall sheets (章评/选择章节/播放目录 up to winHeight-16pt), and slightly inset floating
+          cards (定时关闭), while strictly rejecting full-screen root (minY=0) */
+    assert(FQXAudioSheetCardGeometryValid(105.0, 956.0, 440.0, 851.0, 440.0, 956.0) == 1); /* 章评/目录 */
+    assert(FQXAudioSheetCardGeometryValid(36.0, 874.0, 402.0, 838.0, 402.0, 874.0) == 1);  /* Tall 96% 选择章节/下载 */
+    assert(FQXAudioSheetCardGeometryValid(520.0, 854.0, 354.0, 334.0, 402.0, 874.0) == 1); /* Inset 24pt 定时关闭 */
+    assert(FQXAudioSheetCardGeometryValid(700.0, 956.0, 440.0, 256.0, 440.0, 956.0) == 1); /* 语速/已加书架 */
+    assert(FQXAudioSheetCardGeometryValid(0.0, 956.0, 440.0, 956.0, 440.0, 956.0) == 0);   /* Full-screen root */
+    assert(FQXAudioSheetCardGeometryValid(880.0, 956.0, 440.0, 76.0, 440.0, 956.0) == 0);  /* Too short */
+    assert(FQXAudioSheetCardGeometryValid(200.0, 600.0, 200.0, 400.0, 440.0, 956.0) == 0); /* Not bottom-anchored */
+    assert(FQXAudioSheetCardUsesFloatingCorners(854.0, 354.0, 402.0, 874.0) == 1);
+    assert(FQXAudioSheetCardUsesFloatingCorners(874.0, 402.0, 402.0, 874.0) == 0);
+
+    /* 2b. Main audiobook player guard strictly rejects SSNestedContainerScrollView /
+           FQRJXCategoryListContainerView / main player subtree so player is never double-glassed */
+    assert(FQXAudioSheetCandidateIsMainPlayer(1, 0, 0) == 1); /* SSNestedContainerScrollView */
+    assert(FQXAudioSheetCandidateIsMainPlayer(0, 1, 0) == 1); /* FQRJXCategoryListContainerView */
+    assert(FQXAudioSheetCandidateIsMainPlayer(0, 0, 1) == 1); /* Contains 边听边读 / core player controls */
+    assert(FQXAudioSheetCandidateIsMainPlayer(0, 0, 0) == 0); /* Real secondary half-sheet container */
+
+    /* 2c. Context-aware comment material & blur for audiobook 章评 vs Reader/Drama comments */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 0, 1, 1) == 1); /* Audio player + Comment Native -> Liquid Glass */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 1, 1, 4) == 4); /* Audio player follows AudioSheet Frosted */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 1, 1, 0) == 0); /* Audio player explicit Native */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 0, 0, 1) == 0); /* Outside audio: respects Comment Native */
+    assert(FQXResolveEffectiveCommentMaterialForContext(0, 4, 0, 1) == 4); /* Outside audio: respects Comment Frosted */
+    assert(FQXResolveEffectiveCommentMaterialForContext(1, 1, 1, 1) == 0); /* Global glass disabled */
+    assert(FQXResolveEffectiveCommentBlurForContext(1, 35, 10) == 35);
+    assert(FQXResolveEffectiveCommentBlurForContext(0, 35, 10) == 10);
+
+    /* 2d. Neutral white-box classification inside audiobook half-sheets (下载/章评/目录/定时) */
+    assert(FQXClassifyAudioSheetNeutralView(1, 0, 0, 0, 0, 0, 402, 500, 402, 700) == FQXAudioSheetViewActionClearTransparent); /* Container class */
+    assert(FQXClassifyAudioSheetNeutralView(0, 0, 0, 1, 1, 0, 140, 44, 402, 700) == FQXAudioSheetViewActionKeep);             /* Colored download CTA */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 0, 0, 0, 402, 1, 402, 700) == FQXAudioSheetViewActionKeep);              /* Hairline divider */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 1, 0, 0, 20, 20, 402, 700) == FQXAudioSheetViewActionKeep);              /* Small checkbox */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 0, 0, 0, 180, 44, 402, 700) == FQXAudioSheetViewActionClearTransparent); /* Pure-white non-rounded split bar */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 1, 1, 0, 110, 42, 402, 700) == FQXAudioSheetViewActionTranslucentChip);  /* Pure-white rounded timer tile button */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 1, 0, 0, 370, 88, 402, 700) == FQXAudioSheetViewActionClearTransparent); /* Wide pure-white rounded wrapper card */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 0, 1, 0, 0, 160, 40, 402, 700) == FQXAudioSheetViewActionTranslucentChip);  /* Off-white rounded sub-card/chip */
+    assert(FQXClassifyAudioSheetNeutralView(0, 1, 1, 0, 0, 0, 370, 180, 402, 700) == FQXAudioSheetViewActionClearTransparent);/* Tall pure-white box */
+
+    /* 3. Reference video palette: matte VideoBase + translucent RoseMistGlass (粉雾玻璃) */
+    FQXRGBAColor baseFill = FQXVideoBaseSurfaceFillColor();
+    assert(fabs(baseFill.r - 238.0 / 255.0) < 1e-6);
+    assert(fabs(baseFill.g - 237.0 / 255.0) < 1e-6);
+    assert(fabs(baseFill.b - 240.0 / 255.0) < 1e-6);
+    assert(baseFill.a > 0.90 && baseFill.a <= 1.0);
+
+    FQXRGBAColor glassTint = FQXRoseMistGlassBaseTintColor();
+    assert(glassTint.r > glassTint.g && glassTint.b > glassTint.g); /* Cool-pearl rose-mist undertone */
+    assert(glassTint.a > 0.30 && glassTint.a < 0.60);               /* Truly translucent Liquid Glass tint */
+
+    FQXRGBAColor selFallback = FQXVideoSelectedPillFallbackColor();
+    assert(selFallback.r > selFallback.g && selFallback.b > selFallback.g); /* SoftRoseMist (柔性粉雾) */
+    FQXRGBAColor glassSel = FQXRoseMistGlassSelectedFallbackColor();
+    assert(glassSel.r > glassSel.g && glassSel.b > glassSel.g);             /* RoseMistGlass (粉雾玻璃) */
+    assert(glassSel.a > 0.35 && glassSel.a < 0.65);
+
+    /* 4. Dock material modes: VideoBase (4) disables glass+blur; RoseMistGlass (5) enables glass & obeys blur slider */
+    assert(FQXNormalizeDockMaterialMode(4) == FQXDockMaterialModeVideoBase);
+    assert(FQXNormalizeDockMaterialMode(5) == FQXDockMaterialModeRoseMistGlass);
+    assert(FQXNormalizeDockMaterialMode(6) == FQXDockMaterialModeNewGlass);
+    assert(FQXDockMaterialUsesGlass(FQXDockMaterialModeNewGlass) == 1);
+    assert(FQXDockMaterialUsesGlass(FQXDockMaterialModeFrostedGlass) == 1);
+    assert(FQXDockMaterialUsesGlass(FQXDockMaterialModeIOS18Gaussian) == 0);
+    assert(FQXDockMaterialUsesGlass(FQXDockMaterialModeVideoBase) == 0);
+    assert(FQXDockMaterialUsesGlass(FQXDockMaterialModeRoseMistGlass) == 1);
+    assert(FQXDockMaterialUsesVideoLightBase(FQXDockMaterialModeVideoBase) == 1);
+    assert(FQXDockMaterialUsesVideoLightBase(FQXDockMaterialModeRoseMistGlass) == 1);
+    assert(FQXDockMaterialUsesVideoLightBase(FQXDockMaterialModeNewGlass) == 0);
+    assert(FQXDockMaterialUsesBlur(FQXDockMaterialModeVideoBase, 100) == 0);
+    assert(FQXDockMaterialUsesBlur(FQXDockMaterialModeVideoBase, 0) == 0);
+    assert(FQXDockMaterialUsesBlur(FQXDockMaterialModeRoseMistGlass, 0) == 0);
+    assert(FQXDockMaterialUsesBlur(FQXDockMaterialModeRoseMistGlass, 30) == 1);
+    assert(FQXDockMaterialUsesBlur(FQXDockMaterialModeIOS18Gaussian, 0) == 1);
+    assert(FQXDockMaterialUsesBlur(FQXDockMaterialModeNewGlass, 25) == 1);
+
+    /* 5. Split Dock vs Drama top-bar selection tint (柔性粉雾=1, 粉雾玻璃=2), smart pairing, & right-rail guard */
+    assert(FQXNormalizeSelectionTintStyle(1) == FQXSelectionTintStyleSoftRoseMist);
+    assert(FQXNormalizeSelectionTintStyle(2) == FQXSelectionTintStyleRoseMistGlass);
+    assert(FQXNormalizeSelectionTintStyle(3) == FQXSelectionTintStyleDefault);
+    assert(FQXResolveSplitSelectionTintStyle(1, 2, 1, 1) == FQXSelectionTintStyleRoseMistGlass); /* Specific wins */
+    assert(FQXResolveSplitSelectionTintStyle(1, 0, 1, 2) == FQXSelectionTintStyleDefault);       /* Explicit default overrides legacy */
+    assert(FQXResolveSplitSelectionTintStyle(0, 0, 1, 1) == FQXSelectionTintStyleSoftRoseMist);  /* Legacy migration fallback */
+    assert(FQXResolveSplitSelectionTintStyle(0, 0, 0, 0) == FQXSelectionTintStyleDefault);
+    assert(FQXEffectiveSelectionTintStyle(0, 0) == FQXSelectionTintStyleDefault);
+    assert(FQXEffectiveSelectionTintStyle(0, 1) == FQXSelectionTintStyleRoseMistGlass);
+    assert(FQXEffectiveSelectionTintStyle(1, 1) == FQXSelectionTintStyleSoftRoseMist);
+    assert(FQXEffectiveSelectionTintStyle(2, 0) == FQXSelectionTintStyleRoseMistGlass);
+    assert(FQXShouldApplyDramaActionSurfaceOverlay(1, 0, 0) == 1); /* Original/stock right-rail icons get Liquid Glass / configured surface */
+    assert(FQXShouldApplyDramaActionSurfaceOverlay(1, 1, 0) == 0); /* Naloia custom icons stay clean borderless without glass mask */
+    assert(FQXShouldApplyDramaActionSurfaceOverlay(1, 0, 1) == 0); /* Hollow outline mode stays clean borderless */
+    assert(FQXShouldApplyDramaActionSurfaceOverlay(0, 0, 0) == 0); /* Glass disabled */
+    assert(FQXNormalizeDramaButtonSurfaceStyle(1) == FQXDramaButtonSurfaceVideoBase);
+    assert(FQXNormalizeDramaButtonSurfaceStyle(2) == FQXDramaButtonSurfaceRoseMistGlass);
+    assert(FQXNormalizeDramaButtonSurfaceStyle(-1) == FQXDramaButtonSurfaceDefaultGlass);
+    assert(FQXShouldUseDarkInkForSurface(1, 0, 1) == 1); /* Dark ink on VideoBase/RoseMistGlass over dark video */
+    assert(FQXShouldUseDarkInkForSurface(0, 1, 1) == 1); /* Dark ink on RoseMist pill over dark video */
+    assert(FQXShouldUseDarkInkForSurface(0, 0, 1) == 0); /* White ink on normal dark glass */
+    assert(FQXShouldUseDarkInkForSurface(0, 0, 0) == 1); /* Dark ink on normal light glass */
+
+    /* 6. Selectable Dock icon styles (Default / Instagram / Bilibili / TikTok), audiobook nav coin & shelf adaptation */
+    assert(FQXNormalizeDockIconStyle(0) == FQXDockIconStyleDefault);
+    assert(FQXNormalizeDockIconStyle(1) == FQXDockIconStyleInstagram);
+    assert(FQXNormalizeDockIconStyle(2) == FQXDockIconStyleBilibili);
+    assert(FQXNormalizeDockIconStyle(3) == FQXDockIconStyleTikTok);
+    assert(FQXNormalizeDockIconStyle(-1) == FQXDockIconStyleDefault);
+    assert(FQXNormalizeDockIconStyle(4) == FQXDockIconStyleDefault);
+
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, 0u, 0, 0) == 0);
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, 0u, 1, 0) == 1); /* ListenPendant alone */
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, 0u, 0, 1) == 1); /* AudioAds alone */
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, FQXLegacyAdWelfarePendantBit, 0, 0) == 1); /* Legacy gold/welfare bit */
+    assert(FQXShouldSuppressAudioNavCoinOrReward(1, FQXLegacyAdAudioPatchBit, 0, 0) == 1);     /* Legacy audio patch bit */
+
+    assert(FQXShelfAdaptationTextMatches(1, 0, 0) == 1);
+    assert(FQXShelfAdaptationTextMatches(0, 1, 1) == 1);
+    assert(FQXShelfAdaptationTextMatches(0, 1, 0) == 0);
+    assert(FQXShelfAdaptationTextMatches(0, 0, 1) == 0);
+}
+
+static void test_drama_info_alignment_and_progress_dock_spacing(void) {
+    /* 1. Title drop distance closes hidden genre-tag gap cleanly while keeping >= 8pt above descLabel */
+    double drop = FQXDramaTitleDropCompute(1, 690.0, 724.0, 696.0, 716.0);
+    assert(fabs(drop - 26.0) < 1e-6);
+    assert(FQXDramaTitleDropCompute(1, 710.0, 720.0, 711.0, 718.0) == 0.0); /* Too small / already tight */
+    assert(FQXDramaTitleDropCompute(0, 690.0, 0.0, 696.0, 714.0) == 24.0);
+
+    /* 2. Same-row companions: catches green "上新" badge on the left (Images 1 & 2) AND
+          ">" chevron arrowImageView on the right (Images 3 & 4), rejects descLabel below & right-rail */
+    assert(FQXDramaViewIsTitleRowCompanion(16.0, 672.0, 32.0, 16.0, 670.0, 692.0, 402.0) == 1);  /* 上新 badge */
+    assert(FQXDramaViewIsTitleRowCompanion(204.0, 674.0, 14.0, 14.0, 670.0, 692.0, 402.0) == 1); /* '>' chevron */
+    assert(FQXDramaViewIsTitleRowCompanion(16.0, 720.0, 260.0, 18.0, 670.0, 692.0, 402.0) == 0); /* descLabel below */
+    assert(FQXDramaViewIsTitleRowCompanion(350.0, 670.0, 40.0, 40.0, 670.0, 692.0, 402.0) == 0); /* right rail */
+
+    /* 3. Above-title left stack: catches "原著《...》 >" pill & "弹" danmaku button (Images 3 & 4),
+          rejects right-rail buttons and distant top bar */
+    assert(FQXDramaViewIsAboveTitleLeftStack(16.0, 634.0, 240.0, 24.0, 670.0, 402.0) == 1);  /* 原著 pill */
+    assert(FQXDramaViewIsAboveTitleLeftStack(16.0, 588.0, 32.0, 32.0, 670.0, 402.0) == 1);   /* 弹 button */
+    assert(FQXDramaViewIsAboveTitleLeftStack(352.0, 620.0, 40.0, 40.0, 670.0, 402.0) == 0);  /* right rail */
+    assert(FQXDramaViewIsAboveTitleLeftStack(16.0, 420.0, 120.0, 32.0, 670.0, 402.0) == 0);  /* too far above */
+
+    /* 4. Progress bar symmetric vertical spacing (Image 4 expanded Dock vs Image 3 TikTok compact Dock):
+          - Expanded Dock with captions (dockTop=810, native track=[803..805], episodeBottom=791):
+            progress lifts UP by 7pt, episode+info lifts UP by 7pt -> topGap == bottomGap == 12.0pt!
+          - TikTok compact Dock (dockTop=819, native track=[803..805], episodeBottom=791):
+            progress lowers by 2pt, episode+info lowers by 2pt -> topGap == bottomGap == 12.0pt!
+          - SiriAI collapsed line (dockTop=862, safeBottomLimit=856):
+            clamped cleanly at safeBottomLimit -> topGap == bottomGap == 12.0pt above safe floor! */
+    FQXDramaProgressDockLayout expanded = FQXSolveDramaProgressDockLayout(803.0, 805.0, 810.0, 856.0, 1, 791.0);
+    assert(expanded.valid == 1);
+    assert(fabs(expanded.progressShiftY - (-7.0)) < 1e-6);
+    assert(fabs(expanded.upperShiftY - (-7.0)) < 1e-6);
+    assert(fabs(expanded.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(expanded.finalBottomGap - 12.0) < 1e-6);
+
+    FQXDramaProgressDockLayout compact = FQXSolveDramaProgressDockLayout(803.0, 805.0, 819.0, 856.0, 1, 791.0);
+    assert(compact.valid == 1);
+    assert(fabs(compact.progressShiftY - 2.0) < 1e-6);
+    assert(fabs(compact.upperShiftY - 2.0) < 1e-6);
+    assert(fabs(compact.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(compact.finalBottomGap - 12.0) < 1e-6);
+
+    FQXDramaProgressDockLayout siriLine = FQXSolveDramaProgressDockLayout(803.0, 805.0, 864.0, 856.0, 1, 791.0);
+    assert(siriLine.valid == 1);
+    assert(fabs(siriLine.finalTrackBottom - 844.0) < 1e-6);
+    assert(fabs(siriLine.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(siriLine.finalBottomGap - 12.0) < 1e-6);
+
+    /* Viewport-normalized dock top across paging cells */
+    assert(fabs(FQXProgressDockPageTop(810.0, 0.0, 0.0, 0.0, 0.0) - 810.0) < 1e-6);
+    assert(fabs(FQXProgressDockPageTop(810.0, 44.0, 10.0, 0.0, 0.0) - 756.0) < 1e-6);
+}
+
+static void test_bookstore_promo_popup_classification_policy(void) {
+    /* Must block IMC operation / joint-activity / LuckyCat / Bookstore promo popups */
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcOperationMessage") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcActivityPopupView") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSBookStoreActivityPopupView") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSBookMallOperationDialog") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSLuckyCatPopupManager") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("BDNovelPopupWebViewController") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSInsertScreenRecommendService") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSWelfareResourceHandler") == 1);
+
+    /* Must NEVER block security verification, login, teenager mode, system alerts, reader, settings, or FanqieX */
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("BDTuringCaptchaDialog") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSSecurityVerifyPopupView") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSPassportLoginPopup") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSTeenagerModeDialog") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSPrivacyAgreementDialog") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("UIAlertController") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("FQXSettingsSheetController") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSBookStoreNewViewController") == 1);
+
+    assert(FQXClassNameIsBookstorePromoPopupClass("BDTuringCaptchaDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSSecurityVerifyPopupView") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSPassportLoginPopup") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSTeenagerModeDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSPrivacyAgreementDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSReaderSettingDialog") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("UIAlertController") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcMessageService") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSImcAdOperationMessage") == 0);
+}
+
+static void test_mine_reddots_drama_top_buttons_and_episode_sheet_policy(void) {
+    /* 1. Mine warm red/orange reminder badge color detection */
+    assert(FQXColorIsMineWarmReminderBadge(1.0, 0.23, 0.19, 1.0) == 1);   /* #FF3B30 red dot */
+    assert(FQXColorIsMineWarmReminderBadge(0.98, 0.42, 0.20, 1.0) == 1);  /* orange promo pill ("1张券"/"有奖") */
+    assert(FQXColorIsMineWarmReminderBadge(0.96, 0.96, 0.96, 1.0) == 0);  /* light gray card */
+    assert(FQXColorIsMineWarmReminderBadge(0.20, 0.65, 0.35, 1.0) == 0);  /* green tag */
+    assert(FQXColorIsMineWarmReminderBadge(1.0, 0.23, 0.19, 0.10) == 0);  /* transparent */
+
+    /* Bottom-center pagination dots under 4-button Mine shortcut card MUST be protected */
+    assert(FQXMineBadgeIsProtectedPaginationDot(1, 0, 6.0, 6.0, 180.0, 86.0, 370.0, 104.0) == 1);
+    assert(FQXMineBadgeIsProtectedPaginationDot(0, 1, 6.0, 6.0, 180.0, 86.0, 370.0, 104.0) == 1);
+    assert(FQXMineBadgeIsProtectedPaginationDot(0, 0, 6.0, 6.0, 182.0, 86.0, 370.0, 104.0) == 1);
+    /* Top-right red dot inside a shortcut button is NOT protected pagination */
+    assert(FQXMineBadgeIsProtectedPaginationDot(0, 0, 8.0, 8.0, 265.0, 18.0, 370.0, 104.0) == 0);
+
+    /* Reminder view classification: hides shortcut extra badges & warm red dots, NEVER hides protected pagination */
+    assert(FQXMineBadgeIsReminderView(1, 0, 1, 0, 1, 1, 0) == 1);  /* "1张券" / "有奖" */
+    assert(FQXMineBadgeIsReminderView(1, 0, 1, 1, 0, 0, 0) == 1);  /* shortcut red dot */
+    assert(FQXMineBadgeIsReminderView(0, 0, 1, 1, 0, 0, 0) == 1);  /* top-bar red dot */
+    assert(FQXMineBadgeIsReminderView(0, 0, 1, 1, 0, 0, 1) == 0);  /* bottom pagination orange active dot! */
+    assert(FQXMineBadgeIsReminderView(0, 1, 0, 1, 0, 0, 1) == 0);  /* protected pagination even with cue */
+    assert(FQXMineBadgeIsReminderView(0, 0, 0, 0, 0, 0, 0) == 0);  /* ordinary neutral label/icon */
+
+    /* 2. Drama detail top < Back & ⋮ More button visibility + ghost-tap resolution */
+    assert(FQXResolveDramaDetailTopButtonMode(0, 0) == FQXDramaDetailTopButtonVisible);
+    assert(FQXResolveDramaDetailTopButtonMode(0, 1) == FQXDramaDetailTopButtonVisible);
+    assert(FQXResolveDramaDetailTopButtonMode(1, 0) == FQXDramaDetailTopButtonHiddenNoTap);
+    assert(FQXResolveDramaDetailTopButtonMode(1, 1) == FQXDramaDetailTopButtonInvisibleKeepTap);
+
+    /* 3. Drama episode picker sheet glass material & blur resolution */
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(0) == 0);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(1) == 1);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(2) == 2);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(3) == 0);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(4) == 4);
+    assert(FQXNormalizeDramaEpisodeSheetMaterial(99) == 0);
+
+    int effMat = -1, effBlur = -1;
+    /* Native default -> inactive */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 0, 1, 0, 0, &effMat, &effBlur) == 0);
+    assert(effMat == 0 && effBlur == 0);
+    /* Global glass disabled -> inactive */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(1, 1, 1, 0, 20, &effMat, &effBlur) == 0);
+    assert(effMat == 0 && effBlur == 0);
+    /* Clear Liquid Glass with glass available */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 1, 1, 0, 0, &effMat, &effBlur) == 1);
+    assert(effMat == 1 && effBlur == 0);
+    /* Frosted/Regular Glass with 25% extra blur */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 4, 1, 0, 25, &effMat, &effBlur) == 1);
+    assert(effMat == 4 && effBlur == 25);
+    /* Clear Glass falls back to Gaussian Blur when iOS 26 UIGlassEffect is unavailable */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 1, 0, 0, 0, &effMat, &effBlur) == 1);
+    assert(effMat == 2 && effBlur == 35);
+    /* Reduce Transparency clamps Gaussian to 100 and Clear Glass supplemental blur to 0 */
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 2, 1, 1, 10, &effMat, &effBlur) == 1);
+    assert(effMat == 2 && effBlur == 100);
+    assert(FQXResolveDramaEpisodeSheetSurfaceMode(0, 1, 1, 1, 50, &effMat, &effBlur) == 1);
+    assert(effMat == 1 && effBlur == 0);
+
+    /* 4. Episode sheet left/right vertical edge-mask strip detection (Images 1 & 2 fix) */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(0.0, 16.0, 16.0, 118.0, 440.0, 0) == 1);    /* left white/black bar */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(424.0, 440.0, 16.0, 118.0, 440.0, 0) == 1); /* right white/black bar */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(16.0, 72.0, 56.0, 56.0, 440.0, 1) == 0);    /* episode tile 1 */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(16.0, 68.0, 52.0, 68.0, 440.0, 0) == 0);    /* cover thumbnail (x=16, w=52) */
+    assert(FQXDramaEpisodeViewIsSideEdgeMask(200.0, 236.0, 36.0, 4.0, 440.0, 0) == 0);   /* grabber bar */
+    assert(FQXDramaEpisodeLayerIsSideEdgeMask(0.0, 16.0, 16.0, 118.0, 440.0) == 1);
+    assert(FQXDramaEpisodeLayerIsSideEdgeMask(424.0, 440.0, 16.0, 118.0, 440.0) == 1);
+    assert(FQXDramaEpisodeLayerIsSideEdgeMask(60.0, 76.0, 16.0, 118.0, 440.0) == 0);
+
+    /* 5. Mine shortcut cell badge ivar matcher (Image 3 fix) */
+    assert(FQXMineIvarNameIsRedDotOrBadge("_redDotView") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_msgRedPoint") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_unreadDot") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_badgeLabel") == 1);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_pageControl") == 0);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_productImage") == 0);
+    assert(FQXMineIvarNameIsRedDotOrBadge("_functionType") == 0);
+
+    /* 6. Drama detail top button glass backing candidate matcher (Image 4 fix: PlaceDramaGlass UIButton!) */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 0, 0, 1, 0) == 1); /* AlignedGlass UIButton glass disk */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 0, 1, 0, 0) == 1); /* UIVisualEffectView fallback */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 0, 0, 0, 1) == 1); /* Matte/Rose non-interactive empty UIButton */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(1, 0, 0, 1, 0) == 0); /* never match owner button itself */
+    assert(FQXIsDramaDetailGlassBackingCandidateSpec(0, 1, 0, 1, 0) == 0); /* never match interactive controls */
+}
+
+static void test_drama_right_rail_action_scale_policy(void) {
+    /* 1. Default values (50pt, 36pt, proportional ON) produce exact 1.0 parity across all icon modes */
+    FQXDramaActionScalePlan defPlan = FQXComputeDramaActionScalePlan(50.0, 36.0, 1);
+    assert(fabs(defPlan.diameter - 50.0) < 1e-6);
+    assert(fabs(defPlan.diameterRatio - 1.0) < 1e-6);
+    assert(fabs(defPlan.outlinePointSize - 36.0) < 1e-6);
+    assert(fabs(defPlan.naloiaCanvasScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.nativeGlyphExtraScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.outlineExtraScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.countLabelScale - 1.0) < 1e-6);
+    assert(fabs(defPlan.countLabelOffsetY) < 1e-6);
+    assert(fabs(defPlan.railPitchCompactFactor - 1.0) < 1e-6);
+
+    /* 2. Minimum extended size (16pt = 0%) with proportional ON scales Naloia, Native, Outline, count labels & rail pitch */
+    FQXDramaActionScalePlan minProp = FQXComputeDramaActionScalePlan(16.0, 36.0, 1);
+    assert(fabs(minProp.diameter - 16.0) < 1e-6);
+    assert(fabs(minProp.diameterRatio - 0.32) < 1e-6);
+    assert(fabs(minProp.naloiaCanvasScale - 0.32) < 1e-6);
+    assert(fabs(minProp.nativeGlyphExtraScale - (16.0 / 36.0)) < 1e-6);
+    assert(fabs(minProp.outlineExtraScale - ((36.0 * 0.32) / 36.0)) < 1e-6);
+    assert(fabs(minProp.countLabelScale - 0.55) < 1e-6); /* readable lower floor */
+    assert(minProp.countLabelOffsetY < -4.0);
+    assert(fabs(minProp.railPitchCompactFactor - 0.60) < 1e-6);
+
+    /* 3. Continuity at old AlignedGlass 36pt floor & 54pt ceiling */
+    FQXDramaActionScalePlan at36 = FQXComputeDramaActionScalePlan(36.0, 26.0, 1);
+    assert(fabs(at36.diameter - 36.0) < 1e-6);
+    assert(fabs(at36.nativeGlyphExtraScale - 1.0) < 1e-6);
+    assert(fabs(at36.naloiaCanvasScale - 0.72) < 1e-6);
+    assert(fabs(at36.countLabelScale - 0.72) < 1e-6);
+    assert(fabs(at36.railPitchCompactFactor - 0.72) < 1e-6);
+
+    FQXDramaActionScalePlan at35 = FQXComputeDramaActionScalePlan(35.0, 26.0, 1);
+    assert(fabs(at35.nativeGlyphExtraScale - (35.0 / 36.0)) < 1e-6);
+
+    FQXDramaActionScalePlan at80 = FQXComputeDramaActionScalePlan(80.0, 60.0, 1);
+    assert(fabs(at80.diameter - 80.0) < 1e-6);
+    assert(fabs(at80.nativeGlyphExtraScale - (80.0 / 54.0)) < 1e-6);
+    assert(fabs(at80.naloiaCanvasScale - 1.60) < 1e-6);
+    assert(fabs(at80.countLabelScale - 1.45) < 1e-6);
+
+    /* 4. Proportional OFF: independent outline/Naloia size across 12..60pt; count labels & rail pitch stay 1.0 */
+    FQXDramaActionScalePlan indepMin = FQXComputeDramaActionScalePlan(16.0, 12.0, 0);
+    assert(fabs(indepMin.diameter - 16.0) < 1e-6);
+    assert(fabs(indepMin.outlinePointSize - 12.0) < 1e-6);
+    assert(fabs(indepMin.nativeGlyphExtraScale - (16.0 / 36.0)) < 1e-6);
+    assert(fabs(indepMin.naloiaCanvasScale - (12.0 / 36.0)) < 1e-6);
+    assert(fabs(indepMin.outlineExtraScale - (12.0 / 26.0)) < 1e-6);
+    assert(fabs(indepMin.countLabelScale - 1.0) < 1e-6);
+    assert(fabs(indepMin.countLabelOffsetY) < 1e-6);
+    assert(fabs(indepMin.railPitchCompactFactor - 1.0) < 1e-6);
+
+    /* 5. Unified 0%..200% (default 100%) slider mappings & inverse migration */
+    assert(fabs(FQXDramaActionDiameterFromPercent(0.0) - 16.0) < 1e-6);
+    assert(fabs(FQXDramaActionDiameterFromPercent(100.0) - 50.0) < 1e-6);
+    assert(fabs(FQXDramaActionDiameterFromPercent(200.0) - 80.0) < 1e-6);
+    assert(FQXValueToScalePercent(50.0, 16.0, 50.0, 80.0) == 100);
+    assert(FQXValueToScalePercent(38.0, 16.0, 50.0, 80.0) == 65);
+    assert(fabs(FQXDramaOutlinePointFromPercent(0.0) - 12.0) < 1e-6);
+    assert(fabs(FQXDramaOutlinePointFromPercent(100.0) - 36.0) < 1e-6);
+    assert(fabs(FQXDramaOutlinePointFromPercent(200.0) - 60.0) < 1e-6);
+    assert(fabs(FQXDramaHeaderScaleFromPercent(0.0) - 55.0) < 1e-6);
+    assert(fabs(FQXDramaHeaderScaleFromPercent(100.0) - 100.0) < 1e-6);
+    assert(fabs(FQXDramaHeaderScaleFromPercent(200.0) - 145.0) < 1e-6);
+    assert(fabs(FQXDockIconPointFromPercent(0.0) - 12.0) < 1e-6);
+    assert(fabs(FQXDockIconPointFromPercent(100.0) - 28.0) < 1e-6);
+    assert(fabs(FQXDockIconPointFromPercent(200.0) - 36.0) < 1e-6);
+    assert(fabs(FQXDockHeightScaleFromPercent(0.0) - 80.0) < 1e-6);
+    assert(fabs(FQXDockHeightScaleFromPercent(100.0) - 100.0) < 1e-6);
+    assert(fabs(FQXDockHeightScaleFromPercent(200.0) - 125.0) < 1e-6);
+
+    /* 6. Window-referenced progress bar spacing (iPhone 16/17 Pro Max: win=956, ctrl=876, safeBottom=34) */
+    double winSafe = FQXProgressSafeBottomInWindow(956.0, 34.0);
+    assert(fabs(winSafe - 937.3) < 1e-6);
+    /* Expanded Dock top=889: track moves +2pt to 875..877 -> exact 12pt above and 12pt below (NOT shoved up to 843.3!) */
+    FQXDramaProgressDockLayout expSol = FQXSolveDramaProgressDockLayout(873.0, 875.0, 889.0, winSafe, 1, 861.0);
+    assert(expSol.valid == 1);
+    assert(fabs(expSol.progressShiftY - 2.0) < 1e-6);
+    assert(fabs(expSol.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(expSol.finalBottomGap - 12.0) < 1e-6);
+    /* TikTok collapsed Dock top=908: track & upper capsule glide down +21pt to follow Dock with exact 12pt / 12pt */
+    FQXDramaProgressDockLayout tikSol = FQXSolveDramaProgressDockLayout(873.0, 875.0, 908.0, winSafe, 1, 861.0);
+    assert(tikSol.valid == 1);
+    assert(fabs(tikSol.progressShiftY - 21.0) < 1e-6);
+    assert(fabs(tikSol.upperShiftY - 21.0) < 1e-6);
+    assert(fabs(tikSol.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(tikSol.finalBottomGap - 12.0) < 1e-6);
+    /* Siri AI white line near bottom (948 > 937.3): clamps cleanly to winSafe=937.3 with 12pt / 12pt */
+    FQXDramaProgressDockLayout siriSol = FQXSolveDramaProgressDockLayout(873.0, 875.0, 948.0, winSafe, 1, 861.0);
+    assert(siriSol.valid == 1);
+    assert(fabs(siriSol.finalTrackBottom - 925.3) < 1e-6);
+    assert(fabs(siriSol.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(siriSol.finalBottomGap - 12.0) < 1e-6);
+
+    /* 7. Progress bar white thumb-dot candidate matcher */
+    assert(FQXIsDramaProgressDotCandidateSpec(8.0, 8.0, 2.0, 4.0, 0, 0) == 1);    /* 8x8 circular white dot */
+    assert(FQXIsDramaProgressDotCandidateSpec(6.0, 6.0, 2.0, 3.0, 0, 0) == 1);    /* 6x6 compact dot */
+    assert(FQXIsDramaProgressDotCandidateSpec(10.0, 10.0, 4.0, 0.0, 1, 0) == 1);  /* UIImageView thumb */
+    assert(FQXIsDramaProgressDotCandidateSpec(2.0, 2.0, 2.0, 1.0, 0, 0) == 0);    /* 0%-width 2pt fill bar rejected! */
+    assert(FQXIsDramaProgressDotCandidateSpec(120.0, 2.0, 2.0, 1.0, 0, 0) == 0);  /* horizontal track rejected! */
+    assert(FQXIsDramaProgressDotCandidateSpec(4.0, 4.0, 4.0, 2.0, 0, 1) == 1);    /* explicit ivar match accepted */
+
+    /* 8. Out-of-bounds clamping */
+    FQXDramaActionScalePlan clampedLow = FQXComputeDramaActionScalePlan(5.0, 4.0, 0);
+    assert(fabs(clampedLow.diameter - 16.0) < 1e-6);
+    assert(fabs(clampedLow.outlinePointSize - 12.0) < 1e-6);
+
+    FQXDramaActionScalePlan clampedHigh = FQXComputeDramaActionScalePlan(120.0, 99.0, 1);
+    assert(fabs(clampedHigh.diameter - 80.0) < 1e-6);
+    assert(fabs(clampedHigh.outlinePointSize - 60.0) < 1e-6);
+    assert(fabs(clampedHigh.naloiaCanvasScale - 1.60) < 1e-6);
+    assert(fabs(clampedHigh.countLabelScale - 1.45) < 1e-6);
+    assert(fabs(clampedHigh.railPitchCompactFactor - 1.0) < 1e-6);
+}
+
 int main(void) {
     test_drama_top_capsule_alignment();
     test_sheet_blur_policy();
@@ -359,6 +790,11 @@ int main(void) {
     test_audio_ad_duration_gate_and_pendant_purification_policy();
     test_video_backdrop_viewport_and_single_series_tray_policy();
     test_pinch_pure_clean_session_and_745_gates();
+    test_audiobook_sheets_and_video_palette_policy();
+    test_drama_info_alignment_and_progress_dock_spacing();
+    test_bookstore_promo_popup_classification_policy();
+    test_mine_reddots_drama_top_buttons_and_episode_sheet_policy();
+    test_drama_right_rail_action_scale_policy();
     puts("Layout and sheet policy: concentric capsule, hardware sheet blur, strip compaction & visible pager passed.");
     return 0;
 }

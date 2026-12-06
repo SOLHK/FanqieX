@@ -2351,7 +2351,7 @@ static B DramaAlignWithDockFrame(Obj view,Rect alignment,double inset) {
     if (parent && VisibleRect(alignment)) {
         Rect bounds=Bounds(parent);
         Rect target={alignment.x-inset,before.y,alignment.width+2*inset,before.height};
-        if (VisibleRect(target) && alignment.width>=bounds.width*0.5 &&
+        if (VisibleRect(target) && alignment.width>=88 &&
             target.x>=bounds.x && target.x+target.width<=bounds.x+bounds.width) {
             BottomApplyFrame178(view,target,DramaDockAlignedStockKey,DramaDockAlignedFrameKey);
             return !BottomSameFrame178(before,target);
@@ -2360,12 +2360,6 @@ static B DramaAlignWithDockFrame(Obj view,Rect alignment,double inset) {
     BottomRestoreFrame178(view,DramaDockAlignedStockKey,DramaDockAlignedFrameKey);
     return !BottomSameFrame178(before,Frame(view));
 }
-static B DramaAlignWithDock(Obj view,Obj dock,double inset) {
-    Obj parent=Get(view,"superview");
-    Rect alignment=parent && dock ? Convert(dock,Bounds(dock),parent) : (Rect){0};
-    return DramaAlignWithDockFrame(view,alignment,inset);
-}
-
 static void RemoveDramaGlass(Obj owner) {
     Obj glass=objc_getAssociatedObject(owner,DramaGlassKey);
     if (!glass) return;
@@ -2427,6 +2421,8 @@ static double DramaActionDiameter178R11(void) {
 static void DramaActionGlyphKey(void) {}
 static void DramaActionInkKey(void) {}
 static void DramaActionTrackImageKey(void) {}
+// The control stores its bound glyph and the glyph stores the presenter.
+static void DramaNaloiaBindingKey(void) {}
 
 static void RestoreDramaActionInk(Obj glyph) {
     Obj ink=objc_getAssociatedObject(glyph,DramaActionInkKey);
@@ -2506,6 +2502,12 @@ static void DramaActionInk(Obj owner,Obj glyph,double factor,B stable,double max
 
 static void DramaActionImageChanged(Obj glyph,Sel cmd,Obj image) {
     ((void(*)(Obj,Sel,Obj))Original("UIImageView","fqx_originalSetDramaActionImage:"))(glyph,cmd,image);
+    Obj presenter=objc_getAssociatedObject(glyph,DramaNaloiaBindingKey);
+    if (presenter) {
+        if (BoolProp(Lookup("NSThread"),"isMainThread") && Responds(presenter,"imageDidChange:"))
+            V1(presenter,"imageDidChange:",glyph);
+        return;
+    }
     Obj sizing=objc_getAssociatedObject(glyph,DramaActionTrackImageKey);
     if (!sizing) return;
     Obj ink=objc_getAssociatedObject(glyph,DramaActionInkKey);
@@ -2523,7 +2525,66 @@ static double BottomValue178(I tag);
 static void DramaOutlineGlyphKey(void) {}
 static void DramaOutlinePaintKey(void) {}
 static void DramaOutlineStockMaskKey(void) {}
-static void DramaOutlineRestoreGlyph(Obj owner) {
+static void DramaActionRebindingKey(void) {}
+enum {
+    DramaNaloiaFavorite,
+    DramaNaloiaComment,
+    DramaNaloiaLike,
+    DramaNaloiaShare,
+};
+static I DramaNaloiaRole(Obj owner,Sel selector) {
+    if (selector==sel_registerName("starIcon") && Kind(owner,"SSShortVideoRightInteractionCollectView"))
+        return DramaNaloiaFavorite;
+    if (selector==sel_registerName("commentIcon") &&
+        (Kind(owner,"SSShortVideoRightInteractionCommentView") || Kind(owner,"SSShortVideoHostRightInteractionCommentView")))
+        return DramaNaloiaComment;
+    if (selector==sel_registerName("likeIcon") && Kind(owner,"SSShortVideoRightInteractionLikeView"))
+        return DramaNaloiaLike;
+    if (selector==sel_registerName("shareIcon") && Kind(owner,"SSShortVideoRightInteractionShareView"))
+        return DramaNaloiaShare;
+    return -1;
+}
+static inline __attribute__((always_inline)) Obj DramaNaloiaPresenter(I role) {
+    Obj presenter=Lookup("FQXNaloiaPresentation");
+    return Responds(presenter,"enabledForRole:") &&
+           Responds(presenter,"updateOwner:glyph:role:identity:selected:animate:") &&
+           ((B(*)(Obj,Sel,I))Message)(presenter,sel_registerName("enabledForRole:"),role) ? presenter : 0;
+}
+static inline __attribute__((always_inline)) void DramaNaloiaDetach(Obj owner) {
+    Obj glyph=objc_getAssociatedObject(owner,DramaNaloiaBindingKey);
+    if (!glyph) return;
+    Obj presenter=objc_getAssociatedObject(glyph,DramaNaloiaBindingKey);
+    objc_setAssociatedObject(glyph,DramaNaloiaBindingKey,0,1);
+    objc_setAssociatedObject(owner,DramaNaloiaBindingKey,0,1);
+    if (Responds(presenter,"detachOwner:")) V1(presenter,"detachOwner:",owner);
+}
+static void DramaNaloiaSync(Obj presenter,Obj owner,Obj glyph,I role,B animate) {
+    if (objc_getAssociatedObject(owner,DramaActionRebindingKey)) return;
+    if (!Kind(glyph,"UIImageView") || !Get(owner,"window")) { DramaNaloiaDetach(owner); return; }
+    Obj previous=objc_getAssociatedObject(owner,DramaNaloiaBindingKey);
+    if (previous!=glyph) {
+        DramaNaloiaDetach(owner);
+        objc_setAssociatedObject(owner,DramaNaloiaBindingKey,glyph,1);
+        objc_setAssociatedObject(glyph,DramaNaloiaBindingKey,presenter,1);
+    }
+    B selectedRole=role==DramaNaloiaFavorite || role==DramaNaloiaLike;
+    Obj model=selectedRole ? Get(owner,"model") : 0;
+    Obj identity=Get(model,"vid");
+    if (!model && !selectedRole) {
+        for (Obj parent=Get(owner,"superview"); parent; parent=Get(parent,"superview")) {
+            if (!Kind(parent,"FQVShortVideoPlayerCellView")) continue;
+            model=Get(parent,"model");
+            identity=Get(model,"videoModelTargetVid");
+            break;
+        }
+    }
+    if (!Kind(identity,"NSString") || !((U(*)(Obj,Sel))Message)(identity,sel_registerName("length"))) identity=model;
+    const char *state=role==DramaNaloiaFavorite ? "isCollected" : role==DramaNaloiaLike ? "isLiked" : 0;
+    B selected=state && (Responds(model,state) ? Flag(model,state) : BoolProp(owner,state));
+    ((void(*)(Obj,Sel,Obj,Obj,I,Obj,B,B))Message)(presenter,sel_registerName("updateOwner:glyph:role:identity:selected:animate:"),
+        owner,glyph,role,identity,selected,animate);
+}
+static inline __attribute__((always_inline)) void DramaOutlineRestoreGlyph(Obj owner) {
     Obj glyph=objc_getAssociatedObject(owner,DramaOutlineGlyphKey);
     if (!glyph) return;
     Obj layer=Get(glyph,"layer");
@@ -2532,7 +2593,7 @@ static void DramaOutlineRestoreGlyph(Obj owner) {
     objc_setAssociatedObject(owner,DramaOutlineGlyphKey,0,1);
     objc_setAssociatedObject(owner,DramaOutlineStockMaskKey,0,1);
 }
-static void DramaOutlineUpdateCollectTint(Obj owner,Obj outline) {
+static inline __attribute__((always_inline)) void DramaOutlineUpdateCollectTint(Obj owner,Obj outline) {
     Obj model=Get(owner,"model");
     B collected=Responds(model,"isCollected") ? Flag(model,"isCollected") : Flag(owner,"isCollected");
     Obj tint=O0(Lookup("UIColor"),collected ? "systemYellowColor" : "whiteColor");
@@ -2614,18 +2675,27 @@ static B DramaOutlineApply(Obj owner,Obj glyph,Obj parent,Rect frame,const char 
     return 1;
 }
 
-B FQHDramaGlyph(Obj owner,const char *selector) {
+static B DramaGlyph(Obj owner,const char *selector,B animate) {
     Sel glyphSelector=sel_registerName(selector);
-    if (!((glyphSelector==sel_registerName("starIcon") && Kind(owner,"SSShortVideoRightInteractionCollectView")) ||
-          (glyphSelector==sel_registerName("commentIcon") &&
-           (Kind(owner,"SSShortVideoRightInteractionCommentView") || Kind(owner,"SSShortVideoHostRightInteractionCommentView"))) ||
-          (glyphSelector==sel_registerName("likeIcon") && Kind(owner,"SSShortVideoRightInteractionLikeView")) ||
-          (glyphSelector==sel_registerName("shareIcon") && Kind(owner,"SSShortVideoRightInteractionShareView")))) return 0;
-    if (!FQHGlassAvailable() || !FQHButtonAvailable()) return 0;
+    I role=DramaNaloiaRole(owner,glyphSelector);
+    if (role<0) return 0;
+    RemoveDramaGlass(owner);
+    Obj presenter=DramaNaloiaPresenter(role);
     Obj glyph=Get(owner,selector);
-    Obj parent=Enabled() && Kind(glyph,"UIImageView") ? O0(glyph,"superview") : (Obj)0;
+    Obj nativeParent=Kind(glyph,"UIImageView") ? Get(glyph,"superview") : 0;
+    if (presenter && nativeParent && Get(owner,"window") && VisibleRect(Frame(glyph))) {
+        V1(DramaActionOwners178R11(),"addObject:",owner);
+        DramaOutlineApply(owner,0,0,(Rect){0},selector,0);
+        DramaActionInk(owner,0,1,0,0);
+        DramaNaloiaSync(presenter,owner,glyph,role,animate);
+        return 1;
+    }
+    DramaNaloiaDetach(owner);
+    // Returning handled also removes the selector-keyed disk in the legacy layout path.
+    if (!FQHGlassAvailable() || !FQHButtonAvailable()) return 1;
+    Obj parent=Enabled() ? nativeParent : 0;
     Rect frame=parent ? Frame(glyph) : (Rect){0};
-    B share=glyphSelector==sel_registerName("shareIcon");
+    B share=role==DramaNaloiaShare;
     Obj window=share && parent ? Get(owner,"window") : (Obj)0;
     double width=window ? Bounds(window).width : 0;
     B compactShare=width>0 && width<420;
@@ -2633,74 +2703,149 @@ B FQHDramaGlyph(Obj owner,const char *selector) {
     B outline=VisibleRect(frame) && BoolProp(O1(O0(Lookup("NSUserDefaults"),"standardUserDefaults"),
         "objectForKey:",Text("FanqieX.DramaOutlineActions.1")),"boolValue");
     if (!outline) DramaOutlineApply(owner,0,0,(Rect){0},selector,0);
-    if (!VisibleRect(frame)) { DramaActionInk(owner,0,1,0,0); RemoveDramaGlass(owner); return 1; }
+    if (!VisibleRect(frame)) { DramaActionInk(owner,0,1,0,0); return 1; }
     if (outline) {
         DramaActionInk(owner,0,1,0,0);
         double points=BottomValue178(16);
         if (compactShare) points=__builtin_fmin(points,__builtin_fmin(frame.width,frame.height)*0.70);
-        if (DramaOutlineApply(owner,glyph,parent,frame,selector,points)) {
-            RemoveDramaGlass(owner);
-            return 1;
-        }
+        if (DramaOutlineApply(owner,glyph,parent,frame,selector,points)) return 1;
     }
     double diameter=DramaActionDiameter178R11();
-    Rect material={frame.x+(frame.width-diameter)*0.5,frame.y+(frame.height-diameter)*0.5,diameter,diameter};
-    Obj glass=PlaceDramaGlass(owner,parent,glyph,material);
-    if (!glass) { DramaActionInk(owner,0,1,0,0); return 0; }
-    B stable=glyphSelector==sel_registerName("starIcon") || glyphSelector==sel_registerName("likeIcon") || compactShare;
+    B stable=role==DramaNaloiaFavorite || role==DramaNaloiaLike || compactShare;
     DramaActionInk(owner,glyph,diameter/50,stable,compactShare ? diameter*0.72 : 0);
-    B hidden=Flag(glyph,"isHidden");
-    if (hidden!=Flag(glass,"isHidden")) VB(glass,"setHidden:",hidden);
     return 1;
+}
+B FQHDramaGlyph(Obj owner,const char *selector) {
+    return DramaGlyph(owner,selector,0);
+}
+static inline __attribute__((always_inline)) const char *DramaGlyphSelector(Obj owner) {
+    if (Kind(owner,"SSShortVideoRightInteractionCollectView")) return "starIcon";
+    if (Kind(owner,"SSShortVideoRightInteractionLikeView")) return "likeIcon";
+    if (Kind(owner,"SSShortVideoRightInteractionShareView")) return "shareIcon";
+    return "commentIcon";
 }
 void FQHRefreshDramaActions178R11(void) {
     Obj owners=Get(DramaActionOwners178R11(),"allObjects");
     U count=((U(*)(Obj,Sel))Message)(owners,sel_registerName("count"));
     for (U i=0;i<count;++i) {
         Obj owner=At(owners,i);
-        const char *selector=Kind(owner,"SSShortVideoRightInteractionCollectView") ? "starIcon" :
-            Kind(owner,"SSShortVideoRightInteractionLikeView") ? "likeIcon" :
-            Kind(owner,"SSShortVideoRightInteractionShareView") ? "shareIcon" : "commentIcon";
-        FQHDramaGlyph(owner,selector);
+        FQHDramaGlyph(owner,DramaGlyphSelector(owner));
     }
 }
 
+static void DramaRefreshActionOwner(Obj self,Sel cmd,Obj owner) {
+    (void)self; (void)cmd;
+    if (Get(owner,"window")) FQHDramaGlyph(owner,DramaGlyphSelector(owner));
+    else DramaNaloiaDetach(owner);
+}
 static void DramaRefreshStyle(Obj self,Sel cmd) {
     (void)self; (void)cmd;
     FQHRefreshDramaActions178R11();
 }
 static void DramaCollectModel(Obj self,Sel cmd,Obj model,B animated) {
+    B decorated=Get(self,"window") && DramaNaloiaPresenter(DramaNaloiaFavorite);
+    Obj previous=objc_getAssociatedObject(self,DramaActionRebindingKey);
+    if (decorated) objc_setAssociatedObject(self,DramaActionRebindingKey,BoolBox(1),1);
     ((void(*)(Obj,Sel,Obj,B))Original("SSShortVideoRightInteractionCollectView",
-        "fqx_originalCollectArtModel:animated:"))(self,cmd,model,animated);
-    FQHDramaGlyph(self,"starIcon");
+        "fqx_originalCollectArtModel:animated:"))(self,cmd,model,animated && !decorated);
+    if (decorated) objc_setAssociatedObject(self,DramaActionRebindingKey,previous,1);
+    DramaGlyph(self,"starIcon",1);
 }
-static void DramaCollectStateChanged(Obj model,Sel cmd,B collected) {
-    ((void(*)(Obj,Sel,B))Original("SSShortVideoRightInteractionCollectModel",
-        "fqx_originalSetDramaCollected:"))(model,cmd,collected);
+static inline __attribute__((always_inline)) void DramaSyncBoundSelection(Obj model,I role) {
+    B favorite=role==DramaNaloiaFavorite;
+    Obj presenter=DramaNaloiaPresenter(role);
+    if (!favorite && !presenter) return;
+    const char *className=favorite ? "SSShortVideoRightInteractionCollectView" : "SSShortVideoRightInteractionLikeView";
     Obj owners=Get(DramaActionOwners178R11(),"allObjects");
     for (U i=0,count=TabCount(owners);i<count;++i) {
         Obj owner=At(owners,i);
-        if (!Kind(owner,"SSShortVideoRightInteractionCollectView") || Get(owner,"model")!=model) continue;
-        Obj outline=objc_getAssociatedObject(owner,DramaOutlineViewKey);
-        if (Get(outline,"superview")) DramaOutlineUpdateCollectTint(owner,outline);
+        if (!Kind(owner,className) || Get(owner,"model")!=model) continue;
+        if (presenter) DramaGlyph(owner,favorite ? "starIcon" : "likeIcon",1);
+        else {
+            Obj outline=objc_getAssociatedObject(owner,DramaOutlineViewKey);
+            if (Get(outline,"superview")) DramaOutlineUpdateCollectTint(owner,outline);
+        }
     }
 }
+static void DramaSyncActionModel(Obj self,Sel cmd,Obj model) {
+    (void)self; (void)cmd;
+    DramaSyncBoundSelection(model,Kind(model,"SSShortVideoRightInteractionCollectModel") ?
+        DramaNaloiaFavorite : DramaNaloiaLike);
+}
+static void DramaActionStateChanged(Obj model,Sel cmd,B selected) {
+    B favorite=cmd==sel_registerName("setIsCollected:");
+    const char *cls=favorite ? "SSShortVideoRightInteractionCollectModel" : "SSShortVideoRightInteractionLikeModel";
+    const char *alias=favorite ? "fqx_originalSetDramaCollected:" : "fqx_originalSetDramaLiked:";
+    ((void(*)(Obj,Sel,B))Original(cls,alias))(model,cmd,selected);
+    if (BoolProp(Lookup("NSThread"),"isMainThread")) {
+        DramaSyncBoundSelection(model,favorite ? DramaNaloiaFavorite : DramaNaloiaLike);
+        return;
+    }
+    Obj style=Lookup("FQXDramaActionStyle");
+    if (Responds(style,"syncActionModel:"))
+        ((void(*)(Obj,Sel,Sel,Obj,B))Message)(style,sel_registerName("performSelectorOnMainThread:withObject:waitUntilDone:"),
+            sel_registerName("syncActionModel:"),model,0);
+}
 static void DramaLikeModel(Obj self,Sel cmd,Obj model) {
+    B decorated=DramaNaloiaPresenter(DramaNaloiaLike)!=0;
+    Obj previous=objc_getAssociatedObject(self,DramaActionRebindingKey);
+    if (decorated) objc_setAssociatedObject(self,DramaActionRebindingKey,BoolBox(1),1);
     ((void(*)(Obj,Sel,Obj))Original("SSShortVideoRightInteractionLikeView",
         "fqx_originalLikeArtModel:"))(self,cmd,model);
-    FQHDramaGlyph(self,"likeIcon");
+    if (decorated) objc_setAssociatedObject(self,DramaActionRebindingKey,previous,1);
+    DramaGlyph(self,"likeIcon",1);
+}
+static void DramaNaloiaPressed(Obj self,Sel cmd) {
+    B favorite=cmd==sel_registerName("starBtnClicked");
+    Obj presenter=DramaNaloiaPresenter(favorite ? DramaNaloiaFavorite : DramaNaloiaLike);
+    if (Responds(presenter,"pressOwner:")) V1(presenter,"pressOwner:",self);
+    const char *cls=favorite ? "SSShortVideoRightInteractionCollectView" : "SSShortVideoRightInteractionLikeView";
+    const char *alias=favorite ? "fqx_originalDramaStarPressed" : "fqx_originalDramaLikePressed";
+    ((void(*)(Obj,Sel))Original(cls,alias))(self,cmd);
 }
 static void DramaCommentLayout(Obj self,Sel cmd) {
     ((void(*)(Obj,Sel))Original("SSShortVideoHostRightInteractionCommentView","fqx190_originalDramaCommentLayout"))(self,cmd);
     FQHDramaGlyph(self,"commentIcon");
 }
 
+// Marker on the rail control, or original opacity on the animation layer.
+static void DramaLikeStockEffectKey(void) {}
+static inline __attribute__((always_inline)) B DramaNaloiaLikeIsMounted(Obj owner) {
+    return objc_getAssociatedObject(owner,DramaNaloiaBindingKey) &&
+           DramaNaloiaPresenter(DramaNaloiaLike) && Get(owner,"window") && !Flag(owner,"isHidden");
+}
 static void DramaLikeVisibility(Obj self,Sel cmd,B hidden) {
+    if (hidden && objc_getAssociatedObject(self,DramaLikeStockEffectKey)) hidden=0;
     ((void(*)(Obj,Sel,B))Original("SSShortVideoRightInteractionLikeView","fqx190_originalDramaLikeVisibility:"))(self,cmd,hidden);
-    Obj glass=objc_getAssociatedObject(self,DramaGlassKey);
-    if (glass) VB(glass,"setHidden:",hidden);
     Obj outline=objc_getAssociatedObject(self,DramaOutlineViewKey);
     if (outline) VB(outline,"setHidden:",hidden);
+}
+static void DramaLikeStockEffect(Obj self,Sel cmd,B doubleTap,Obj completion) {
+    Obj owner=Get(self,"likeView");
+    B custom=!doubleTap && DramaNaloiaLikeIsMounted(owner);
+    // The manager hides the rail glyph only during its overlaid art. Keep the
+    // glyph visible and let the original animation call its own completion.
+    if (custom) objc_setAssociatedObject(owner,DramaLikeStockEffectKey,BoolBox(1),1);
+    ((void(*)(Obj,Sel,B,Obj))Original("SSShortVideoRightInteractionLikeViewManager",
+        "fqx_originalDramaLikeStockEffect:completion:"))(self,cmd,doubleTap,completion);
+    if (custom) objc_setAssociatedObject(owner,DramaLikeStockEffectKey,0,1);
+    Obj layer=Get(Get(self,"likeIconLottieAnimationView"),"layer");
+    if (!layer) return;
+    Obj opacity=objc_getAssociatedObject(layer,DramaLikeStockEffectKey);
+    if (custom && !opacity) {
+        float original=((float(*)(Obj,Sel))Message)(layer,sel_registerName("opacity"));
+        objc_setAssociatedObject(layer,DramaLikeStockEffectKey,Number(original),1);
+        ((void(*)(Obj,Sel,float))Message)(layer,sel_registerName("setOpacity:"),0);
+    } else if (!custom && opacity) {
+        ((void(*)(Obj,Sel,float))Message)(layer,sel_registerName("setOpacity:"),(float)Double(opacity));
+        objc_setAssociatedObject(layer,DramaLikeStockEffectKey,0,1);
+    }
+}
+static void DramaUnlikeStockEffect(Obj self,Sel cmd) {
+    // The native method only changes likeIcon.transform and has no callback.
+    if (!DramaNaloiaLikeIsMounted(Get(self,"likeView")))
+        ((void(*)(Obj,Sel))Original("SSShortVideoRightInteractionLikeViewManager",
+            "fqx_originalDramaUnlikeStockEffect"))(self,cmd);
 }
 
 static void DramaClearBackground(Obj view,B clear) {
@@ -3103,9 +3248,35 @@ static void DramaDanmakuRefreshIcon(Obj self,Sel cmd) {
     if (objc_getAssociatedObject(toggle,DramaGlassKey)) DramaDanmakuGlyph(self,Enabled() && !Flag(self,"combinedStyle"));
 }
 
+static void DramaFullscreenPaintMaskKey(void) {}
+static void DramaFullscreenStockMaskKey(void) {}
+
 static void DramaFullscreenButtonApply178R11(Obj self) {
     Obj button=Get(self,"fullscreenBtn");
-    DramaSmallGlass(button,Kind(button,"UIButton") && Belongs(button,self));
+    B belongs=Kind(button,"UIButton") && Belongs(button,self);
+    Obj defaults=O0(Lookup("NSUserDefaults"),"standardUserDefaults");
+    B hide=belongs && Flag(O1(defaults,"objectForKey:",Text("FanqieX.DramaHideFullscreenButton.1")),"boolValue");
+    Obj paintMask=objc_getAssociatedObject(button,DramaFullscreenPaintMaskKey);
+    if (hide || paintMask) {
+        // Mask the rendered button while leaving UIKit's native hit target intact.
+        Obj layer=Get(button,"layer"), current=Get(layer,"mask");
+        if (hide) {
+            if (!paintMask) {
+                paintMask=O0(Lookup("CALayer"),"layer");
+                objc_setAssociatedObject(button,DramaFullscreenPaintMaskKey,paintMask,1);
+            }
+            if (current!=paintMask) {
+                objc_setAssociatedObject(button,DramaFullscreenStockMaskKey,current,1);
+                V1(layer,"setMask:",paintMask);
+            }
+        } else {
+            if (current==paintMask)
+                V1(layer,"setMask:",objc_getAssociatedObject(button,DramaFullscreenStockMaskKey));
+            objc_setAssociatedObject(button,DramaFullscreenPaintMaskKey,0,1);
+            objc_setAssociatedObject(button,DramaFullscreenStockMaskKey,0,1);
+        }
+    }
+    DramaSmallGlass(button,belongs && !hide);
 }
 static void DramaFullscreenButtonLayout(Obj self,Sel cmd) {
     ((void(*)(Obj,Sel))Original("FQVShortVideoVPlayerControlView","fqx178r8_originalFullscreenButtonLayout"))(self,cmd);
@@ -3747,7 +3918,7 @@ static void DramaVisibilityApplySearch(Obj header,B visible) {
     DramaVisibilitySet(Get(search,"searchBgView"),0);
 }
 
-enum { BottomHapticTag=38, DramaWatchTag, DramaRecentTag, DramaFavoritesTag, DramaComicTag, DramaCategoryTagBase=1000 };
+enum { BottomHapticTag=38, DramaWatchTag, DramaRecentTag, DramaFavoritesTag, DramaComicTag, DramaDockZoomTag=48, DramaCategoryTagBase=1000 };
 
 static const char *DramaNamedCategoryTitle(I tag) {
     switch (tag) {
@@ -4690,7 +4861,7 @@ static void DramaSpacingScan178R2(Obj view,Obj root,Obj insert,int depth,int *bu
             Obj candidate=Get(view,i ? "progressBarBackgroundView" : "customizedProgressBarBackgroundView");
             if (Get(candidate,"superview")!=view || !DramaSpacingVisible178R2(candidate)) continue;
             Rect frame=Convert(candidate,Bounds(candidate),root);
-            if (VisibleRect(frame) && frame.width>=bounds.width*0.5 && frame.height<=8 &&
+            if (VisibleRect(frame) && frame.width>=Bounds(view).width*0.5 && frame.height<=8 &&
                 frame.y>bounds.y+bounds.height*0.6 && frame.y<bounds.y+bounds.height) {
                 *progress=candidate;
                 *track=frame;
@@ -4857,11 +5028,12 @@ void FQHDramaSpacing178R2(Obj root) {
             !Belongs(rail,root)) rail=0;
     }
     if (rail!=previousRail) {
-        if (previousRail) DramaAlignWithDock(previousRail,0,16);
+        if (previousRail && DramaAlignWithDockFrame(previousRail,(Rect){0},16))
+            V0(previousRail,"setNeedsLayout");
         objc_setAssociatedObject(root,DramaDockProgressKey,rail,1);
     }
     // Both native rail types draw and update their fill in a 16-point inset.
-    if (rail && DramaAlignWithDock(rail,dock,16)) {
+    if (rail && DramaAlignWithDockFrame(rail,BottomDramaEpisodeDockFrame(rail),16)) {
         V0(rail,"setNeedsLayout");
         V0(rail,"layoutIfNeeded");
     }
@@ -4882,7 +5054,7 @@ void FQHDramaSpacing178R2(Obj root) {
             double height=((double(*)(Obj,Sel))Message)(progress,sel_registerName("progressBarHeight"));
             double y=((double(*)(Obj,Sel,double))Message)(progress,sel_registerName("progressBarYWithHeight:"),height);
             track=Convert(progress,(Rect){16,y,width,height},root);
-            if (VisibleRect(track) && width>=b.width*0.5 && height<=8) {
+            if (VisibleRect(track) && width>=Bounds(progress).width*0.5 && height<=8) {
                 glass=DramaEpisodeMaterial(entry);
                 seekOwner=progress;
                 anchor=DramaSpacingAnchor(entry,seekOwner,root,1);
@@ -7890,19 +8062,33 @@ void FQHPageInstall(void) {
     Hook("SSShortVideoRightInteractionCollectView","refreshUIWithModel:animated:",
          "fqx_originalCollectArtModel:animated:","v28@0:8@16B24",(Imp)DramaCollectModel);
     Hook("SSShortVideoRightInteractionCollectModel","setIsCollected:",
-         "fqx_originalSetDramaCollected:","v20@0:8B16",(Imp)DramaCollectStateChanged);
+         "fqx_originalSetDramaCollected:","v20@0:8B16",(Imp)DramaActionStateChanged);
+    Hook("SSShortVideoRightInteractionCollectView","starBtnClicked",
+         "fqx_originalDramaStarPressed","v16@0:8",(Imp)DramaNaloiaPressed);
     Hook("SSShortVideoRightInteractionLikeView","refreshUIWithModel:",
          "fqx_originalLikeArtModel:","v24@0:8@16",(Imp)DramaLikeModel);
+    Hook("SSShortVideoRightInteractionLikeModel","setIsLiked:",
+         "fqx_originalSetDramaLiked:","v20@0:8B16",(Imp)DramaActionStateChanged);
+    Hook("SSShortVideoRightInteractionLikeView","likeBtnClicked",
+         "fqx_originalDramaLikePressed","v16@0:8",(Imp)DramaNaloiaPressed);
     Hook("UIImageView","setImage:","fqx_originalSetDramaActionImage:","v24@0:8@16",(Imp)DramaActionImageChanged);
     Obj actionStyle=Lookup("FQXDramaActionStyle");
     if (!actionStyle) {
         actionStyle=AllocateClass(Lookup("NSObject"),"FQXDramaActionStyle",0);
         if (actionStyle) {
-            class_addMethod(object_getClass(actionStyle),sel_registerName("refresh"),(Imp)DramaRefreshStyle,"v16@0:8");
+            Obj metaclass=object_getClass(actionStyle);
+            class_addMethod(metaclass,sel_registerName("refresh"),(Imp)DramaRefreshStyle,"v16@0:8");
+            class_addMethod(metaclass,sel_registerName("refreshOwner:"),(Imp)DramaRefreshActionOwner,"v24@0:8@16");
+            class_addMethod(metaclass,sel_registerName("syncActionModel:"),(Imp)DramaSyncActionModel,"v24@0:8@16");
             RegisterClass(actionStyle);
         }
     }
     Hook("SSShortVideoRightInteractionLikeView","updateLikeIconHidden:","fqx190_originalDramaLikeVisibility:","v20@0:8B16",(Imp)DramaLikeVisibility);
+    if (Signature("SSShortVideoRightInteractionLikeView","fqx190_originalDramaLikeVisibility:","v20@0:8B16"))
+        Hook("SSShortVideoRightInteractionLikeViewManager","startLikeIconAnimation:completion:",
+             "fqx_originalDramaLikeStockEffect:completion:","v28@0:8B16@?20",(Imp)DramaLikeStockEffect);
+    Hook("SSShortVideoRightInteractionLikeViewManager","startUnLikeIconAnimation",
+         "fqx_originalDramaUnlikeStockEffect","v16@0:8",(Imp)DramaUnlikeStockEffect);
     Hook("SSShortVideoBottomDistributionView","layoutSubviews","fqx190_originalDramaWatchLayout","v16@0:8",(Imp)DramaWatchLayout);
     Hook("SSShortVideoBottomDistributionView","renderWithModel:","fqx190_originalDramaWatchRender:","v24@0:8@16",(Imp)DramaWatchRender);
     InstallInheritedLayoutHook("SSShortVideoAlbumSeriesBottomInsertView","fqx192_originalDramaWatchAlbumLayout",(Imp)DramaWatchAlbumLayout);
@@ -8062,13 +8248,24 @@ static void BottomProxyBox178Key(void) {}
 static void BottomButtons178Key(void) {}
 static void BottomBars178Key(void) {}
 static void BottomWindowBarKey(void) {}
+static void BottomDramaGeometryKey(void) {}
+static void BottomDramaGeometryPageKey(void) {}
 static void BottomCompact178Key(void) {}
 static void BottomSelectedBox178Key(void) {}
-static void BottomDragStart178R7Key(void) {}
-static void BottomDragReleasedKey(void) {}
-static void BottomDragAttachedKey(void) {}
-static void BottomCompactButton178R7Key(void) {}
-static void BottomCompactOverlay178R7Key(void) {}
+// These associated-object keys need distinct addresses, but no executable unwind entries.
+static const char *const BottomDragStart178R7Key = "FanqieX.Dock.BottomDragStart178R7Key";
+static const char *const BottomDragReleasedKey = "FanqieX.Dock.BottomDragReleasedKey";
+static const char *const BottomDragLastYKey = "FanqieX.Dock.DragLastY";
+static const char *const BottomDragProgressKey = "FanqieX.Dock.DragProgress";
+static const char *const BottomDragDirectionKey = "FanqieX.Dock.DragTowardCompact";
+static const char *const BottomDragExtremeKey = "FanqieX.Dock.DragDirectionExtreme";
+static const char *const BottomDragDockKey = "FanqieX.Dock.TrackingDock";
+static const char *const BottomDragFeedKey = "FanqieX.Dock.TrackingFeed";
+static const char *const BottomDragBeganCompactKey = "FanqieX.Dock.BottomDragBeganCompactKey";
+static const char *const BottomDragLightLiftKey = "FanqieX.Dock.BottomDragLightLiftKey";
+static const char *const BottomDragAttachedKey = "FanqieX.Dock.BottomDragAttachedKey";
+static const char *const BottomCompactButton178R7Key = "FanqieX.Dock.BottomCompactButton178R7Key";
+static const char *const BottomCompactOverlay178R7Key = "FanqieX.Dock.BottomCompactOverlay178R7Key";
 static void BottomSymbol178Key(void) {}
 static void BottomSymbolName178Key(void) {}
 static void BottomSymbolSize178Key(void) {}
@@ -8079,6 +8276,7 @@ static void BottomOptionsOwner178Key(void) {}
 static void BottomOptionValue178Key(void) {}
 static void BottomSettingViews178Key(void) {}
 static void SettingsCompactSwitchKey(void) {}
+static const char *const SettingsDockZoomSwitchKey = "FanqieX.Dock.SettingsDockZoomSwitchKey";
 static void BottomSettingsScroll178Key(void) {}
 static void BottomLayoutLog178Key(void) {}
 static void BottomTitles178R2Key(void) {}
@@ -8123,6 +8321,7 @@ static Obj BottomPreference178(I tag) {
         case 36: return Text("FanqieX.ReaderScreenshotQuickShare.1");
         case 37: return Text("FanqieX.DramaFollowBottomWidth.1");
         case BottomHapticTag: return Text("FanqieX.BottomHaptics.1");
+        case DramaDockZoomTag: return Text("FanqieX.DramaDockScrollZoom.1");
     }
     return 0;
 }
@@ -8250,6 +8449,10 @@ static Obj BottomDramaCapsuleForView(Obj view) {
     return proxy;
 }
 static B BottomContainsCapsulePoint(Obj capsule,Point point) {
+    Obj motion=Lookup("FQXDockMotion");
+    if (Responds(motion,"proxyAllowsDramaCapsuleTouch:atPoint:"))
+        return ((B(*)(Obj,Sel,Obj,Point))Message)(motion,
+            sel_registerName("proxyAllowsDramaCapsuleTouch:atPoint:"),capsule,point);
     Rect bounds=Bounds(capsule);
     return point.x>=bounds.x && point.x<bounds.x+bounds.width &&
         point.y>=bounds.y && point.y<bounds.y+bounds.height;
@@ -8311,15 +8514,23 @@ static Obj BottomDramaWindowHit(Obj self,Sel cmd,Point point,Obj event) {
     }
     return hit;
 }
-static B BottomCompactActive178R7(Obj bar) {
-    return BoolProp(objc_getAssociatedObject(bar,BottomCompact178Key),"boolValue");
+enum { BottomDockExpanded, BottomDockButton, BottomDockZoom };
+static I BottomConfiguredShape(void) {
+    if (BottomFlag178(2)) return BottomDockButton;
+    return BottomFlag178(DramaDockZoomTag) ? BottomDockZoom : BottomDockExpanded;
 }
+static I BottomDockShape(Obj bar) {
+    return (I)Double(objc_getAssociatedObject(bar,BottomCompact178Key));
+}
+static B BottomCompactActive178R7(Obj bar) { return BottomDockShape(bar)!=BottomDockExpanded; }
 static void BottomSetCompact178(Obj bar,B compact) {
-    if (BottomCompactActive178R7(bar)==compact) return;
+    I old=BottomDockShape(bar),shape=compact ? BottomConfiguredShape() : BottomDockExpanded;
+    if (old==shape) return;
     Obj proxy=BottomWeakValue178(bar,BottomProxyBox178Key);
+    const char *prepare=old==BottomDockZoom || shape==BottomDockZoom ? "prepareScrollZoomDock:inBar:" : "prepareDock:inBar:";
     ((void(*)(Obj,Sel,Obj,Obj))Message)(Lookup("FQXDockMotion"),
-        sel_registerName("prepareDock:inBar:"),proxy,bar);
-    objc_setAssociatedObject(bar,BottomCompact178Key,compact ? BoolBox(1) : (Obj)0,1);
+        sel_registerName(prepare),proxy,bar);
+    objc_setAssociatedObject(bar,BottomCompact178Key,shape ? Number(shape) : (Obj)0,1);
     if (FQDDiagnosticsEnabled()) {
         Obj record=O0(Lookup("NSMutableDictionary"),"dictionary");
         Put(record,"compact",BoolBox(compact));
@@ -8331,7 +8542,7 @@ static void BottomSetCompact178(Obj bar,B compact) {
 static Obj BottomDramaPage178R7(Obj bar) {
     Obj owner=Get(bar,"delegate"), page=Get(owner,"selectedViewController");
     B pureClean=Get(objc_getAssociatedObject(bar,DramaPureCleanOwner178R13Key),"anyObject")!=0;
-    if (!Enabled() || !BottomFlag178(2) || !BottomIsDrama178(owner) ||
+    if (!Enabled() || !BottomConfiguredShape() || !BottomIsDrama178(owner) ||
         Get(owner,"presentedViewController") || (!pureClean && !BottomVisible178(bar,Get(bar,"window")))) return 0;
     return page;
 }
@@ -8367,9 +8578,22 @@ static double BottomDramaOffsetY(Obj scroll) {
 static I BottomDramaPageAtOffset(double offset,double height) {
     return (I)(__builtin_fmax(0,offset)/height+0.5);
 }
+static Rect BottomTarget178R5(Obj bar,Rect base,U count,B compact);
 static void BottomDramaResetDrag(Obj scroll) {
+    Obj dock=objc_getAssociatedObject(scroll,BottomDragDockKey);
+    if (dock) {
+        V1(Lookup("FQXDockMotion"),"cancelScrollZoomTracking:",dock);
+        objc_setAssociatedObject(dock,BottomDragFeedKey,0,1);
+        objc_setAssociatedObject(scroll,BottomDragDockKey,0,1);
+    }
     objc_setAssociatedObject(scroll,BottomDragStart178R7Key,0,1);
     objc_setAssociatedObject(scroll,BottomDragReleasedKey,0,1);
+    objc_setAssociatedObject(scroll,BottomDragLastYKey,0,1);
+    objc_setAssociatedObject(scroll,BottomDragProgressKey,0,1);
+    objc_setAssociatedObject(scroll,BottomDragDirectionKey,0,1);
+    objc_setAssociatedObject(scroll,BottomDragExtremeKey,0,1);
+    objc_setAssociatedObject(scroll,BottomDragBeganCompactKey,0,1);
+    objc_setAssociatedObject(scroll,BottomDragLightLiftKey,0,1);
 }
 static void BottomDramaResolveDrag(Obj scroll) {
     Obj start=objc_getAssociatedObject(scroll,BottomDragReleasedKey);
@@ -8386,12 +8610,16 @@ static void BottomDramaResolveDrag(Obj scroll) {
     if (__builtin_fabs(offset-page*bounds.height)>1 ||
         (page==origin && (Flag(scroll,"isDragging") || Flag(scroll,"isDecelerating") ||
             Flag(scroll,"isScrollAnimating")))) return;
+    B lightLift=objc_getAssociatedObject(scroll,BottomDragLightLiftKey)!=0;
+    B tracked=objc_getAssociatedObject(scroll,BottomDragDirectionKey)!=0;
     BottomDramaResetDrag(scroll);
     const char *result;
     Obj bar=BottomDramaScrollBar(scroll,&result);
     if (bar) {
         result=page>origin ? "next-page" : page<origin ? "previous-page" : "same-page";
-        if (page>origin) BottomSetCompact178(bar,1);
+        if (!tracked && page>origin) BottomSetCompact178(bar,1);
+        else if (BottomConfiguredShape()==BottomDockZoom && ((!tracked && page<origin) || (page==origin && lightLift)))
+            BottomSetCompact178(bar,0);
     }
     BottomDramaDragLog("resolve",result,offset);
 }
@@ -8400,29 +8628,119 @@ static void BottomDramaDrag(Obj self,Sel cmd,Obj pan) {
     I state=((I(*)(Obj,Sel))Message)(pan,sel_registerName("state"));
     if (state==1) {
         BottomDramaResetDrag(self);
-        if (!Enabled() || !BottomFlag178(2)) return;
+        I mode=BottomConfiguredShape();
+        if (!Enabled() || !mode) return;
         double offset=BottomDramaOffsetY(self);
         const char *result;
         Obj bar=BottomDramaScrollBar(self,&result);
         if (bar) {
             if (!__builtin_isfinite(offset)) result="invalid-offset";
-            else if (BottomCompactActive178R7(bar)) result="already-compact";
+            else if (mode==BottomDockButton && BottomCompactActive178R7(bar)) result="already-compact";
             else {
                 result="tracking";
                 I page=BottomDramaPageAtOffset(offset,Bounds(self).height);
                 objc_setAssociatedObject(self,BottomDragStart178R7Key,Number(page),1);
+                if (mode==BottomDockZoom)
+                    objc_setAssociatedObject(self,BottomDragBeganCompactKey,BoolBox(BottomCompactActive178R7(bar)),1);
             }
         }
         BottomDramaDragLog("begin",result,offset);
-    } else if (state==3) {
-        Obj start=objc_getAssociatedObject(self,BottomDragStart178R7Key);
-        if (!start) return;
+    }
+    Obj start=objc_getAssociatedObject(self,BottomDragStart178R7Key);
+    if (!start) return;
+    const char *result;
+    Obj zoomStart=objc_getAssociatedObject(self,BottomDragBeganCompactKey);
+    B cancelled=state==4 || state==5;
+    if (zoomStart) {
+        Obj dock=objc_getAssociatedObject(self,BottomDragDockKey),motion=Lookup("FQXDockMotion");
+        Point delta=((Point(*)(Obj,Sel,Obj))Message)(pan,sel_registerName("translationInView:"),self);
+        // UIKit may have accumulated translation before it recognized the pan.
+        // Grab the displayed size here so that distance isn't applied in one frame.
+        if (state==1 && delta.y!=0)
+            objc_setAssociatedObject(self,BottomDragLastYKey,Number(delta.y),1);
+        Obj sample=objc_getAssociatedObject(self,BottomDragProgressKey);
+        double progress=Double(sample);
+        if (!dock && !cancelled && __builtin_fabs(delta.y)>__builtin_fabs(delta.x)) {
+            Obj bar=BottomDramaScrollBar(self,&result);
+            if (!bar || BottomConfiguredShape()!=BottomDockZoom) { BottomDramaResetDrag(self); return; }
+            dock=BottomWeakValue178(bar,BottomProxyBox178Key);
+            Obj stock=objc_getAssociatedObject(dock,BottomBaseFrame178Key);
+            Rect base=stock ? UnboxRect(stock) : Frame(dock);
+            U count=TabCount(objc_getAssociatedObject(dock,BottomButtons178Key));
+            if (!dock || !count || !BottomRect178(base)) { BottomDramaResetDrag(self); return; }
+            Rect expanded=BottomTarget178R5(bar,base,count,0),compact=BottomTarget178R5(bar,base,count,1);
+            progress=((double(*)(Obj,Sel,Obj,Rect,Rect))Message)(motion,
+                sel_registerName("beginScrollZoomTracking:expandedFrame:compactFrame:"),dock,expanded,compact);
+            objc_setAssociatedObject(self,BottomDragExtremeKey,objc_getAssociatedObject(self,BottomDragLastYKey),1);
+            objc_setAssociatedObject(self,BottomDragDockKey,dock,1);
+            BottomSetWeak178(dock,BottomDragFeedKey,self);
+        }
+        if (dock) {
+            // Integrate increments, even at the end stops. A finger reversal
+            // then immediately moves the Dock back without any dead travel.
+            double travel=BottomClamp178(Bounds(self).height*0.15,96,144);
+            Point velocity={0,0};
+            if (!cancelled) {
+                velocity=((Point(*)(Obj,Sel,Obj))Message)(pan,sel_registerName("velocityInView:"),self);
+                double slow=1-BottomClamp178(__builtin_fabs(velocity.y)/300.,0,1);
+                travel/=1+0.4*slow*slow;
+            }
+            double dy=delta.y-Double(objc_getAssociatedObject(self,BottomDragLastYKey));
+            if (!cancelled) {
+                double next=BottomClamp178(progress-dy/travel,0,1);
+                if (!sample || next!=progress) {
+                    // The last translation may arrive only on finger-up. Use it
+                    // for intent; let the spring cover it from the displayed size.
+                    if (state!=3)
+                        ((void(*)(Obj,Sel,Obj,double))Message)(motion,
+                            sel_registerName("updateScrollZoomTracking:progress:"),dock,next);
+                    objc_setAssociatedObject(self,BottomDragProgressKey,Number(next),1);
+                }
+                if (dy!=0) {
+                    objc_setAssociatedObject(self,BottomDragLastYKey,Number(delta.y),1);
+                    // Every increment is visible. Only the release destination
+                    // ignores sub-3pt jitter, measured in the pan's own points.
+                    Obj direction=objc_getAssociatedObject(self,BottomDragDirectionKey);
+                    double extreme=Double(objc_getAssociatedObject(self,BottomDragExtremeKey));
+                    double change=extreme-delta.y;
+                    B shrinking=change>0;
+                    if ((!direction && next==progress) ||
+                        (change!=0 && direction && Flag(direction,"boolValue")==shrinking)) {
+                        objc_setAssociatedObject(self,BottomDragExtremeKey,Number(delta.y),1);
+                    } else if (next!=progress && __builtin_fabs(change)>=3) {
+                        objc_setAssociatedObject(self,BottomDragDirectionKey,BoolBox(shrinking),1);
+                        objc_setAssociatedObject(self,BottomDragExtremeKey,Number(delta.y),1);
+                    }
+                }
+                progress=next;
+            }
+            if (state==3 || cancelled) {
+                Obj bar=BottomDramaScrollBar(self,&result);
+                if (!bar || Get(dock,"superview")!=bar || BottomConfiguredShape()!=BottomDockZoom) {
+                    BottomDramaResetDrag(self); return;
+                }
+                B compact=Flag(zoomStart,"boolValue");
+                if (!cancelled) {
+                    Obj direction=objc_getAssociatedObject(self,BottomDragDirectionKey);
+                    if (direction)
+                        compact=progress<=0 ? 0 : progress>=1 ? 1 : Flag(direction,"boolValue");
+                    if (compact && Flag(zoomStart,"boolValue") && delta.y<=-8 && delta.y>=-32 && progress==1)
+                        objc_setAssociatedObject(self,BottomDragLightLiftKey,BoolBox(1),1);
+                }
+                ((void(*)(Obj,Sel,Obj,B,double))Message)(motion,sel_registerName("finishScrollZoomTracking:compact:velocity:"),
+                    dock,compact,-velocity.y/travel);
+                objc_setAssociatedObject(dock,BottomDragFeedKey,0,1);
+                objc_setAssociatedObject(self,BottomDragDockKey,0,1);
+                BottomSetCompact178(bar,compact);
+            }
+        }
+    }
+    if (cancelled) { BottomDramaResetDrag(self); return; }
+    if (state==3) {
         objc_setAssociatedObject(self,BottomDragReleasedKey,start,1);
         objc_setAssociatedObject(self,BottomDragStart178R7Key,0,1);
         BottomDramaDragLog("end","waiting-for-page",BottomDramaOffsetY(self));
         BottomDramaResolveDrag(self);
-    } else if (state==4 || state==5) {
-        BottomDramaResetDrag(self);
     }
 }
 static void BottomDramaScrollWindow(Obj self,Sel cmd) {
@@ -8437,7 +8755,7 @@ static void BottomDramaScrollWindow(Obj self,Sel cmd) {
     ((void(*)(Obj,Sel,Obj,Sel))Message)(pan,sel_registerName("addTarget:action:"),self,
         sel_registerName("fqx_dramaScrollPan:"));
     objc_setAssociatedObject(self,BottomDragAttachedKey,BoolBox(1),1);
-    if (BottomFlag178(2)) BottomDramaDragLog("attach","native-pan",BottomDramaOffsetY(self));
+    if (BottomConfiguredShape()) BottomDramaDragLog("attach","native-pan",BottomDramaOffsetY(self));
 }
 static void BottomDramaScrollLayout(Obj self,Sel cmd) {
     ((void(*)(Obj,Sel))Original("FQVCollectionView","fqx_originalDramaScrollLayout"))(self,cmd);
@@ -8630,33 +8948,77 @@ static Rect BottomTarget178R5(Obj bar,Rect base,U count,B compact) {
     double high=__builtin_fmin(70,available.height-bottomGap);
     if (maximum<=0 || high<44) return base;
     double minimum=count*(icons ? 56 : 64)+8;
-    double width=compact ? __builtin_fmin(60,__builtin_fmin(maximum,high)) :
-        BottomClamp178(base.width*BottomValue178(11)*0.01,__builtin_fmin(minimum,maximum),maximum);
-    double height=compact ? width : BottomClamp178(base.height*BottomValue178(12)*0.01,
-        __builtin_fmin(48,high),high);
+    double width=BottomClamp178(base.width*BottomValue178(11)*0.01,__builtin_fmin(minimum,maximum),maximum);
+    double height=BottomClamp178(base.height*BottomValue178(12)*0.01,__builtin_fmin(48,high),high);
     double x=available.x+(available.width-width)*0.5;
-    if (compact) {
+    double y=BottomClamp178(base.y+base.height-height,available.y,bottom-height);
+    if (compact && BottomDockShape(bar)==BottomDockButton) {
+        width=__builtin_fmin(60,__builtin_fmin(maximum,high));
+        height=width;
+        x=available.x+(available.width-width)*0.5;
+        y=BottomClamp178(base.y+base.height-height,available.y,bottom-height);
         I position=BottomCompactPosition();
         if (position==BottomCompactLeft) x=__builtin_fmax(base.x,available.x+8);
         else if (position!=BottomCompactCenter)
             x=__builtin_fmin(base.x+base.width,available.x+available.width-8)-width;
+    } else if (compact) {
+        // Start from the same expanded rect the host actually uses, including custom sizing.
+        if (!BottomCustom178R5(0)) {
+            x=base.x; y=base.y; width=base.width; height=base.height;
+        }
+        double smallWidth=__builtin_fmin(width,__builtin_fmax(44*count,width*0.806));
+        double smallHeight=__builtin_fmin(height,__builtin_fmax(44,height*0.84));
+        x+=(width-smallWidth)*0.5;
+        y+=(height-smallHeight)*0.5;
+        width=smallWidth; height=smallHeight;
     }
     double scale=((double(*)(Obj,Sel))Message)(Get(Get(bar,"window"),"screen"),sel_registerName("scale"));
     if (scale<1) scale=((double(*)(Obj,Sel))Message)(Get(bar,"traitCollection"),sel_registerName("displayScale"));
-    return (Rect){BottomPixel178(x,scale),
-        BottomPixel178(BottomClamp178(base.y+base.height-height,available.y,
-            bottom-height),scale),BottomPixel178(width,scale),BottomPixel178(height,scale)};
+    return (Rect){BottomPixel178(x,scale),BottomPixel178(y,scale),
+        BottomPixel178(width,scale),BottomPixel178(height,scale)};
+}
+static Rect BottomDramaDockFrameInBar(Obj bar,Obj proxy) {
+    if (BottomCompactActive178R7(bar)) {
+        // Keep both playback controls at the expanded width during auto-collapse.
+        Obj base=objc_getAssociatedObject(proxy,BottomBaseFrame178Key);
+        U count=TabCount(objc_getAssociatedObject(proxy,BottomButtons178Key));
+        if (base && count) return BottomTarget178R5(bar,UnboxRect(base),count,0);
+    } else {
+        Obj motion=Lookup("FQXDockMotion");
+        if (Responds(motion,"renderedDockFrameForProxy:")) {
+            Rect rendered=((Rect(*)(Obj,Sel,Obj))Message)(motion,
+                sel_registerName("renderedDockFrameForProxy:"),proxy);
+            if (BottomRect178(rendered)) return rendered;
+        }
+    }
+    return Convert(proxy,Bounds(proxy),bar);
 }
 static Rect BottomDramaEpisodeDockFrame(Obj view) {
     if (!BottomFlag178(37)) return (Rect){0};
     Obj dock=BottomDramaCapsuleForView(view), parent=Get(view,"superview");
     if (!dock || !parent) return (Rect){0};
     Obj bar=Get(dock,"superview");
-    if (!BottomCompactActive178R7(bar)) return Convert(dock,Bounds(dock),parent);
-    Obj base=objc_getAssociatedObject(dock,BottomBaseFrame178Key);
-    if (!base) return (Rect){0};
-    U count=TabCount(objc_getAssociatedObject(dock,BottomButtons178Key));
-    return Convert(bar,BottomTarget178R5(bar,UnboxRect(base),count,0),parent);
+    return Convert(bar,BottomDramaDockFrameInBar(bar,dock),parent);
+}
+static void BottomPublishDramaGeometry(Obj bar,Obj proxy) {
+    Obj owner=Get(bar,"delegate");
+    Obj page=BottomIsDrama178(owner) ? Get(owner,"selectedViewController") : (Obj)0;
+    if (!page) {
+        BottomSetWeak178(bar,BottomDramaGeometryPageKey,0);
+        return;
+    }
+    Obj window=Get(bar,"window");
+    if (!window) return;
+    Rect frame=proxy && Enabled() && BottomFlag178(37) &&
+        !Get(owner,"presentedViewController") && BottomVisible178(proxy,window) ?
+        Convert(bar,BottomDramaDockFrameInBar(bar,proxy),window) : (Rect){0};
+    Obj previous=objc_getAssociatedObject(bar,BottomDramaGeometryKey);
+    if (BottomWeakValue178(bar,BottomDramaGeometryPageKey)==page && previous &&
+        BottomSameFrame178(UnboxRect(previous),frame)) return;
+    BottomSetWeak178(bar,BottomDramaGeometryPageKey,page);
+    objc_setAssociatedObject(bar,BottomDramaGeometryKey,RectBox(frame),1);
+    Obj motion=Lookup("FQXDockMotion");
+    if (Responds(motion,"invalidateDramaDockPage:")) V1(motion,"invalidateDramaDockPage:",page);
 }
 static void BottomRememberRect178R5(Obj view,const void *key,Rect rect) {
     Obj saved=objc_getAssociatedObject(view,key);
@@ -8905,20 +9267,27 @@ static void BottomSyncMotion178(Obj bar,Obj proxy,Obj buttons,Obj native,Obj len
 
 void FQHBottomPolish178R7(Obj proxy,Obj native,Obj lens) {
     if (lens) BottomSyncMotion178(0,proxy,0,native,lens);
+    Obj bar=BottomWeakValue178(proxy,BottomBarBox178Key);
+    if (bar) BottomPublishDramaGeometry(bar,proxy);
     Rect frame=Frame(proxy);
     Obj lastFrame=objc_getAssociatedObject(proxy,BottomVisualFrame178R7Key);
     Obj lastCompact=objc_getAssociatedObject(proxy,BottomVisualCompact178R7Key);
-    B compact=BottomCompactActive178R7(BottomWeakValue178(proxy,BottomBarBox178Key));
-    if (lastFrame && lastCompact && BoolProp(lastCompact,"boolValue")!=compact) {
-        Obj bar=BottomWeakValue178(proxy,BottomBarBox178Key);
-        Obj button=objc_getAssociatedObject(bar,BottomCompactButton178R7Key);
-        ((void(*)(Obj,Sel,Obj,Rect,B,Obj))Message)(Lookup("FQXDockMotion"),
-            sel_registerName("animateDock:fromFrame:compact:button:"),proxy,UnboxRect(lastFrame),compact,button);
+    I shape=BottomDockShape(bar),lastShape=(I)Double(lastCompact);
+    if (lastFrame && lastCompact && lastShape!=shape) {
+        Obj motion=Lookup("FQXDockMotion");
+        if (shape==BottomDockZoom || (shape==BottomDockExpanded && lastShape==BottomDockZoom)) {
+            ((void(*)(Obj,Sel,Obj,Rect,B))Message)(motion,
+                sel_registerName("animateDock:fromFrame:compact:"),proxy,UnboxRect(lastFrame),shape==BottomDockZoom);
+        } else {
+            Obj button=objc_getAssociatedObject(bar,BottomCompactButton178R7Key);
+            ((void(*)(Obj,Sel,Obj,Rect,B,Obj))Message)(motion,
+                sel_registerName("animateDock:fromFrame:compact:button:"),proxy,UnboxRect(lastFrame),shape==BottomDockButton,button);
+        }
     }
     if (!lastFrame || !SameRect(UnboxRect(lastFrame),frame))
         objc_setAssociatedObject(proxy,BottomVisualFrame178R7Key,RectBox(frame),1);
-    if (!lastCompact || BoolProp(lastCompact,"boolValue")!=compact)
-        objc_setAssociatedObject(proxy,BottomVisualCompact178R7Key,BoolBox(compact),1);
+    if (!lastCompact || lastShape!=shape)
+        objc_setAssociatedObject(proxy,BottomVisualCompact178R7Key,Number(shape),1);
     // The lifecycle installs the same adaptive Regular material for both
     // renderers. UIKit resolves the system palette against each page's traits.
     if (!Enabled() || !BottomFlag178(1)) return;
@@ -8966,7 +9335,10 @@ void FQHBottomPrepare(Obj bar,Obj proxy,Obj buttons) {
     objc_setAssociatedObject(proxy,BottomButtons178Key,buttons,1);
     V1(BottomBars178(),"addObject:",bar);
     Obj page=BottomDramaPage178R7(bar);
-    if (!page || BottomWeakValue178(bar,BottomSelectedBox178Key)!=page) {
+    if (!page || BottomWeakValue178(bar,BottomSelectedBox178Key)!=page ||
+        (BottomCompactActive178R7(bar) && BottomDockShape(bar)!=BottomConfiguredShape())) {
+        Obj feed=BottomWeakValue178(proxy,BottomDragFeedKey);
+        if (feed) BottomDramaResetDrag(feed);
         BottomSetCompact178(bar,0);
         BottomSetWeak178(bar,BottomSelectedBox178Key,page);
     }
@@ -9047,7 +9419,7 @@ static Obj BottomCompactButton178R7(Obj bar) {
     return button;
 }
 static void BottomCompactPresentation178R7(Obj bar,Obj proxy,Obj buttons,Obj native) {
-    B compact=BottomCompactActive178R7(bar);
+    B compact=BottomDockShape(bar)==BottomDockButton;
     Obj content=Get(proxy,"contentView"), overlay=0, button=0;
     if (compact) {
         button=BottomCompactButton178R7(bar);
@@ -9081,10 +9453,16 @@ void FQHBottomFinish(Obj bar,Obj proxy,Obj buttons,Obj native) {
     if (!Enabled()) { FQHBottomReset178(bar,proxy); return; }
     U count=TabCount(buttons);
     if (!count || count>8 || Get(proxy,"superview")!=bar) return;
-    B icons=Enabled() && BottomFlag178(1);
+    B zoom=BottomDockShape(bar)==BottomDockZoom;
+    B icons=BottomFlag178(1);
+    if (zoom) {
+        I display=((I(*)(Obj,Sel,Obj))Message)(BottomDefaults178(),sel_registerName("integerForKey:"),
+            Text("FanqieX.BottomDisplayMode.1"));
+        icons=display!=2;
+    }
     if (icons) BottomNativeTitles178R2(native);
     Obj items=Get(bar,"items");
-    double size=BottomValue178(14);
+    double size=BottomValue178(14)*(zoom && icons ? 0.90 : 1.0);
     I style=((I(*)(Obj,Sel))Message)(proxy,sel_registerName("overrideUserInterfaceStyle"));
     for (U i=0;i<count;++i) {
         Obj button=At(buttons,i);
@@ -9099,11 +9477,13 @@ void FQHBottomFinish(Obj bar,Obj proxy,Obj buttons,Obj native) {
         }
     }
     BottomCompactPresentation178R7(bar,proxy,buttons,native);
+    ((void(*)(Obj,Sel,Obj,B))Message)(Lookup("FQXDockMotion"),sel_registerName("setDock:compact:"),proxy,zoom);
     BottomSyncMotion178(bar,proxy,buttons,native,0);
     if (FQDDiagnosticsEnabled() && (icons || BottomValue178(11)!=100 || BottomValue178(12)!=100 ||
-        BottomFlag178(2))) {
+        BottomConfiguredShape())) {
         Obj record=O0(Lookup("NSMutableDictionary"),"dictionary");
         Put(record,"iconsOnly",BoolBox(icons)); Put(record,"autoCompact",BoolBox(BottomFlag178(2)));
+        Put(record,"scrollZoom",BoolBox(BottomFlag178(DramaDockZoomTag)));
         if (icons) Put(record,"titleSuppression",Text("controlStates178R2"));
         Put(record,"compact",BoolBox(BoolProp(objc_getAssociatedObject(bar,BottomCompact178Key),"boolValue")));
         Put(record,"frame",RectArray(Frame(proxy))); Put(record,"iconPointSize",Number(size));
@@ -9113,7 +9493,7 @@ void FQHBottomFinish(Obj bar,Obj proxy,Obj buttons,Obj native) {
         Put(record,"commentBlurPercent",Number(Double(O1(defaults,"objectForKey:",Text("FanqieX.CommentBlur.1")))));
         Put(record,"dramaHeaderBlurPercent",Number(Double(O1(defaults,"objectForKey:",Text("FanqieX.DramaHeaderBlur.1")))));
         Put(record,"renderer",Text(native ? "native" : "buttons"));
-        Put(record,"compactTrigger",Text("nativePanAndSettledOffset"));
+        Put(record,"compactTrigger",Text(BottomFlag178(2) ? "nativePanAndSettledOffset" : "nativePanDirectionAndSettledPage"));
         Obj previous=objc_getAssociatedObject(proxy,BottomLayoutLog178Key);
         if (!previous || !((B(*)(Obj,Sel,Obj))Message)(previous,sel_registerName("isEqual:"),record)) {
             FQDRecord("bottomAppearance178",record);
@@ -9122,11 +9502,15 @@ void FQHBottomFinish(Obj bar,Obj proxy,Obj buttons,Obj native) {
     }
 }
 void FQHBottomReset178(Obj bar,Obj proxy) {
+    Obj feed=BottomWeakValue178(proxy,BottomDragFeedKey);
+    if (feed) BottomDramaResetDrag(feed);
     BottomSyncMotion178(bar,proxy,0,0,0);
+    BottomPublishDramaGeometry(bar,0);
     BottomSetCompact178(bar,0);
     BottomSetWeak178(bar,BottomSelectedBox178Key,0);
     BottomCompactPresentation178R7(bar,proxy,0,0);
     objc_setAssociatedObject(bar,BottomCompactButton178R7Key,0,1);
+    ((void(*)(Obj,Sel,Obj,B))Message)(Lookup("FQXDockMotion"),sel_registerName("setDock:compact:"),proxy,0);
     Obj buttons=objc_getAssociatedObject(proxy,BottomButtons178Key);
     U count=TabCount(buttons);
     for (U i=0;i<count && i<8;++i) {
@@ -9146,9 +9530,14 @@ void FQHBottomReset178(Obj bar,Obj proxy) {
 static void BottomRefresh178(void) {
     Obj bars=Get(BottomBars178(),"allObjects");
     U count=TabCount(bars);
+    I mode=BottomConfiguredShape();
     for (U i=0;i<count;++i) {
         Obj bar=At(bars,i);
-        if (!BottomFlag178(2)) BottomSetCompact178(bar,0);
+        if (mode!=BottomDockZoom) {
+            Obj proxy=BottomWeakValue178(bar,BottomProxyBox178Key),feed=BottomWeakValue178(proxy,BottomDragFeedKey);
+            if (feed) BottomDramaResetDrag(feed);
+        }
+        if (BottomCompactActive178R7(bar) && BottomDockShape(bar)!=mode) BottomSetCompact178(bar,0);
         V0(bar,"setNeedsLayout");
     }
 }
@@ -9173,8 +9562,18 @@ void FQHBottomOptionChanged178(Obj self,Sel cmd,Obj sender) {
     if (tag==1 || tag==2 || tag>=21) {
         B value=BoolProp(sender,"isOn");
         changed=BottomFlag178(tag)!=value;
+        if (value && (tag==2 || tag==DramaDockZoomTag)) {
+            I other=tag==2 ? DramaDockZoomTag : 2;
+            if (BottomFlag178(other)) { SetDefault(BottomPreference178(other),0); changed=1; }
+        }
         if (changed || !O1(BottomDefaults178(),"objectForKey:",key)) SetDefault(key,value);
-        if (tag==2 && changed) SettingsUpdateCompactPosition(self);
+        if (tag==2 || tag==DramaDockZoomTag) {
+            if (changed) {
+                BottomRefresh178();
+                SettingsUpdateCompactPosition(self);
+            }
+            return;
+        }
         if (tag>=21) {
             if (tag>=DramaWatchTag && tag<=DramaComicTag) {
                 Obj rows=O1(DramaCategoryDefaults(),"objectForKey:",DramaCategoryListKey());
@@ -9234,13 +9633,14 @@ void FQHBottomOptionsReset178(Obj self,Sel cmd,Obj sender) {
         if (key) V1(defaults,"removeObjectForKey:",key);
     }
     V1(defaults,"removeObjectForKey:",BottomPreference178(37));
+    V1(defaults,"removeObjectForKey:",BottomPreference178(DramaDockZoomTag));
     V1(defaults,"removeObjectForKey:",Text(BottomCompactPositionKey));
     Obj controls=objc_getAssociatedObject(self,BottomSettingViews178Key);
     U count=TabCount(controls);
     for (U i=0;i<count;++i) {
         Obj control=At(controls,i);
         I tag=((I(*)(Obj,Sel))Message)(control,sel_registerName("tag"));
-        if (tag==37) {
+        if (tag==37 || tag==DramaDockZoomTag) {
             ((void(*)(Obj,Sel,B,B))Message)(control,sel_registerName("setOn:animated:"),0,1);
             continue;
         }
@@ -9281,6 +9681,7 @@ static void BottomSettingsSwitch178(Obj controller,Obj parent,double y,I tag,con
     V1(parent,"addSubview:",toggle);
     V1(objc_getAssociatedObject(controller,BottomSettingViews178Key),"addObject:",toggle);
     if (tag==2) objc_setAssociatedObject(controller,SettingsCompactSwitchKey,toggle,1);
+    if (tag==DramaDockZoomTag) objc_setAssociatedObject(controller,SettingsDockZoomSwitchKey,toggle,1);
     V0(toggle,"release");
 }
 static void BottomSettingsSlider178(Obj controller,Obj parent,double y,I tag,const char *title,float low,float high) {
@@ -9654,6 +10055,10 @@ static void SettingsUpdateCompactPosition(Obj owner) {
     B enabled=BottomFlag178(2);
     if (BoolProp(toggle,"isOn")!=enabled)
         ((void(*)(Obj,Sel,B,B))Message)(toggle,sel_registerName("setOn:animated:"),enabled,0);
+    Obj zoom=objc_getAssociatedObject(owner,SettingsDockZoomSwitchKey);
+    B zoomEnabled=BottomConfiguredShape()==BottomDockZoom;
+    if (BoolProp(zoom,"isOn")!=zoomEnabled)
+        ((void(*)(Obj,Sel,B,B))Message)(zoom,sel_registerName("setOn:animated:"),zoomEnabled,0);
     SettingsSearchChanged178R13(objc_getAssociatedObject(owner,ToggleObserverKey),0,search,Get(search,"text"));
 }
 
@@ -9836,6 +10241,7 @@ static void SettingsInstall178R13(Obj controller) {
     SettingsToggle178R13(group,controller,router,BottomHapticTag,0,"底栏点击震动",0);
     group=SettingsGroup178R13(header,"短剧播放");
     SettingsToggle178R13(group,controller,router,2,0,"短剧滚动自动收缩",0);
+    SettingsToggle178R13(group,controller,router,DramaDockZoomTag,0,"刷视频时自动缩放 Dock",0);
     Obj position=OptionsEntry178(group,router,(Rect){0,0,Bounds(group).width,48},
         "收缩位置  ›","收缩位置","fqx_openCompactPosition:");
     V1(position,"setAccessibilityIdentifier:",Text("短剧滚动自动收缩位置 左侧 居中 右侧"));
