@@ -306,10 +306,22 @@ static UIImage *ClearImageMatching(UIImage *source) {
 
 static CGFloat CurrentNaloiaScaleFactor(void) {
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-    id diaObj = [ud objectForKey:@"FanqieX.DramaActionDiameter.1"];
-    double rawDia = [diaObj respondsToSelector:@selector(doubleValue)] ? [diaObj doubleValue] : (double)FQXDramaActionDiameterDefault;
-    id outObj = [ud objectForKey:@"FanqieX.DramaOutlinePointSize.1"];
-    double rawOut = [outObj respondsToSelector:@selector(doubleValue)] ? [outObj doubleValue] : (double)FQXDramaOutlinePointDefault;
+    id diaPctObj = [ud objectForKey:@"FanqieX.DramaActionScalePercent.1"];
+    double rawDia = (double)FQXDramaActionDiameterDefault;
+    if ([diaPctObj respondsToSelector:@selector(doubleValue)]) {
+        rawDia = FQXDramaActionDiameterFromPercent([diaPctObj doubleValue]);
+    } else {
+        id diaObj = [ud objectForKey:@"FanqieX.DramaActionDiameter.1"];
+        if ([diaObj respondsToSelector:@selector(doubleValue)]) rawDia = [diaObj doubleValue];
+    }
+    id outPctObj = [ud objectForKey:@"FanqieX.DramaOutlineScalePercent.1"];
+    double rawOut = (double)FQXDramaOutlinePointDefault;
+    if ([outPctObj respondsToSelector:@selector(doubleValue)]) {
+        rawOut = FQXDramaOutlinePointFromPercent([outPctObj doubleValue]);
+    } else {
+        id outObj = [ud objectForKey:@"FanqieX.DramaOutlinePointSize.1"];
+        if ([outObj respondsToSelector:@selector(doubleValue)]) rawOut = [outObj doubleValue];
+    }
     id propObj = [ud objectForKey:@"FanqieX.DramaActionProportionalScale.1"];
     int prop = [propObj respondsToSelector:@selector(boolValue)] ? ([propObj boolValue] ? 1 : 0) : 1;
     FQXDramaActionScalePlan plan = FQXComputeDramaActionScalePlan(rawDia, rawOut, prop);

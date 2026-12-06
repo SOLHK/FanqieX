@@ -13,13 +13,13 @@ class Host747AdaptationContractTests(unittest.TestCase):
         self.diag_hub = (ROOT / "native" / "FanqieXDiagnosticsHub.m").read_text(encoding="utf-8")
         self.release_notes = (ROOT / "native" / "FanqieXReleaseNotes.h").read_text(encoding="utf-8")
 
-    def test_release_version_202beta2_registered(self) -> None:
-        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.02beta2")
-        self.assertIn('#define FQX_BUILD_VERSION "2.02beta2"', self.diag_hub)
-        self.assertIn('{@"2.02beta2",', self.release_notes)
-        self.assertIn('.if FQ_VERSION == 0x20202', (ROOT / "repair162" / "diagnostic_ui.s").read_text(encoding="utf-8"))
-        self.assertIn("name: Verify FanqieX 2.02beta2", (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8"))
-        self.assertIn("--version 2.02beta2", (ROOT / ".github" / "workflows" / "xcode27.yml").read_text(encoding="utf-8"))
+    def test_release_version_203_registered(self) -> None:
+        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.0.3")
+        self.assertIn('#define FQX_BUILD_VERSION "2.0.3"', self.diag_hub)
+        self.assertIn('{@"2.0.3",', self.release_notes)
+        self.assertIn('.if FQ_VERSION == 0x20300', (ROOT / "repair162" / "diagnostic_ui.s").read_text(encoding="utf-8"))
+        self.assertIn("name: Verify FanqieX 2.0.3", (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8"))
+        self.assertIn("--version 2.0.3", (ROOT / ".github" / "workflows" / "xcode27.yml").read_text(encoding="utf-8"))
 
     def test_747_kmp_cyberstudio_and_reader_pendant_hooks(self) -> None:
         for token in (

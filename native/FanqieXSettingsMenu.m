@@ -91,7 +91,14 @@ static NSString *const DramaEpisodeSheetBlurKey = @"FanqieX.DramaEpisodeSheetBlu
 static NSString *const DramaHeaderButtonScaleKey = @"FanqieX.DramaHeaderButtonScale.1";
 static NSString *const DramaActionDiameterKey = @"FanqieX.DramaActionDiameter.1";
 static NSString *const DramaOutlinePointSizeKey = @"FanqieX.DramaOutlinePointSize.1";
+static NSString *const DramaActionScalePercentKey = @"FanqieX.DramaActionScalePercent.1";
+static NSString *const DramaOutlineScalePercentKey = @"FanqieX.DramaOutlineScalePercent.1";
+static NSString *const BottomLengthPercentKey = @"FanqieX.BottomLengthPercent.1";
+static NSString *const BottomHeightPercentKey = @"FanqieX.BottomHeightPercent.1";
+static NSString *const BottomButtonWidthPercentKey = @"FanqieX.BottomButtonWidthPercent.1";
+static NSString *const BottomIconScalePercentKey = @"FanqieX.BottomIconScalePercent.1";
 static const char BlurSliderKey;
+static const char AppearancePercentProxyKey;
 static NSString *const BottomIconsOnlyLegacyKey = @"FanqieX.BottomIconsOnly.1";
 
 static NSString *FormatSliderValue(NSInteger value, NSString *unit) {
@@ -101,12 +108,166 @@ static NSString *FormatSliderValue(NSInteger value, NSString *unit) {
     return [NSString stringWithFormat:@"%ld%%", (long)value];
 }
 
+static NSString *AppearancePercentKeyForTag(NSInteger tag) {
+    switch (tag) {
+        case 11: return BottomLengthPercentKey;
+        case 12: return BottomHeightPercentKey;
+        case 13: return BottomButtonWidthPercentKey;
+        case 14: return BottomIconScalePercentKey;
+        default: return nil;
+    }
+}
+
+static NSInteger CurrentAppearancePercentForTag(NSInteger tag) {
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    NSString *pctKey = AppearancePercentKeyForTag(tag);
+    id pctObj = pctKey ? [ud objectForKey:pctKey] : nil;
+    if ([pctObj respondsToSelector:@selector(doubleValue)]) {
+        double v = [pctObj doubleValue];
+        if (isfinite(v)) {
+            NSInteger p = (NSInteger)llround(v);
+            if (p < FQXScalePercentMin) p = FQXScalePercentMin;
+            if (p > FQXScalePercentMax) p = FQXScalePercentMax;
+            return p;
+        }
+    }
+    if (tag == 11) {
+        id leg = [ud objectForKey:@"FanqieX.BottomLengthScale.1"];
+        return [leg respondsToSelector:@selector(doubleValue)]
+            ? (NSInteger)FQXValueToScalePercent([leg doubleValue], 50.0, 100.0, 100.0) : FQXScalePercentDefault;
+    }
+    if (tag == 12) {
+        id leg = [ud objectForKey:@"FanqieX.BottomHeightScale.1"];
+        return [leg respondsToSelector:@selector(doubleValue)]
+            ? (NSInteger)FQXValueToScalePercent([leg doubleValue], 80.0, 100.0, 125.0) : FQXScalePercentDefault;
+    }
+    if (tag == 13) {
+        id leg = [ud objectForKey:@"FanqieX.BottomButtonWidthScale.1"];
+        return [leg respondsToSelector:@selector(doubleValue)]
+            ? (NSInteger)FQXValueToScalePercent([leg doubleValue], 70.0, 100.0, 100.0) : FQXScalePercentDefault;
+    }
+    if (tag == 14) {
+        id leg = [ud objectForKey:@"FanqieX.BottomIconPointSize.1"];
+        return [leg respondsToSelector:@selector(doubleValue)]
+            ? (NSInteger)FQXValueToScalePercent([leg doubleValue], 12.0, 28.0, 36.0) : FQXScalePercentDefault;
+    }
+    return FQXScalePercentDefault;
+}
+
+static double MappedAppearancePhysicalValueForTag(NSInteger tag, NSInteger pct) {
+    switch (tag) {
+        case 11: return round(FQXDockLengthScaleFromPercent((double)pct));
+        case 12: return round(FQXDockHeightScaleFromPercent((double)pct));
+        case 13: return round(FQXDockButtonWidthScaleFromPercent((double)pct));
+        case 14: return round(FQXDockIconPointFromPercent((double)pct));
+        default: return 100.0;
+    }
+}
+
+@interface FQXAppearancePercentSliderProxy : NSObject
+@property(nonatomic, weak) UIViewController *ownerVC;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, UISlider *> *slidersByTag;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, UILabel *> *labelsByTag;
+- (void)attachSlider:(UISlider *)slider valueLabel:(UILabel *)label;
+- (void)syncAllSlidersFromDefaultsAnimated:(BOOL)animated;
+- (void)sliderChanged:(UISlider *)slider;
+@end
+
+@implementation FQXAppearancePercentSliderProxy
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _slidersByTag = [NSMutableDictionary dictionary];
+        _labelsByTag = [NSMutableDictionary dictionary];
+    }
+    return self;
+}
+
+- (void)attachSlider:(UISlider *)slider valueLabel:(UILabel *)label {
+    NSInteger tag = slider.tag;
+    if (tag < 11 || tag > 14) return;
+    NSNumber *key = @(tag);
+    self.slidersByTag[key] = slider;
+    if (label) self.labelsByTag[key] = label;
+    slider.minimumValue = (float)FQXScalePercentMin;
+    slider.maximumValue = (float)FQXScalePercentMax;
+    NSInteger pct = CurrentAppearancePercentForTag(tag);
+    [slider setValue:(float)pct animated:NO];
+    NSString *txt = [NSString stringWithFormat:@"%ld%%", (long)pct];
+    label.text = txt;
+    slider.accessibilityValue = txt;
+    SEL legacyAction = sel_registerName("fqx178_bottomOptionChanged:");
+    for (id target in slider.allTargets.allObjects) {
+        [slider removeTarget:target action:legacyAction forControlEvents:UIControlEventValueChanged];
+        [slider removeTarget:target action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
+    }
+    [slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
+}
+
+- (void)syncAllSlidersFromDefaultsAnimated:(BOOL)animated {
+    for (NSNumber *tagNum in self.slidersByTag.allKeys) {
+        NSInteger tag = tagNum.integerValue;
+        UISlider *slider = self.slidersByTag[tagNum];
+        UILabel *label = self.labelsByTag[tagNum];
+        NSInteger pct = CurrentAppearancePercentForTag(tag);
+        [slider setValue:(float)pct animated:animated];
+        NSString *txt = [NSString stringWithFormat:@"%ld%%", (long)pct];
+        label.text = txt;
+        slider.accessibilityValue = txt;
+    }
+}
+
+- (void)sliderChanged:(UISlider *)slider {
+    NSInteger tag = slider.tag;
+    NSString *pctKey = AppearancePercentKeyForTag(tag);
+    if (!pctKey.length) return;
+    double raw = slider.value;
+    NSInteger pct = isfinite(raw) ? (NSInteger)llround(raw) : FQXScalePercentDefault;
+    if (pct < FQXScalePercentMin) pct = FQXScalePercentMin;
+    if (pct > FQXScalePercentMax) pct = FQXScalePercentMax;
+    UILabel *label = self.labelsByTag[@(tag)];
+    NSString *txt = [NSString stringWithFormat:@"%ld%%", (long)pct];
+    label.text = txt;
+    slider.accessibilityValue = txt;
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    NSInteger prev = [ud objectForKey:pctKey] ? [ud integerForKey:pctKey] : -1;
+    if (prev == pct) return;
+    [ud setInteger:pct forKey:pctKey];
+
+    double physical = MappedAppearancePhysicalValueForTag(tag, pct);
+    UIViewController *owner = self.ownerVC;
+    SEL legacySel = sel_registerName("fqx178_bottomOptionChanged:");
+    if (owner && [owner respondsToSelector:legacySel]) {
+        UISlider *bridge = [[UISlider alloc] init];
+        bridge.tag = tag;
+        bridge.minimumValue = 0.0f;
+        bridge.maximumValue = 200.0f;
+        bridge.value = (float)physical;
+        ((void (*)(id, SEL, id))objc_msgSend)(owner, legacySel, bridge);
+    }
+    if (tag == 14) {
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshSel = sel_registerName("refreshDockAppearance");
+        if ([dockMotion respondsToSelector:refreshSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshSel);
+        }
+    }
+}
+@end
+
 static void FQXTrimMovedDramaRightRailFromAppearanceVC(UIViewController *vc) {
     if (![vc isKindOfClass:UIViewController.class] || !vc.isViewLoaded) return;
     UIView *root = vc.viewIfLoaded;
     if (!root) return;
     static const CGFloat kMovedSectionCutY = 868.0;
     static const CGFloat kTrimmedContentHeight = 872.0;
+    FQXAppearancePercentSliderProxy *proxy = objc_getAssociatedObject(vc, &AppearancePercentProxyKey);
+    BOOL needAttachSliders = (proxy == nil);
+    if (!proxy) {
+        proxy = [FQXAppearancePercentSliderProxy new];
+        proxy.ownerVC = vc;
+        objc_setAssociatedObject(vc, &AppearancePercentProxyKey, proxy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     for (UIView *sub in root.subviews) {
         if (![sub isKindOfClass:UIScrollView.class]) continue;
         UIScrollView *scroll = (UIScrollView *)sub;
@@ -120,6 +281,20 @@ static void FQXTrimMovedDramaRightRailFromAppearanceVC(UIViewController *vc) {
                     child.isAccessibilityElement = NO;
                     child.accessibilityElementsHidden = YES;
                     foundMoved = YES;
+                } else if (needAttachSliders && [child isKindOfClass:UISlider.class] &&
+                           child.tag >= 11 && child.tag <= 14) {
+                    UISlider *sl = (UISlider *)child;
+                    UILabel *valLbl = nil;
+                    CGFloat expectedLabelY = CGRectGetMinY(sl.frame) - 29.0;
+                    for (UIView *cand in content.subviews) {
+                        if ([cand isKindOfClass:UILabel.class] &&
+                            ((UILabel *)cand).textAlignment == NSTextAlignmentRight &&
+                            fabs(CGRectGetMinY(cand.frame) - expectedLabelY) < 6.0) {
+                            valLbl = (UILabel *)cand;
+                            break;
+                        }
+                    }
+                    [proxy attachSlider:sl valueLabel:valLbl];
                 }
             }
             if (foundMoved || CGRectGetHeight(content.frame) > kTrimmedContentHeight + 4.0) {
@@ -148,6 +323,27 @@ static void FQXEnsureAppearanceVCTrimmedHook(void) {
     if (!FQXInstallOwnedHook(cls, layoutSel, NO, "v16@0:8", hookLayout, &origLayout)) {
         imp_removeBlock(hookLayout);
         gFQXAppearanceVCTrimHooked = NO;
+        return;
+    }
+    SEL resetSel = sel_registerName("fqx178_resetBottom:");
+    __block IMP origReset = NULL;
+    IMP hookReset = imp_implementationWithBlock(^(UIViewController *selfVC, id sender) {
+        NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+        [ud removeObjectForKey:BottomLengthPercentKey];
+        [ud removeObjectForKey:BottomHeightPercentKey];
+        [ud removeObjectForKey:BottomButtonWidthPercentKey];
+        [ud removeObjectForKey:BottomIconScalePercentKey];
+        if (origReset) ((void (*)(id, SEL, id))origReset)(selfVC, resetSel, sender);
+        FQXAppearancePercentSliderProxy *proxy = objc_getAssociatedObject(selfVC, &AppearancePercentProxyKey);
+        [proxy syncAllSlidersFromDefaultsAnimated:YES];
+        Class dockMotion = objc_lookUpClass("FQXDockMotion");
+        SEL refreshSel = sel_registerName("refreshDockAppearance");
+        if ([dockMotion respondsToSelector:refreshSel]) {
+            ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshSel);
+        }
+    });
+    if (!FQXInstallOwnedHook(cls, resetSel, NO, "v24@0:8@16", hookReset, &origReset)) {
+        imp_removeBlock(hookReset);
     }
 }
 
@@ -709,29 +905,6 @@ static void AddScaleSliderRow(FQXSettingsMenu *menu,
     [menu.catalog addObject:row];
 }
 
-static void AddPointSizeSliderRow(FQXSettingsMenu *menu,
-                                  NSString *route,
-                                  NSString *title,
-                                  NSString *key,
-                                  NSInteger minVal,
-                                  NSInteger maxVal,
-                                  NSInteger defVal,
-                                  BOOL hiddenFromSearch,
-                                  NSString *keywords) {
-    FQXSettingRow *row = [FQXSettingRow new];
-    row.title = title;
-    row.path = route;
-    row.hiddenFromSearch = hiddenFromSearch;
-    row.keywords = keywords ?: @"大小 尺寸 缩放 按钮 图标 自定义";
-    row.blurKey = key;
-    row.sliderUnit = @"pt";
-    row.sliderMin = minVal;
-    row.sliderMax = maxVal;
-    row.sliderDefault = defVal;
-    row.height = 82;
-    [menu.catalog addObject:row];
-}
-
 static void AddShareStyleRows(FQXSettingsMenu *menu, NSString *route, BOOL hiddenFromSearch, BOOL includeBlur) {
     FQXSettingRow *shareRow = [FQXSettingRow new];
     shareRow.title = @"分享页面材质";
@@ -1035,8 +1208,8 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     AddShareStyleRows(menu, @"阅读/阅读设置", YES, NO);
     // Keep Short Drama top-bar & button appearance controls directly on the top-level "短剧" page for instant access.
     AddDramaTopStyleRows(menu, @"短剧", NO);
-    NSString *topSizeKeywords = @"顶部按钮大小 顶部按钮自定义大小 顶部按钮 顶部分类 顶部胶囊 顶栏 大小 尺寸 缩放 比例 搜索按钮 短剧 推荐 看剧 漫剧 自定义";
-    AddScaleSliderRow(menu, @"短剧", @"顶部按钮大小", DramaHeaderButtonScaleKey, 70, 130, 100, NO, topSizeKeywords);
+    NSString *topSizeKeywords = @"顶部按钮大小 顶部按钮自定义大小 顶部按钮 顶部分类 顶部胶囊 顶栏 大小 尺寸 缩放 比例 百分比 搜索按钮 短剧 推荐 看剧 漫剧 自定义";
+    AddScaleSliderRow(menu, @"短剧", @"顶部按钮大小", DramaHeaderButtonScaleKey, FQXScalePercentMin, FQXScalePercentMax, FQXScalePercentDefault, NO, topSizeKeywords);
     AddBlurRow(menu, @"短剧", @"短剧顶部按钮模糊程度", @"FanqieX.DramaHeaderBlur.1");
     AddPlaybackOptionsStyleRows(menu, @"短剧", NO);
     AddDramaEpisodeSheetStyleRows(menu, @"短剧", NO);
@@ -1051,24 +1224,24 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     albumTitle.height = 52;
     [menu.catalog addObject:albumTitle];
 
-    AddPointSizeSliderRow(menu,
-                          @"短剧/右侧互动按钮",
-                          @"短剧右侧互动按钮大小",
-                          DramaActionDiameterKey,
-                          FQXDramaActionDiameterMin,
-                          FQXDramaActionDiameterMax,
-                          FQXDramaActionDiameterDefault,
-                          NO,
-                          @"短剧 漫剧 右侧 互动 互动按钮 右侧互动区 按钮大小 尺寸 缩小 放大 点赞 收藏 评论 分享 Naloia pt");
-    AddPointSizeSliderRow(menu,
-                          @"短剧/右侧互动按钮",
-                          @"短剧空心图标大小",
-                          DramaOutlinePointSizeKey,
-                          FQXDramaOutlinePointMin,
-                          FQXDramaOutlinePointMax,
-                          FQXDramaOutlinePointDefault,
-                          NO,
-                          @"短剧 漫剧 右侧 互动 空心 空心图标 图标大小 尺寸 缩小 放大 Naloia pt");
+    AddScaleSliderRow(menu,
+                      @"短剧/右侧互动按钮",
+                      @"短剧右侧互动按钮大小",
+                      DramaActionScalePercentKey,
+                      FQXScalePercentMin,
+                      FQXScalePercentMax,
+                      FQXScalePercentDefault,
+                      NO,
+                      @"短剧 漫剧 右侧 互动 互动按钮 右侧互动区 按钮大小 尺寸 缩小 放大 百分比 点赞 收藏 评论 分享 Naloia");
+    AddScaleSliderRow(menu,
+                      @"短剧/右侧互动按钮",
+                      @"短剧空心图标大小",
+                      DramaOutlineScalePercentKey,
+                      FQXScalePercentMin,
+                      FQXScalePercentMax,
+                      FQXScalePercentDefault,
+                      NO,
+                      @"短剧 漫剧 右侧 互动 空心 空心图标 图标大小 尺寸 缩小 放大 百分比 Naloia");
     NSUInteger dramaProportionalInsertIndex = menu.catalog.count;
 
     NSArray<NSString *> *actionIcons = @[@"收藏图标", @"评论图标", @"点赞图标", @"分享图标"];
@@ -1123,7 +1296,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
                @"FanqieX.DramaHideTitleEntry.1", @"FanqieX.DramaHideSeriesTag.1",
                @"FanqieX.DramaHideTitleBadge.1", @"FanqieX.DramaHideGenreTags.1",
                @"FanqieX.DramaHideEpisodeAdaptations.1", @"FanqieX.DramaHideEpisodeSameSeries.1", @"FanqieX.DramaHideEpisodeRecommend.1",
-               @"FanqieX.DramaShowDanmakuButton.1"] containsObject:option[@"key"]])
+               @"FanqieX.DramaShowDanmakuButton.1", @"FanqieX.DramaShowProgressDot.1"] containsObject:option[@"key"]])
             row.path = @"短剧/页面内容";
         if ([option[@"key"] isEqualToString:@"FanqieX.GlassDarkTint.1"])
             row.path = @"外观/玻璃与尺寸";
@@ -1162,6 +1335,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             @"FanqieX.DramaAutoplay.1":@"短剧 自动播放 进入播放 暂停 视频",
             @"FanqieX.DramaUnlockDanmaku.1":@"短剧 漫剧 动态漫 弹幕 弹幕开关 弹幕设置 弹幕按钮 解锁 开启 显示 长按倍速面板",
             @"FanqieX.DramaShowDanmakuButton.1":@"短剧 漫剧 动态漫 左下角 弹幕 弹幕按钮 弹 按钮 显示 隐藏 关闭 开关",
+            @"FanqieX.DramaShowProgressDot.1":@"短剧 漫剧 进度条 小白点 白点 圆点 进度点 滑块 拖拽点 隐藏 显示 关闭 开关",
             @"FanqieX.AudioLiquidGlass.1":@"听书 液态玻璃 听书液态玻璃 液态玻璃听书 听书按钮 朗读液态玻璃 听书界面 朗读界面 原版默认 玻璃 外观",
             @"FanqieX.AudioRecommendations.1":@"听书 智能朗读 朗读页 听书页 底部推荐 推荐内容 猜你喜欢 瀑布流 移除",
             @"FanqieX.AudioControlIconsOnly.1":@"听书 隐藏文字 仅图标 纯图标 语速 下载 章评 目录 定时",
@@ -1614,8 +1788,26 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
         if (!storedObj && [row.blurKey isEqualToString:AudioSheetBlurKey]) {
             storedObj = [NSUserDefaults.standardUserDefaults objectForKey:AudioMoreBlurKey];
         }
-        NSInteger storedVal = (storedObj && [storedObj respondsToSelector:@selector(integerValue)])
-            ? [storedObj integerValue] : defV;
+        NSInteger storedVal = defV;
+        if (storedObj && [storedObj respondsToSelector:@selector(integerValue)]) {
+            storedVal = [storedObj integerValue];
+        } else if ([row.blurKey isEqualToString:DramaActionScalePercentKey]) {
+            id legDia = [NSUserDefaults.standardUserDefaults objectForKey:DramaActionDiameterKey];
+            if ([legDia respondsToSelector:@selector(doubleValue)]) {
+                storedVal = (NSInteger)FQXValueToScalePercent([legDia doubleValue],
+                                                              (double)FQXDramaActionDiameterMin,
+                                                              (double)FQXDramaActionDiameterDefault,
+                                                              (double)FQXDramaActionDiameterMax);
+            }
+        } else if ([row.blurKey isEqualToString:DramaOutlineScalePercentKey]) {
+            id legOut = [NSUserDefaults.standardUserDefaults objectForKey:DramaOutlinePointSizeKey];
+            if ([legOut respondsToSelector:@selector(doubleValue)]) {
+                storedVal = (NSInteger)FQXValueToScalePercent([legOut doubleValue],
+                                                              (double)FQXDramaOutlinePointMin,
+                                                              (double)FQXDramaOutlinePointDefault,
+                                                              (double)FQXDramaOutlinePointMax);
+            }
+        }
         slider.minimumValue = (float)minV;
         slider.maximumValue = (float)maxV;
         slider.continuous = ![row.blurKey isEqualToString:@"FanqieX.AudioButtonBlur.1"];
@@ -1875,6 +2067,12 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     [defaults setInteger:strength forKey:key];
     if ([key isEqualToString:AudioSheetBlurKey]) {
         [defaults setInteger:strength forKey:AudioMoreBlurKey];
+    } else if ([key isEqualToString:DramaActionScalePercentKey]) {
+        [defaults setInteger:(NSInteger)llround(FQXDramaActionDiameterFromPercent((double)strength))
+                      forKey:DramaActionDiameterKey];
+    } else if ([key isEqualToString:DramaOutlineScalePercentKey]) {
+        [defaults setInteger:(NSInteger)llround(FQXDramaOutlinePointFromPercent((double)strength))
+                      forKey:DramaOutlinePointSizeKey];
     }
     Class cleanup = objc_lookUpClass("FQXCleanup");
     SEL refresh = sel_registerName("refreshForKey:");
@@ -1930,6 +2128,10 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
                 NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
                 [ud removeObjectForKey:DockCollapseModeKey];
                 [ud removeObjectForKey:DockSiriaiHideLineKey];
+                [ud removeObjectForKey:BottomLengthPercentKey];
+                [ud removeObjectForKey:BottomHeightPercentKey];
+                [ud removeObjectForKey:BottomButtonWidthPercentKey];
+                [ud removeObjectForKey:BottomIconScalePercentKey];
                 Class cleanup = objc_lookUpClass("FQXCleanup");
                 SEL refreshSel = sel_registerName("refreshForKey:");
                 if ([cleanup respondsToSelector:refreshSel]) {

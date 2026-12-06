@@ -96,12 +96,22 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
 
     def test_drama_right_rail_smaller_scale_proportional_and_menu_relocation(self) -> None:
         naloia = (ROOT / "native" / "FanqieXNaloia.m").read_text(encoding="utf-8")
-        self.assertIn("FQXDramaActionDiameterMin = 20", self.policy)
-        self.assertIn("FQXDramaOutlinePointMin = 14", self.policy)
-        self.assertIn("FQXComputeDramaActionScalePlan", self.policy)
+        for sym in (
+            "FQXScalePercentMin = 0",
+            "FQXScalePercentDefault = 100",
+            "FQXScalePercentMax = 200",
+            "FQXDramaActionDiameterMin = 16",
+            "FQXDramaOutlinePointMin = 12",
+            "FQXComputeDramaActionScalePlan",
+            "FQXProgressSafeBottomInWindow",
+            "FQXIsDramaProgressDotCandidateSpec",
+        ):
+            with self.subTest(policy_sym=sym):
+                self.assertIn(sym, self.policy)
 
         self.assertIn("CurrentNaloiaScaleFactor", naloia)
         self.assertIn("+ (void)refreshArtworkScale", naloia)
+        self.assertIn("FanqieX.DramaActionScalePercent.1", naloia)
         self.assertNotIn("@available", naloia)
 
         for token in (
@@ -109,6 +119,13 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
             "FQXResetDramaActionTransformsBeforeLayout",
             "DramaActionOutlineSymStateKey",
             "+ (void)refreshDramaActionScale",
+            "+ (void)refreshDramaProgressDot",
+            "FQXProgressSafeBottomInWindow",
+            "FQXHitTestShiftedDramaProgressControl",
+            "HookVPlayerSeriesLayoutForSeriesPill",
+            "FQXSyncDramaProgressDotForRail",
+            "FQXRefreshAllDramaProgressDots",
+            "DramaShowProgressDotPrefKey",
             "dramaOutlinePointSize",
             "dramaActionProportionalScale",
         ):
@@ -119,12 +136,19 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
             'X(DramaActionProportionalScale, "DramaActionProportionalScale", "图标与数字跟随按钮等比例缩小", "dramaActions", YES)',
             self.cleanup,
         )
+        self.assertIn(
+            'X(DramaShowProgressDot, "DramaShowProgressDot", "显示短剧进度条小白点", "drama", YES)',
+            self.cleanup,
+        )
         self.assertIn("CurrentDramaActionScalePlan", self.cleanup)
         self.assertIn("ReflowAllDramaRightInteractionRails", self.cleanup)
         self.assertIn("refreshDramaActionScale", self.cleanup)
+        self.assertIn("refreshDramaProgressDot", self.cleanup)
 
         for token in (
-            "AddPointSizeSliderRow",
+            "DramaActionScalePercentKey",
+            "DramaOutlineScalePercentKey",
+            "FQXAppearancePercentSliderProxy",
             '@"短剧/右侧互动按钮"',
             '@"短剧右侧互动按钮大小"',
             '@"短剧空心图标大小"',
@@ -132,13 +156,24 @@ class MineRedDotsDramaButtonsEpisodeSheetContractTests(unittest.TestCase):
             "FQXTrimMovedDramaRightRailFromAppearanceVC",
             "FQXEnsureAppearanceVCTrimmedHook",
             '"FanqieX.DramaActionProportionalScale.1"',
+            '"FanqieX.DramaShowProgressDot.1"',
         ):
             with self.subTest(menu_token=token):
                 self.assertIn(token, self.menu)
 
-        self.assertIn('"FanqieX.DramaActionProportionalScale.1": @YES', self.backup)
-        self.assertIn('"FanqieX.DramaActionDiameter.1": @[@20, @54]', self.backup)
-        self.assertIn('"FanqieX.DramaOutlinePointSize.1": @[@14, @42]', self.backup)
+        for backup_line in (
+            '"FanqieX.DramaActionProportionalScale.1": @YES',
+            '"FanqieX.DramaShowProgressDot.1": @YES',
+            '"FanqieX.DramaActionScalePercent.1": @100',
+            '"FanqieX.DramaOutlineScalePercent.1": @100',
+            '"FanqieX.BottomIconScalePercent.1": @100',
+            '"FanqieX.DramaHeaderButtonScale.1": @[@0, @200]',
+            '"FanqieX.DramaActionScalePercent.1": @[@0, @200]',
+            '"FanqieX.DramaOutlineScalePercent.1": @[@0, @200]',
+            '"FanqieX.BottomIconScalePercent.1": @[@0, @200]',
+        ):
+            with self.subTest(backup_line=backup_line):
+                self.assertIn(backup_line, self.backup)
 
     def test_no_at_available_introduced_and_aligned_glass_untouched(self) -> None:
         for rel in (

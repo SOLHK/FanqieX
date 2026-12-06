@@ -970,6 +970,11 @@ typedef struct {
     double finalBottomGap;
 } FQXDramaProgressDockLayout;
 
+static inline double FQXProgressSafeBottomInWindow(double winMaxY, double safeAreaBottom) {
+    double margin = (isfinite(safeAreaBottom) && safeAreaBottom > 0.0) ? fmax(safeAreaBottom * 0.55, 16.0) : 16.0;
+    return winMaxY - margin;
+}
+
 static inline FQXDramaProgressDockLayout FQXSolveDramaProgressDockLayout(double trackTop,
                                                                          double trackBottom,
                                                                          double dockTop,
@@ -990,7 +995,7 @@ static inline FQXDramaProgressDockLayout FQXSolveDramaProgressDockLayout(double 
     double targetTrackBottom = effectiveDockTop - FQXProgressDockGap;
     double progressShiftY = targetTrackBottom - trackBottom;
     if (progressShiftY < -48.0) progressShiftY = -48.0;
-    if (progressShiftY > 72.0) progressShiftY = 72.0;
+    if (progressShiftY > 96.0) progressShiftY = 96.0;
 
     double finalTrackTop = trackTop + progressShiftY;
     double finalTrackBottom = trackBottom + progressShiftY;
@@ -1001,7 +1006,7 @@ static inline FQXDramaProgressDockLayout FQXSolveDramaProgressDockLayout(double 
         double targetUpperBottom = finalTrackTop - FQXProgressDockGap;
         upperShiftY = targetUpperBottom - upperBottom;
         if (upperShiftY < -48.0) upperShiftY = -48.0;
-        if (upperShiftY > 72.0) upperShiftY = 72.0;
+        if (upperShiftY > 96.0) upperShiftY = 96.0;
         finalTopGap = finalTrackTop - (upperBottom + upperShiftY);
     } else {
         upperShiftY = progressShiftY;
@@ -1307,19 +1312,99 @@ static inline int FQXIsDramaDetailGlassBackingCandidateSpec(int isSameAsOwner,
     return (isVisualEffectView || isAlignedGlassButton || isHiddenNonInteractiveEmptyButton) ? 1 : 0;
 }
 
-/* Short Drama Right-Rail Interaction Action Scaling Policy:
-   - Expands DramaActionDiameter range from 36..54 pt down to 20..54 pt (default 50 pt).
-   - Expands DramaOutlinePointSize range from 26..42 pt down to 14..42 pt (default 36 pt).
-   - Supports optional proportional scaling of icons (Native, Outline, Naloia), count labels,
-     and vertical rail spacing via DramaActionProportionalScale. */
+/* Unified 0%..200% (default 100%) size/scale slider mapping:
+   - Maps 0% -> minVal, 100% -> defaultVal (exact native default), 200% -> maxVal.
+   - Provides inverse conversion so legacy pt / narrow-range values migrate cleanly without visual jump. */
 enum {
-    FQXDramaActionDiameterMin = 20,
-    FQXDramaActionDiameterMax = 54,
+    FQXScalePercentMin = 0,
+    FQXScalePercentDefault = 100,
+    FQXScalePercentMax = 200,
+    FQXDramaActionDiameterMin = 16,
+    FQXDramaActionDiameterMax = 80,
     FQXDramaActionDiameterDefault = 50,
-    FQXDramaOutlinePointMin = 14,
-    FQXDramaOutlinePointMax = 42,
+    FQXDramaOutlinePointMin = 12,
+    FQXDramaOutlinePointMax = 60,
     FQXDramaOutlinePointDefault = 36,
 };
+
+static inline double FQXScalePercentToValue(double pct, double minVal, double defaultVal, double maxVal) {
+    if (!isfinite(pct)) return defaultVal;
+    if (pct < 0.0) pct = 0.0;
+    if (pct > 200.0) pct = 200.0;
+    if (pct <= 100.0) {
+        return minVal + (pct / 100.0) * (defaultVal - minVal);
+    }
+    return defaultVal + ((pct - 100.0) / 100.0) * (maxVal - defaultVal);
+}
+
+static inline int FQXValueToScalePercent(double val, double minVal, double defaultVal, double maxVal) {
+    if (!isfinite(val)) return FQXScalePercentDefault;
+    if (val <= minVal) return FQXScalePercentMin;
+    if (val >= maxVal) return FQXScalePercentMax;
+    double p = (val <= defaultVal)
+        ? ((defaultVal > minVal) ? ((val - minVal) / (defaultVal - minVal)) * 100.0 : 100.0)
+        : ((maxVal > defaultVal) ? 100.0 + ((val - defaultVal) / (maxVal - defaultVal)) * 100.0 : 100.0);
+    int r = (int)llround(p);
+    if (r < FQXScalePercentMin) r = FQXScalePercentMin;
+    if (r > FQXScalePercentMax) r = FQXScalePercentMax;
+    return r;
+}
+
+static inline double FQXDramaActionDiameterFromPercent(double pct) {
+    return FQXScalePercentToValue(pct,
+                                  (double)FQXDramaActionDiameterMin,
+                                  (double)FQXDramaActionDiameterDefault,
+                                  (double)FQXDramaActionDiameterMax);
+}
+
+static inline double FQXDramaOutlinePointFromPercent(double pct) {
+    return FQXScalePercentToValue(pct,
+                                  (double)FQXDramaOutlinePointMin,
+                                  (double)FQXDramaOutlinePointDefault,
+                                  (double)FQXDramaOutlinePointMax);
+}
+
+static inline double FQXDramaHeaderScaleFromPercent(double pct) {
+    return FQXScalePercentToValue(pct, 55.0, 100.0, 145.0);
+}
+
+static inline double FQXDockIconPointFromPercent(double pct) {
+    return FQXScalePercentToValue(pct, 12.0, 28.0, 36.0);
+}
+
+static inline double FQXDockLengthScaleFromPercent(double pct) {
+    return FQXScalePercentToValue(pct, 50.0, 100.0, 100.0);
+}
+
+static inline double FQXDockHeightScaleFromPercent(double pct) {
+    return FQXScalePercentToValue(pct, 80.0, 100.0, 125.0);
+}
+
+static inline double FQXDockButtonWidthScaleFromPercent(double pct) {
+    return FQXScalePercentToValue(pct, 70.0, 100.0, 100.0);
+}
+
+/* Short Drama Progress Bar White Thumb Dot Matcher:
+   Distinguishes the circular thumb dot (taller than track, near-square) from the horizontal track & fill bar. */
+static inline int FQXIsDramaProgressDotCandidateSpec(double width,
+                                                     double height,
+                                                     double trackHeight,
+                                                     double cornerRadius,
+                                                     int isImageView,
+                                                     int matchedByIvar) {
+    if (matchedByIvar) return 1;
+    if (!isfinite(width) || !isfinite(height) || width < 2.0 || height < 2.0) return 0;
+    if (width > 24.0 || height > 24.0) return 0;
+    double diff = fabs(width - height);
+    double minDim = fmin(width, height);
+    double maxDim = fmax(width, height);
+    if (diff > 3.5 && (minDim <= 0.0 || (maxDim / minDim) > 1.38)) return 0;
+    double effTrackH = (isfinite(trackHeight) && trackHeight > 0.5) ? trackHeight : 2.0;
+    if (height <= effTrackH + 0.5 && !isImageView) return 0;
+    if (isImageView) return 1;
+    if (isfinite(cornerRadius) && cornerRadius >= minDim * 0.30) return 1;
+    return 0;
+}
 
 typedef struct {
     double diameter;
@@ -1356,26 +1441,26 @@ static inline FQXDramaActionScalePlan FQXComputeDramaActionScalePlan(double rawD
     plan.proportionalScale = proportionalScale ? 1 : 0;
 
     /* Native icons: AlignedGlass clamps diameter to [36, 54], so apply extra scale below 36pt
-       so the native icon always fits seamlessly down to 20pt with zero jump at 36pt. */
-    plan.nativeGlyphExtraScale = (d < 36.0) ? (d / alignedNativeDia) : 1.0;
+       and above 54pt so the native icon scales continuously across 0%..200% (16..80pt). */
+    plan.nativeGlyphExtraScale = (d < 36.0 || d > 54.0) ? (d / alignedNativeDia) : 1.0;
 
     if (plan.proportionalScale) {
         plan.naloiaCanvasScale = ratio;
         double desiredOutline = (double)FQXDramaOutlinePointDefault * ratio;
         plan.outlineExtraScale = desiredOutline / alignedOutlinePt;
         if (fabs(ratio - 1.0) > 0.005) {
-            plan.countLabelScale = fmax(0.58, fmin(1.08, ratio));
+            plan.countLabelScale = fmax(0.55, fmin(1.45, ratio));
             plan.countLabelOffsetY = (ratio < 1.0)
                 ? -((1.0 - ratio) * 7.5)
-                : ((ratio - 1.0) * 2.5);
+                : ((ratio - 1.0) * 4.5);
         } else {
             plan.countLabelScale = 1.0;
             plan.countLabelOffsetY = 0.0;
         }
-        plan.railPitchCompactFactor = (ratio < 1.0) ? fmax(0.62, ratio) : 1.0;
+        plan.railPitchCompactFactor = (ratio < 1.0) ? fmax(0.60, ratio) : 1.0;
     } else {
         plan.naloiaCanvasScale = opt / (double)FQXDramaOutlinePointDefault;
-        plan.outlineExtraScale = (opt < 26.0) ? (opt / alignedOutlinePt) : 1.0;
+        plan.outlineExtraScale = (opt < 26.0 || opt > 42.0) ? (opt / alignedOutlinePt) : 1.0;
         plan.countLabelScale = 1.0;
         plan.countLabelOffsetY = 0.0;
         plan.railPitchCompactFactor = 1.0;

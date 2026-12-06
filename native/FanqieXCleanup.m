@@ -113,6 +113,7 @@ extern void FQXRefreshReaderAndAudioPendants(void);
     X(DramaAutoplay, "DramaAutoplay", "关闭短剧进入自动播放", "drama", NO) \
     X(DramaUnlockDanmaku, "DramaUnlockDanmaku", "解锁短剧与漫剧弹幕功能", "drama", YES) \
     X(DramaShowDanmakuButton, "DramaShowDanmakuButton", "显示左下角弹幕按钮", "drama", YES) \
+    X(DramaShowProgressDot, "DramaShowProgressDot", "显示短剧进度条小白点", "drama", YES) \
     X(ReaderRatingInvite, "ReaderRatingInvite", "关闭阅读评价邀请", "readerFeatures", NO) \
     X(ExcerptWidgetGuide, "ExcerptWidgetGuide", "隐藏书摘小组件提醒", "readerFeatures", NO) \
     X(ContentWidgetGuide, "ContentWidgetGuide", "隐藏内容小组件提醒", "readerFeatures", NO) \
@@ -157,6 +158,8 @@ static NSString *const DramaEpisodeSheetMaterialKey = @"FanqieX.DramaEpisodeShee
 static NSString *const DramaEpisodeSheetBlurKey = @"FanqieX.DramaEpisodeSheetBlur.1";
 static NSString *const DramaActionDiameterKey = @"FanqieX.DramaActionDiameter.1";
 static NSString *const DramaOutlinePointSizeKey = @"FanqieX.DramaOutlinePointSize.1";
+static NSString *const DramaActionScalePercentKey = @"FanqieX.DramaActionScalePercent.1";
+static NSString *const DramaOutlineScalePercentKey = @"FanqieX.DramaOutlineScalePercent.1";
 
 static pthread_mutex_t FQXOptionCacheLock = PTHREAD_MUTEX_INITIALIZER;
 static NSMutableDictionary<NSString *, id> *FQXOptionCache = nil;
@@ -1683,12 +1686,22 @@ static NSMutableSet<NSString *> *DramaRailHookedContainers;
 
 static FQXDramaActionScalePlan CurrentDramaActionScalePlan(void) {
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
-    id diaObj = [ud objectForKey:DramaActionDiameterKey];
-    double rawDia = [diaObj respondsToSelector:@selector(doubleValue)]
-        ? [diaObj doubleValue] : (double)FQXDramaActionDiameterDefault;
-    id outObj = [ud objectForKey:DramaOutlinePointSizeKey];
-    double rawOut = [outObj respondsToSelector:@selector(doubleValue)]
-        ? [outObj doubleValue] : (double)FQXDramaOutlinePointDefault;
+    id diaPctObj = [ud objectForKey:DramaActionScalePercentKey];
+    double rawDia = (double)FQXDramaActionDiameterDefault;
+    if ([diaPctObj respondsToSelector:@selector(doubleValue)]) {
+        rawDia = FQXDramaActionDiameterFromPercent([diaPctObj doubleValue]);
+    } else {
+        id diaObj = [ud objectForKey:DramaActionDiameterKey];
+        if ([diaObj respondsToSelector:@selector(doubleValue)]) rawDia = [diaObj doubleValue];
+    }
+    id outPctObj = [ud objectForKey:DramaOutlineScalePercentKey];
+    double rawOut = (double)FQXDramaOutlinePointDefault;
+    if ([outPctObj respondsToSelector:@selector(doubleValue)]) {
+        rawOut = FQXDramaOutlinePointFromPercent([outPctObj doubleValue]);
+    } else {
+        id outObj = [ud objectForKey:DramaOutlinePointSizeKey];
+        if ([outObj respondsToSelector:@selector(doubleValue)]) rawOut = [outObj doubleValue];
+    }
     int prop = Option(DramaActionProportionalScaleKey, YES) ? 1 : 0;
     return FQXComputeDramaActionScalePlan(rawDia, rawOut, prop);
 }
@@ -2574,6 +2587,8 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
                [key hasPrefix:@"FanqieX.DramaNaloia"] ||
                [key isEqualToString:DramaActionDiameterKey] ||
                [key isEqualToString:DramaOutlinePointSizeKey] ||
+               [key isEqualToString:DramaActionScalePercentKey] ||
+               [key isEqualToString:DramaOutlineScalePercentKey] ||
                [key isEqualToString:DramaActionProportionalScaleKey]) {
         Class style = objc_lookUpClass("FQXDramaActionStyle");
         SEL refresh = sel_registerName("refresh");
@@ -2582,6 +2597,10 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         SEL scaleSel = sel_registerName("refreshDramaActionScale");
         if ([motion respondsToSelector:scaleSel]) ((void (*)(id, SEL))objc_msgSend)(motion, scaleSel);
         ReflowAllDramaRightInteractionRails();
+    } else if ([key isEqualToString:DramaShowProgressDotKey]) {
+        Class motion = objc_lookUpClass("FQXDockMotion");
+        SEL dotSel = sel_registerName("refreshDramaProgressDot");
+        if ([motion respondsToSelector:dotSel]) ((void (*)(id, SEL))objc_msgSend)(motion, dotSel);
     } else if ([key isEqualToString:DramaPinchPureCleanKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refreshPinchSel = sel_registerName("refreshDramaPinchClean");

@@ -681,18 +681,18 @@ static void test_drama_right_rail_action_scale_policy(void) {
     assert(fabs(defPlan.countLabelOffsetY) < 1e-6);
     assert(fabs(defPlan.railPitchCompactFactor - 1.0) < 1e-6);
 
-    /* 2. Minimum extended size (20pt) with proportional ON scales Naloia, Native, Outline, count labels & rail pitch */
-    FQXDramaActionScalePlan minProp = FQXComputeDramaActionScalePlan(20.0, 36.0, 1);
-    assert(fabs(minProp.diameter - 20.0) < 1e-6);
-    assert(fabs(minProp.diameterRatio - 0.40) < 1e-6);
-    assert(fabs(minProp.naloiaCanvasScale - 0.40) < 1e-6);
-    assert(fabs(minProp.nativeGlyphExtraScale - (20.0 / 36.0)) < 1e-6);
-    assert(fabs(minProp.outlineExtraScale - (14.4 / 36.0)) < 1e-6);
-    assert(fabs(minProp.countLabelScale - 0.58) < 1e-6); /* readable lower floor */
+    /* 2. Minimum extended size (16pt = 0%) with proportional ON scales Naloia, Native, Outline, count labels & rail pitch */
+    FQXDramaActionScalePlan minProp = FQXComputeDramaActionScalePlan(16.0, 36.0, 1);
+    assert(fabs(minProp.diameter - 16.0) < 1e-6);
+    assert(fabs(minProp.diameterRatio - 0.32) < 1e-6);
+    assert(fabs(minProp.naloiaCanvasScale - 0.32) < 1e-6);
+    assert(fabs(minProp.nativeGlyphExtraScale - (16.0 / 36.0)) < 1e-6);
+    assert(fabs(minProp.outlineExtraScale - ((36.0 * 0.32) / 36.0)) < 1e-6);
+    assert(fabs(minProp.countLabelScale - 0.55) < 1e-6); /* readable lower floor */
     assert(minProp.countLabelOffsetY < -4.0);
-    assert(fabs(minProp.railPitchCompactFactor - 0.62) < 1e-6);
+    assert(fabs(minProp.railPitchCompactFactor - 0.60) < 1e-6);
 
-    /* 3. Continuity at old AlignedGlass 36pt floor: nativeGlyphExtraScale == 1.0 at 36pt, smooth below 36pt */
+    /* 3. Continuity at old AlignedGlass 36pt floor & 54pt ceiling */
     FQXDramaActionScalePlan at36 = FQXComputeDramaActionScalePlan(36.0, 26.0, 1);
     assert(fabs(at36.diameter - 36.0) < 1e-6);
     assert(fabs(at36.nativeGlyphExtraScale - 1.0) < 1e-6);
@@ -703,27 +703,83 @@ static void test_drama_right_rail_action_scale_policy(void) {
     FQXDramaActionScalePlan at35 = FQXComputeDramaActionScalePlan(35.0, 26.0, 1);
     assert(fabs(at35.nativeGlyphExtraScale - (35.0 / 36.0)) < 1e-6);
 
-    /* 4. Proportional OFF: independent outline/Naloia size down to 14pt; count labels & rail pitch stay 1.0 */
-    FQXDramaActionScalePlan indepMin = FQXComputeDramaActionScalePlan(20.0, 14.0, 0);
-    assert(fabs(indepMin.diameter - 20.0) < 1e-6);
-    assert(fabs(indepMin.outlinePointSize - 14.0) < 1e-6);
-    assert(fabs(indepMin.nativeGlyphExtraScale - (20.0 / 36.0)) < 1e-6);
-    assert(fabs(indepMin.naloiaCanvasScale - (14.0 / 36.0)) < 1e-6);
-    assert(fabs(indepMin.outlineExtraScale - (14.0 / 26.0)) < 1e-6);
+    FQXDramaActionScalePlan at80 = FQXComputeDramaActionScalePlan(80.0, 60.0, 1);
+    assert(fabs(at80.diameter - 80.0) < 1e-6);
+    assert(fabs(at80.nativeGlyphExtraScale - (80.0 / 54.0)) < 1e-6);
+    assert(fabs(at80.naloiaCanvasScale - 1.60) < 1e-6);
+    assert(fabs(at80.countLabelScale - 1.45) < 1e-6);
+
+    /* 4. Proportional OFF: independent outline/Naloia size across 12..60pt; count labels & rail pitch stay 1.0 */
+    FQXDramaActionScalePlan indepMin = FQXComputeDramaActionScalePlan(16.0, 12.0, 0);
+    assert(fabs(indepMin.diameter - 16.0) < 1e-6);
+    assert(fabs(indepMin.outlinePointSize - 12.0) < 1e-6);
+    assert(fabs(indepMin.nativeGlyphExtraScale - (16.0 / 36.0)) < 1e-6);
+    assert(fabs(indepMin.naloiaCanvasScale - (12.0 / 36.0)) < 1e-6);
+    assert(fabs(indepMin.outlineExtraScale - (12.0 / 26.0)) < 1e-6);
     assert(fabs(indepMin.countLabelScale - 1.0) < 1e-6);
     assert(fabs(indepMin.countLabelOffsetY) < 1e-6);
     assert(fabs(indepMin.railPitchCompactFactor - 1.0) < 1e-6);
 
-    /* 5. Out-of-bounds clamping & NaN fallback */
-    FQXDramaActionScalePlan clampedLow = FQXComputeDramaActionScalePlan(5.0, 4.0, 0);
-    assert(fabs(clampedLow.diameter - 20.0) < 1e-6);
-    assert(fabs(clampedLow.outlinePointSize - 14.0) < 1e-6);
+    /* 5. Unified 0%..200% (default 100%) slider mappings & inverse migration */
+    assert(fabs(FQXDramaActionDiameterFromPercent(0.0) - 16.0) < 1e-6);
+    assert(fabs(FQXDramaActionDiameterFromPercent(100.0) - 50.0) < 1e-6);
+    assert(fabs(FQXDramaActionDiameterFromPercent(200.0) - 80.0) < 1e-6);
+    assert(FQXValueToScalePercent(50.0, 16.0, 50.0, 80.0) == 100);
+    assert(FQXValueToScalePercent(38.0, 16.0, 50.0, 80.0) == 65);
+    assert(fabs(FQXDramaOutlinePointFromPercent(0.0) - 12.0) < 1e-6);
+    assert(fabs(FQXDramaOutlinePointFromPercent(100.0) - 36.0) < 1e-6);
+    assert(fabs(FQXDramaOutlinePointFromPercent(200.0) - 60.0) < 1e-6);
+    assert(fabs(FQXDramaHeaderScaleFromPercent(0.0) - 55.0) < 1e-6);
+    assert(fabs(FQXDramaHeaderScaleFromPercent(100.0) - 100.0) < 1e-6);
+    assert(fabs(FQXDramaHeaderScaleFromPercent(200.0) - 145.0) < 1e-6);
+    assert(fabs(FQXDockIconPointFromPercent(0.0) - 12.0) < 1e-6);
+    assert(fabs(FQXDockIconPointFromPercent(100.0) - 28.0) < 1e-6);
+    assert(fabs(FQXDockIconPointFromPercent(200.0) - 36.0) < 1e-6);
+    assert(fabs(FQXDockHeightScaleFromPercent(0.0) - 80.0) < 1e-6);
+    assert(fabs(FQXDockHeightScaleFromPercent(100.0) - 100.0) < 1e-6);
+    assert(fabs(FQXDockHeightScaleFromPercent(200.0) - 125.0) < 1e-6);
 
-    FQXDramaActionScalePlan clampedHigh = FQXComputeDramaActionScalePlan(99.0, 99.0, 1);
-    assert(fabs(clampedHigh.diameter - 54.0) < 1e-6);
-    assert(fabs(clampedHigh.outlinePointSize - 42.0) < 1e-6);
-    assert(fabs(clampedHigh.naloiaCanvasScale - 1.08) < 1e-6);
-    assert(fabs(clampedHigh.countLabelScale - 1.08) < 1e-6);
+    /* 6. Window-referenced progress bar spacing (iPhone 16/17 Pro Max: win=956, ctrl=876, safeBottom=34) */
+    double winSafe = FQXProgressSafeBottomInWindow(956.0, 34.0);
+    assert(fabs(winSafe - 937.3) < 1e-6);
+    /* Expanded Dock top=889: track moves +2pt to 875..877 -> exact 12pt above and 12pt below (NOT shoved up to 843.3!) */
+    FQXDramaProgressDockLayout expSol = FQXSolveDramaProgressDockLayout(873.0, 875.0, 889.0, winSafe, 1, 861.0);
+    assert(expSol.valid == 1);
+    assert(fabs(expSol.progressShiftY - 2.0) < 1e-6);
+    assert(fabs(expSol.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(expSol.finalBottomGap - 12.0) < 1e-6);
+    /* TikTok collapsed Dock top=908: track & upper capsule glide down +21pt to follow Dock with exact 12pt / 12pt */
+    FQXDramaProgressDockLayout tikSol = FQXSolveDramaProgressDockLayout(873.0, 875.0, 908.0, winSafe, 1, 861.0);
+    assert(tikSol.valid == 1);
+    assert(fabs(tikSol.progressShiftY - 21.0) < 1e-6);
+    assert(fabs(tikSol.upperShiftY - 21.0) < 1e-6);
+    assert(fabs(tikSol.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(tikSol.finalBottomGap - 12.0) < 1e-6);
+    /* Siri AI white line near bottom (948 > 937.3): clamps cleanly to winSafe=937.3 with 12pt / 12pt */
+    FQXDramaProgressDockLayout siriSol = FQXSolveDramaProgressDockLayout(873.0, 875.0, 948.0, winSafe, 1, 861.0);
+    assert(siriSol.valid == 1);
+    assert(fabs(siriSol.finalTrackBottom - 925.3) < 1e-6);
+    assert(fabs(siriSol.finalTopGap - 12.0) < 1e-6);
+    assert(fabs(siriSol.finalBottomGap - 12.0) < 1e-6);
+
+    /* 7. Progress bar white thumb-dot candidate matcher */
+    assert(FQXIsDramaProgressDotCandidateSpec(8.0, 8.0, 2.0, 4.0, 0, 0) == 1);    /* 8x8 circular white dot */
+    assert(FQXIsDramaProgressDotCandidateSpec(6.0, 6.0, 2.0, 3.0, 0, 0) == 1);    /* 6x6 compact dot */
+    assert(FQXIsDramaProgressDotCandidateSpec(10.0, 10.0, 4.0, 0.0, 1, 0) == 1);  /* UIImageView thumb */
+    assert(FQXIsDramaProgressDotCandidateSpec(2.0, 2.0, 2.0, 1.0, 0, 0) == 0);    /* 0%-width 2pt fill bar rejected! */
+    assert(FQXIsDramaProgressDotCandidateSpec(120.0, 2.0, 2.0, 1.0, 0, 0) == 0);  /* horizontal track rejected! */
+    assert(FQXIsDramaProgressDotCandidateSpec(4.0, 4.0, 4.0, 2.0, 0, 1) == 1);    /* explicit ivar match accepted */
+
+    /* 8. Out-of-bounds clamping */
+    FQXDramaActionScalePlan clampedLow = FQXComputeDramaActionScalePlan(5.0, 4.0, 0);
+    assert(fabs(clampedLow.diameter - 16.0) < 1e-6);
+    assert(fabs(clampedLow.outlinePointSize - 12.0) < 1e-6);
+
+    FQXDramaActionScalePlan clampedHigh = FQXComputeDramaActionScalePlan(120.0, 99.0, 1);
+    assert(fabs(clampedHigh.diameter - 80.0) < 1e-6);
+    assert(fabs(clampedHigh.outlinePointSize - 60.0) < 1e-6);
+    assert(fabs(clampedHigh.naloiaCanvasScale - 1.60) < 1e-6);
+    assert(fabs(clampedHigh.countLabelScale - 1.45) < 1e-6);
     assert(fabs(clampedHigh.railPitchCompactFactor - 1.0) < 1e-6);
 }
 

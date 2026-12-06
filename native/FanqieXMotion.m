@@ -155,6 +155,7 @@ static NSString *const DramaHideDetailMoreButtonPrefKey = @"FanqieX.DramaHideDet
 static NSString *const DramaDetailTopButtonsKeepTapPrefKey = @"FanqieX.DramaDetailTopButtonsKeepTap.1";
 static NSString *const DramaEpisodeSheetMaterialPrefKey = @"FanqieX.DramaEpisodeSheetMaterial.1";
 static NSString *const DramaEpisodeSheetBlurPrefKey = @"FanqieX.DramaEpisodeSheetBlur.1";
+static NSString *const DramaShowProgressDotPrefKey = @"FanqieX.DramaShowProgressDot.1";
 static NSString *const FQXCTForegroundColorAttr = @"CTForegroundColor";
 static const CGFloat AudioNavigationButtonDiameter = 42.0;
 static const CGFloat AudioBookArrowDiameter = 28.0;
@@ -225,6 +226,7 @@ typedef struct {
     BOOL readerHotCommentBadge;
     BOOL bottomHaptics;
     BOOL dramaShowDanmakuButton;
+    BOOL dramaShowProgressDot;
     BOOL dramaAuthorDeclaration;
     BOOL dramaOriginalNovel;
     BOOL dramaHideEpisodeAdaptations;
@@ -324,10 +326,10 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
         resolvedAudioBlur);
 
     id hdrScaleObj = [ud objectForKey:DramaHeaderButtonScalePrefKey];
-    NSInteger hdrScale = (hdrScaleObj && [hdrScaleObj respondsToSelector:@selector(integerValue)])
-        ? [hdrScaleObj integerValue] : 100;
-    if (hdrScale < 70 || hdrScale > 130) hdrScale = 100;
-    fresh.dramaHeaderButtonScale = hdrScale;
+    NSInteger hdrScaleRaw = (hdrScaleObj && [hdrScaleObj respondsToSelector:@selector(integerValue)])
+        ? [hdrScaleObj integerValue] : FQXScalePercentDefault;
+    if (hdrScaleRaw < FQXScalePercentMin || hdrScaleRaw > FQXScalePercentMax) hdrScaleRaw = FQXScalePercentDefault;
+    fresh.dramaHeaderButtonScale = (NSInteger)llround(FQXDramaHeaderScaleFromPercent((double)hdrScaleRaw));
 
     fresh.glassDisabled = ([ud integerForKey:GlassDisabledPrefKey] != 0);
     fresh.glassDarkTint = [ud boolForKey:GlassDarkTintPrefKey];
@@ -348,6 +350,8 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     fresh.bottomHaptics = [hapticsObj respondsToSelector:@selector(boolValue)] ? [hapticsObj boolValue] : YES;
     id danmakuBtnObj = [ud objectForKey:DramaShowDanmakuButtonPrefKey];
     fresh.dramaShowDanmakuButton = [danmakuBtnObj respondsToSelector:@selector(boolValue)] ? [danmakuBtnObj boolValue] : YES;
+    id progDotObj = [ud objectForKey:DramaShowProgressDotPrefKey];
+    fresh.dramaShowProgressDot = [progDotObj respondsToSelector:@selector(boolValue)] ? [progDotObj boolValue] : YES;
     id authorDeclObj = [ud objectForKey:DramaAuthorDeclarationPrefKey];
     fresh.dramaAuthorDeclaration = [authorDeclObj respondsToSelector:@selector(boolValue)] ? [authorDeclObj boolValue] : YES;
     id origNovelObj = [ud objectForKey:DramaOriginalNovelPrefKey];
@@ -397,22 +401,49 @@ static FQXHotPrefsCache FQXHotPrefsSnapshot(void) {
     } else {
         fresh.dockDisplayMode = [ud boolForKey:@"FanqieX.BottomIconsOnly.1"] ? 1 : 0;
     }
-    id iconPtObj = [ud objectForKey:@"FanqieX.BottomIconPointSize.1"];
+    id iconPctObj = [ud objectForKey:@"FanqieX.BottomIconScalePercent.1"];
     CGFloat iconPt = 27.0;
-    if ([iconPtObj respondsToSelector:@selector(doubleValue)]) {
-        CGFloat pv = (CGFloat)[iconPtObj doubleValue];
-        if (pv >= 16.0 && pv <= 34.0) iconPt = pv;
+    if ([iconPctObj respondsToSelector:@selector(doubleValue)]) {
+        double pct = [iconPctObj doubleValue];
+        if (isfinite(pct)) {
+            iconPt = (CGFloat)FQXDockIconPointFromPercent(pct);
+        }
+    } else {
+        id iconPtObj = [ud objectForKey:@"FanqieX.BottomIconPointSize.1"];
+        if ([iconPtObj respondsToSelector:@selector(doubleValue)]) {
+            CGFloat pv = (CGFloat)[iconPtObj doubleValue];
+            if (pv >= 12.0 && pv <= 36.0) iconPt = pv;
+        }
     }
     fresh.dockIconPointSize = iconPt;
     fresh.dockBlurPercent = FQXBlurPercent([ud doubleForKey:DockBlurPrefKey]);
 
-    id diaObj = [ud objectForKey:@"FanqieX.DramaActionDiameter.1"];
-    CGFloat diaVal = [diaObj respondsToSelector:@selector(doubleValue)] ? (CGFloat)[diaObj doubleValue] : (CGFloat)FQXDramaActionDiameterDefault;
-    if (!isfinite(diaVal)) diaVal = (CGFloat)FQXDramaActionDiameterDefault;
+    id diaPctObj = [ud objectForKey:@"FanqieX.DramaActionScalePercent.1"];
+    CGFloat diaVal = (CGFloat)FQXDramaActionDiameterDefault;
+    if ([diaPctObj respondsToSelector:@selector(doubleValue)]) {
+        double pct = [diaPctObj doubleValue];
+        if (isfinite(pct)) diaVal = (CGFloat)FQXDramaActionDiameterFromPercent(pct);
+    } else {
+        id diaObj = [ud objectForKey:@"FanqieX.DramaActionDiameter.1"];
+        if ([diaObj respondsToSelector:@selector(doubleValue)]) {
+            CGFloat rawDia = (CGFloat)[diaObj doubleValue];
+            if (isfinite(rawDia)) diaVal = rawDia;
+        }
+    }
     fresh.dramaActionDiameter = MAX((CGFloat)FQXDramaActionDiameterMin, MIN((CGFloat)FQXDramaActionDiameterMax, diaVal));
-    id outPtObj = [ud objectForKey:@"FanqieX.DramaOutlinePointSize.1"];
-    CGFloat outPtVal = [outPtObj respondsToSelector:@selector(doubleValue)] ? (CGFloat)[outPtObj doubleValue] : (CGFloat)FQXDramaOutlinePointDefault;
-    if (!isfinite(outPtVal)) outPtVal = (CGFloat)FQXDramaOutlinePointDefault;
+
+    id outPctObj = [ud objectForKey:@"FanqieX.DramaOutlineScalePercent.1"];
+    CGFloat outPtVal = (CGFloat)FQXDramaOutlinePointDefault;
+    if ([outPctObj respondsToSelector:@selector(doubleValue)]) {
+        double pct = [outPctObj doubleValue];
+        if (isfinite(pct)) outPtVal = (CGFloat)FQXDramaOutlinePointFromPercent(pct);
+    } else {
+        id outPtObj = [ud objectForKey:@"FanqieX.DramaOutlinePointSize.1"];
+        if ([outPtObj respondsToSelector:@selector(doubleValue)]) {
+            CGFloat rawOut = (CGFloat)[outPtObj doubleValue];
+            if (isfinite(rawOut)) outPtVal = rawOut;
+        }
+    }
     fresh.dramaOutlinePointSize = MAX((CGFloat)FQXDramaOutlinePointMin, MIN((CGFloat)FQXDramaOutlinePointMax, outPtVal));
     id propScaleObj = [ud objectForKey:@"FanqieX.DramaActionProportionalScale.1"];
     fresh.dramaActionProportionalScale = [propScaleObj respondsToSelector:@selector(boolValue)] ? [propScaleObj boolValue] : YES;
@@ -954,7 +985,11 @@ static void FQXSyncPlatterSurfaceBacking(UIView *platter, NSInteger surfaceStyle
 
 static NSInteger FQXDramaHeaderButtonScalePercent(void) {
     NSInteger v = FQXHotPrefsSnapshot().dramaHeaderButtonScale;
-    return (v >= 70 && v <= 130) ? v : 100;
+    return (v >= 55 && v <= 145) ? v : 100;
+}
+
+static BOOL FQXDramaShowProgressDotEnabled(void) {
+    return FQXHotPrefsSnapshot().dramaShowProgressDot;
 }
 
 static FQXCommentComposerStyle FQXCurrentCommentComposerStyle(void) {
@@ -11004,6 +11039,7 @@ static void FQXRefreshAllDramaPlaybackOptions(void);
 static void FQXRefreshAllMineRedDots(void);
 static void FQXRefreshAllDramaDetailTopButtons(void);
 static void FQXRefreshAllDramaEpisodeSheets(void);
+static void FQXRefreshAllDramaProgressDots(void);
 static void FQXSyncDramaDetailTopButtonsForNavComponent(id component);
 static void FQXSyncDramaDetailTopButtonsForMoreItem(id item);
 
@@ -11078,6 +11114,7 @@ static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling);
 + (void)refreshDramaPlaybackOptions;
 + (void)refreshDramaDetailTopButtons;
 + (void)refreshDramaActionScale;
++ (void)refreshDramaProgressDot;
 + (void)refreshDramaEpisodeSheets;
 + (void)refreshMineRedDots;
 + (void)refreshDockAppearance;
@@ -12571,13 +12608,13 @@ static void FQXApplyDramaActionSurface(UIView *owner, UIImageView *glyph, UIImag
         // because AlignedGlass updates outline.frame on layout and frame+transform would corrupt bounds.
         if (!CGAffineTransformIsIdentity(outline.transform)) outline.transform = CGAffineTransformIdentity;
         double desiredOutlinePt = scalePlan.proportionalScale
-            ? fmax(12.0, fmin(46.0, (double)FQXDramaOutlinePointDefault * scalePlan.diameterRatio))
+            ? fmax(10.0, fmin(64.0, (double)FQXDramaOutlinePointDefault * scalePlan.diameterRatio))
             : scalePlan.outlinePointSize;
         if (role == 3 && owner.window && CGRectGetWidth(owner.window.bounds) < 420.0 && validGeom) {
             double compactMax = fmin(CGRectGetWidth(gf), CGRectGetHeight(gf)) * 0.70;
             if (compactMax > 10.0) desiredOutlinePt = fmin(desiredOutlinePt, compactMax);
         }
-        BOOL needsCustomSym = (fabs(scalePlan.outlineExtraScale - 1.0) > 0.004) || (desiredOutlinePt < 26.0);
+        BOOL needsCustomSym = (fabs(scalePlan.outlineExtraScale - 1.0) > 0.004) || (desiredOutlinePt < 26.0) || (desiredOutlinePt > 42.0);
         if (needsCustomSym) {
             static NSString *const kSymNames[4] = {@"star", @"ellipsis.bubble", @"heart", @"paperplane"};
             NSString *symName = kSymNames[role];
@@ -13034,6 +13071,11 @@ static void FQXRefreshAllAudioPlaySheets(void);
         ((void (*)(id, SEL))objc_msgSend)(naloiaCls, naloiaRefresh);
     }
     FQXRefreshAllDramaButtonSurfaces();
+}
+
++ (void)refreshDramaProgressDot {
+    FQXInvalidateHotPrefsCache();
+    FQXRefreshAllDramaProgressDots();
 }
 
 + (void)refreshDramaEpisodeSheets {
@@ -17074,11 +17116,19 @@ static BOOL FQXFindVisibleUpperBottomInControl(UIView *control, BOOL isOuter, CG
     return NO;
 }
 
+static NSInteger gFQXDramaProgressLayoutDepth = 0;
+
 static void FQXApplyDramaProgressBalanceSolution(UIView *control, FQXDramaProgressBalanceCache *cache, CGFloat dockTopInCtrl) {
     if (!control || !cache || !cache.valid) return;
     UIWindow *win = control.window;
     CGFloat safeBottom = win ? win.safeAreaInsets.bottom : 0.0;
-    CGFloat safeBottomLimit = (CGFloat)cache.ctrlMaxY - MAX(safeBottom * 0.55, 16.0);
+    CGFloat safeBottomLimit = 0.0;
+    if (win) {
+        CGFloat winSafeBottomLimit = (CGFloat)FQXProgressSafeBottomInWindow(CGRectGetMaxY(win.bounds), safeBottom);
+        safeBottomLimit = FQXComputeNormalizedDockTopInControl(control, win, winSafeBottomLimit);
+    } else {
+        safeBottomLimit = (CGFloat)cache.ctrlMaxY - MAX(safeBottom * 0.55, 16.0);
+    }
     FQXDramaProgressDockLayout sol = FQXSolveDramaProgressDockLayout(cache.trackTop,
                                                                      cache.trackBottom,
                                                                      (double)dockTopInCtrl,
@@ -17086,14 +17136,28 @@ static void FQXApplyDramaProgressBalanceSolution(UIView *control, FQXDramaProgre
                                                                      cache.hasUpper ? 1 : 0,
                                                                      cache.upperBottom);
     if (!sol.valid) return;
+    BOOL needsOverflowBelowControl = (sol.progressShiftY > 0.5 || sol.upperShiftY > 0.5);
+    if (needsOverflowBelowControl && control.clipsToBounds) {
+        control.clipsToBounds = NO;
+    }
     for (UIView *v in cache.progressViews) {
         if (v.superview) {
+            if (needsOverflowBelowControl) {
+                for (UIView *anc = v.superview; anc && anc != control; anc = anc.superview) {
+                    if (anc.clipsToBounds) anc.clipsToBounds = NO;
+                }
+            }
             FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, (CGFloat)sol.progressShiftY);
             [FQXTrackedDramaProgressBalancedViews() addObject:v];
         }
     }
     for (UIView *v in cache.upperViews) {
         if (v.superview) {
+            if (needsOverflowBelowControl) {
+                for (UIView *anc = v.superview; anc && anc != control; anc = anc.superview) {
+                    if (anc.clipsToBounds) anc.clipsToBounds = NO;
+                }
+            }
             FQXSetDramaComposedOffset(v, FQXDramaProgressDockTyKey, (CGFloat)sol.upperShiftY);
             [FQXTrackedDramaProgressBalancedViews() addObject:v];
         }
@@ -17237,14 +17301,60 @@ static void FQXNotifyDramaControlsOfDockTopChange(UIView *bar) {
     }
 }
 
+static UIView *FQXHitTestShiftedDramaProgressControl(UIView *control, CGPoint point, UIEvent *event) {
+    if (!control || control.hidden || control.alpha <= 0.01 || !control.userInteractionEnabled) return nil;
+    FQXDramaProgressBalanceCache *cache = objc_getAssociatedObject(control, FQXDramaProgressBalanceCacheKey);
+    if (!cache || !cache.valid) return nil;
+    // Only engage overflow hit-test when point is below control's own bounds (vacated Dock region in collapsed mode).
+    if (CGRectContainsPoint(control.bounds, point)) return nil;
+    for (UIView *v in cache.progressViews) {
+        if (!v.superview || v.hidden || v.alpha <= 0.01 || !v.userInteractionEnabled) continue;
+        CGPoint pInV = [v convertPoint:point fromView:control];
+        CGRect hitRect = CGRectInset(v.bounds, 0.0, -8.0);
+        if (CGRectContainsPoint(hitRect, pInV)) {
+            UIView *sub = [v hitTest:pInV withEvent:event];
+            return sub ?: v;
+        }
+    }
+    for (UIView *v in cache.upperViews) {
+        if (!v.superview || v.hidden || v.alpha <= 0.01 || !v.userInteractionEnabled) continue;
+        CGPoint pInV = [v convertPoint:point fromView:control];
+        if (CGRectContainsPoint(v.bounds, pInV)) {
+            UIView *sub = [v hitTest:pInV withEvent:event];
+            if (sub) return sub;
+        }
+    }
+    return nil;
+}
+
 static void (*OrigVPlayerLayoutForSeriesPill)(id, SEL);
 static void HookVPlayerLayoutForSeriesPill(UIView *self, SEL _cmd) {
-    FQXSuspendDramaProgressDockShiftForControl(self);
+    BOOL outerPass = (gFQXDramaProgressLayoutDepth == 0);
+    if (outerPass) FQXSuspendDramaProgressDockShiftForControl(self);
+    gFQXDramaProgressLayoutDepth++;
     if (OrigVPlayerLayoutForSeriesPill) OrigVPlayerLayoutForSeriesPill(self, _cmd);
-    FQXSyncDramaSeriesPillForControl(self);
-    FQXSyncDramaProgressDockBalanceForControl(self);
-    FQXSyncCellControlWithPinchSession(self);
-    FQXSyncDramaGlassSubtree(self, 0);
+    gFQXDramaProgressLayoutDepth--;
+    if (outerPass) {
+        FQXSyncDramaSeriesPillForControl(self);
+        FQXSyncDramaProgressDockBalanceForControl(self);
+        FQXSyncCellControlWithPinchSession(self);
+        FQXSyncDramaGlassSubtree(self, 0);
+    }
+}
+
+static void (*OrigVPlayerSeriesLayoutForSeriesPill)(id, SEL);
+static void HookVPlayerSeriesLayoutForSeriesPill(UIView *self, SEL _cmd) {
+    BOOL outerPass = (gFQXDramaProgressLayoutDepth == 0);
+    if (outerPass) FQXSuspendDramaProgressDockShiftForControl(self);
+    gFQXDramaProgressLayoutDepth++;
+    if (OrigVPlayerSeriesLayoutForSeriesPill) OrigVPlayerSeriesLayoutForSeriesPill(self, _cmd);
+    gFQXDramaProgressLayoutDepth--;
+    if (outerPass) {
+        FQXSyncDramaSeriesPillForControl(self);
+        FQXSyncDramaProgressDockBalanceForControl(self);
+        FQXSyncCellControlWithPinchSession(self);
+        FQXSyncDramaGlassSubtree(self, 0);
+    }
 }
 
 static void (*OrigVPlayerWillDisplay)(id, SEL);
@@ -17289,6 +17399,9 @@ static void HookVPlayerUpdateControlState(UIView *self, SEL _cmd) {
 static UIView *(*OrigVPlayerHitTest)(id, SEL, CGPoint, UIEvent *);
 static UIView *HookVPlayerHitTest(UIView *self, SEL cmd, CGPoint point, UIEvent *event) {
     UIView *hit = OrigVPlayerHitTest ? OrigVPlayerHitTest(self, cmd, point, event) : nil;
+    if (!hit) {
+        hit = FQXHitTestShiftedDramaProgressControl(self, point, event);
+    }
     if (!hit && FQXIsFeedPinchPureCleanActive(self) &&
         !self.hidden && self.alpha > 0.01 && self.userInteractionEnabled &&
         [self pointInside:point withEvent:event]) {
@@ -17432,6 +17545,9 @@ static void HookOuterResetToRecycle(UIView *self, SEL cmd) {
 static UIView *(*OrigOuterHitTest)(id, SEL, CGPoint, UIEvent *);
 static UIView *HookOuterHitTest(UIView *self, SEL cmd, CGPoint point, UIEvent *event) {
     UIView *hit = OrigOuterHitTest ? OrigOuterHitTest(self, cmd, point, event) : nil;
+    if (!hit) {
+        hit = FQXHitTestShiftedDramaProgressControl(self, point, event);
+    }
     if (!hit && FQXIsFeedPinchPureCleanActive(self) &&
         !self.hidden && self.alpha > 0.01 && self.userInteractionEnabled &&
         [self pointInside:point withEvent:event]) {
@@ -21145,13 +21261,163 @@ static void FQXClampDramaProgressTrackToBounds(UIView *rail) {
     }
 }
 
-static void FQXTriggerEnclosingDramaControlLayout(UIView *view) {
+static UIView *FQXEnclosingDramaControlForView(UIView *view) {
     Class ctrlCls = objc_lookUpClass("FQVShortVideoVPlayerControlView");
     Class outerCls = objc_lookUpClass("SSShortVideoOutterMultiGenreFeedControlView");
     for (UIView *p = view; p; p = p.superview) {
         if ((ctrlCls && [p isKindOfClass:ctrlCls]) || (outerCls && [p isKindOfClass:outerCls])) {
-            [p setNeedsLayout];
-            return;
+            return p;
+        }
+    }
+    return nil;
+}
+
+static void FQXTriggerEnclosingDramaControlLayout(UIView *view) {
+    UIView *ctrl = FQXEnclosingDramaControlForView(view);
+    if (ctrl) [ctrl setNeedsLayout];
+}
+
+static NSHashTable<UIView *> *FQXTrackedDramaProgressRails(void) {
+    static NSHashTable<UIView *> *tbl;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ tbl = [NSHashTable weakObjectsHashTable]; });
+    return tbl;
+}
+
+static const char FQXK_DramaProgLastStateKey = 0;
+#define DramaProgLastStateKey ((const void *)&FQXK_DramaProgLastStateKey)
+static const char FQXK_DramaProgDotHiddenByUsKey = 0;
+#define DramaProgDotHiddenByUsKey ((const void *)&FQXK_DramaProgDotHiddenByUsKey)
+static const char FQXK_DramaProgDotSavedLayerOpacityKey = 0;
+#define DramaProgDotSavedLayerOpacityKey ((const void *)&FQXK_DramaProgDotSavedLayerOpacityKey)
+
+static NSArray<NSString *> *FQXDramaProgressDotIvarsForClass(Class cls) {
+    static NSMutableDictionary<NSString *, NSArray<NSString *> *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    if (!cls) return @[];
+    NSString *key = NSStringFromClass(cls);
+    if (!key.length) return @[];
+    NSArray<NSString *> *cached = cache[key];
+    if (cached) return cached;
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    Class cur = cls;
+    for (int depth = 0; cur && cur != [UIView class] && cur != [NSObject class] && depth < 5; ++depth, cur = class_getSuperclass(cur)) {
+        unsigned int count = 0;
+        Ivar *ivars = class_copyIvarList(cur, &count);
+        if (!ivars) continue;
+        for (unsigned int i = 0; i < count; ++i) {
+            const char *name = ivar_getName(ivars[i]);
+            const char *enc = ivar_getTypeEncoding(ivars[i]);
+            if (!name || !enc || enc[0] != '@') continue;
+            BOOL isDotIvar = (FQXAsciiContainsCI(name, "dot") ||
+                              FQXAsciiContainsCI(name, "thumb") ||
+                              FQXAsciiContainsCI(name, "knob") ||
+                              FQXAsciiContainsCI(name, "pointview") ||
+                              FQXAsciiContainsCI(name, "circleview")) &&
+                             !FQXAsciiContainsCI(name, "background") &&
+                             !FQXAsciiContainsCI(name, "track") &&
+                             !FQXAsciiContainsCI(name, "container");
+            if (isDotIvar) {
+                [names addObject:[NSString stringWithUTF8String:name]];
+            }
+        }
+        free(ivars);
+    }
+    cache[key] = [names copy];
+    return cache[key];
+}
+
+static void FQXApplyDramaProgressDotVisibility(UIView *dotView, BOOL hideDot) {
+    if (![dotView isKindOfClass:UIView.class]) return;
+    if (hideDot) {
+        FQXSetLayerInvisiblePaintMask(dotView, YES);
+        objc_setAssociatedObject(dotView, DramaProgDotHiddenByUsKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else if (objc_getAssociatedObject(dotView, DramaProgDotHiddenByUsKey)) {
+        FQXSetLayerInvisiblePaintMask(dotView, NO);
+        objc_setAssociatedObject(dotView, DramaProgDotHiddenByUsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void FQXScanDramaProgressDotSubviews(UIView *node,
+                                            NSInteger depth,
+                                            NSSet<UIView *> *excludedTracks,
+                                            CGFloat trackH,
+                                            BOOL hideDot) {
+    if (![node isKindOfClass:UIView.class] || depth > 2) return;
+    for (UIView *sub in node.subviews) {
+        if ([excludedTracks containsObject:sub]) continue;
+        CGRect f = sub.frame;
+        CGFloat w = CGRectGetWidth(f);
+        CGFloat h = CGRectGetHeight(f);
+        if (FQXIsDramaProgressDotCandidateSpec(w, h, trackH, sub.layer.cornerRadius,
+                                               [sub isKindOfClass:UIImageView.class] ? 1 : 0, 0)) {
+            FQXApplyDramaProgressDotVisibility(sub, hideDot);
+            continue;
+        }
+        if (depth < 2 && sub.subviews.count > 0) {
+            FQXScanDramaProgressDotSubviews(sub, depth + 1, excludedTracks, trackH, hideDot);
+        }
+    }
+}
+
+static void FQXSyncDramaProgressDotForRail(UIView *rail) {
+    if (![rail isKindOfClass:UIView.class]) return;
+    [FQXTrackedDramaProgressRails() addObject:rail];
+    BOOL hideDot = !FQXDramaShowProgressDotEnabled();
+
+    NSMutableSet<UIView *> *excludedTracks = [NSMutableSet set];
+    CGFloat trackH = 2.0;
+    UIView *bgViews[2] = {
+        FQXObjGet(rail, "progressBarBackgroundView"),
+        FQXObjGet(rail, "customizedProgressBarBackgroundView")
+    };
+    for (int i = 0; i < 2; ++i) {
+        if ([bgViews[i] isKindOfClass:UIView.class]) {
+            [excludedTracks addObject:bgViews[i]];
+            CGFloat bh = CGRectGetHeight(bgViews[i].bounds);
+            if (bh >= 1.0 && bh <= 8.0) trackH = MAX(trackH, bh);
+        }
+    }
+
+    // 1. Named / ivar-discovered dot views
+    static const char *const kDotProps[] = {
+        "dotView", "thumbView", "progressDotView", "sliderDotView", "pointView",
+        "circleView", "indicatorDotView", "customizedDotView", "progressThumbView", "knobView"
+    };
+    for (size_t i = 0; i < sizeof(kDotProps) / sizeof(kDotProps[0]); ++i) {
+        id v = FQXObjGet(rail, kDotProps[i]);
+        if ([v isKindOfClass:UIView.class] && ![excludedTracks containsObject:v]) {
+            FQXApplyDramaProgressDotVisibility((UIView *)v, hideDot);
+        }
+    }
+    for (NSString *ivarName in FQXDramaProgressDotIvarsForClass(object_getClass(rail))) {
+        id v = FQXRawIvarObj(rail, ivarName.UTF8String);
+        if ([v isKindOfClass:UIView.class] && ![excludedTracks containsObject:v]) {
+            FQXApplyDramaProgressDotVisibility((UIView *)v, hideDot);
+        }
+    }
+
+    // 2. Structural subview scan (handles anonymous / renamed dot UIViews)
+    FQXScanDramaProgressDotSubviews(rail, 0, excludedTracks, trackH, hideDot);
+
+    // 3. Bare CALayer sublayers (not owned by any UIView)
+    for (CALayer *layer in rail.layer.sublayers) {
+        if ([layer.delegate isKindOfClass:UIView.class]) continue;
+        CGRect f = layer.frame;
+        if (FQXIsDramaProgressDotCandidateSpec(CGRectGetWidth(f), CGRectGetHeight(f), trackH, layer.cornerRadius, 0, 0)) {
+            if (hideDot) {
+                if (!objc_getAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey)) {
+                    objc_setAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey, @(layer.opacity), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                if (layer.opacity > 0.0f) layer.opacity = 0.0f;
+            } else {
+                NSNumber *savedOp = objc_getAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey);
+                if (savedOp) {
+                    layer.opacity = savedOp.floatValue;
+                    objc_setAssociatedObject(layer, DramaProgDotSavedLayerOpacityKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+            }
         }
     }
 }
@@ -21160,36 +21426,79 @@ static void (*OrigDramaProgLayoutSubviews)(id, SEL);
 static void HookDramaProgLayoutSubviews(UIView *self, SEL _cmd) {
     if (OrigDramaProgLayoutSubviews) OrigDramaProgLayoutSubviews(self, _cmd);
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
 }
 
 static void (*OrigDramaProgLayoutProgress)(id, SEL);
 static void HookDramaProgLayoutProgress(UIView *self, SEL _cmd) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgLayoutProgress) OrigDramaProgLayoutProgress(self, _cmd);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgPlaying)(id, SEL, BOOL, BOOL);
 static void HookDramaProgPlaying(UIView *self, SEL _cmd, BOOL playing, BOOL animate) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgPlaying) OrigDramaProgPlaying(self, _cmd, playing, animate);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgActivated)(id, SEL, NSUInteger);
 static void HookDramaProgActivated(UIView *self, SEL _cmd, NSUInteger state) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgActivated) OrigDramaProgActivated(self, _cmd, state);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgState)(id, SEL, NSUInteger, BOOL);
 static void HookDramaProgState(UIView *self, SEL _cmd, NSUInteger state, BOOL showDot) {
-    if (OrigDramaProgState) OrigDramaProgState(self, _cmd, state, showDot);
+    objc_setAssociatedObject(self, DramaProgLastStateKey, @[@(state), @(showDot)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BOOL effectiveShowDot = FQXDramaShowProgressDotEnabled() ? showDot : NO;
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
+    if (OrigDramaProgState) OrigDramaProgState(self, _cmd, state, effectiveShowDot);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgConfigure)(id, SEL, NSUInteger, id);
 static void HookDramaProgConfigure(UIView *self, SEL _cmd, NSUInteger type, id maker) {
+    UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
+    if (ctrl) {
+        FQXSuspendDramaProgressDockShiftForControl(ctrl);
+        gFQXDramaProgressLayoutDepth++;
+    }
     if (OrigDramaProgConfigure) OrigDramaProgConfigure(self, _cmd, type, maker);
+    if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
+    FQXSyncDramaProgressDotForRail(self);
+    if (ctrl) FQXSyncDramaProgressDockBalanceForControl(ctrl);
 }
 
 static void (*OrigDramaProgDidMoveWindow)(id, SEL);
@@ -21197,13 +21506,48 @@ static void HookDramaProgDidMoveWindow(UIView *self, SEL _cmd) {
     if (OrigDramaProgDidMoveWindow) OrigDramaProgDidMoveWindow(self, _cmd);
     if (self.window) {
         FQXClampDramaProgressTrackToBounds(self);
+        FQXSyncDramaProgressDotForRail(self);
         __weak UIView *weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             UIView *s = weakSelf;
             if (!s || !s.window) return;
             FQXTriggerEnclosingDramaControlLayout(s);
             FQXClampDramaProgressTrackToBounds(s);
+            FQXSyncDramaProgressDotForRail(s);
         });
+    }
+}
+
+static void (*OrigOuterProgLayoutSubviews)(id, SEL);
+static void HookOuterProgLayoutSubviews(UIView *self, SEL _cmd) {
+    if (OrigOuterProgLayoutSubviews) OrigOuterProgLayoutSubviews(self, _cmd);
+    FQXSyncDramaProgressDotForRail(self);
+}
+
+static void (*OrigOuterProgDidMoveWindow)(id, SEL);
+static void HookOuterProgDidMoveWindow(UIView *self, SEL _cmd) {
+    if (OrigOuterProgDidMoveWindow) OrigOuterProgDidMoveWindow(self, _cmd);
+    if (self.window) FQXSyncDramaProgressDotForRail(self);
+}
+
+static void FQXRefreshAllDramaProgressDots(void) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ FQXRefreshAllDramaProgressDots(); });
+        return;
+    }
+    BOOL showDot = FQXDramaShowProgressDotEnabled();
+    Class progCls = objc_lookUpClass("FQVShortVideoProgressView");
+    SEL stateSel = sel_registerName("updateProgressViewWithStateChange:showDot:");
+    for (UIView *rail in FQXTrackedDramaProgressRails().allObjects) {
+        if (![rail isKindOfClass:UIView.class]) continue;
+        NSArray *lastState = objc_getAssociatedObject(rail, DramaProgLastStateKey);
+        if (OrigDramaProgState && progCls && [rail isKindOfClass:progCls] &&
+            [lastState isKindOfClass:NSArray.class] && lastState.count == 2) {
+            NSUInteger st = [lastState[0] unsignedIntegerValue];
+            BOOL origShow = [lastState[1] boolValue];
+            OrigDramaProgState(rail, stateSel, st, showDot ? origShow : NO);
+        }
+        FQXSyncDramaProgressDotForRail(rail);
     }
 }
 
@@ -35162,6 +35506,8 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQVShortVideoProgressView", "updateProgressViewWithStateChange:showDot:", "v28@0:8Q16B24", OrigDramaProgState, HookDramaProgState);
             HOOK_INST("FQVShortVideoProgressView", "updateProgressBarWithProgressBarType:configMaker:", "v32@0:8Q16@?24", OrigDramaProgConfigure, HookDramaProgConfigure);
             HOOK_INST("FQVShortVideoProgressView", "didMoveToWindow", "v16@0:8", OrigDramaProgDidMoveWindow, HookDramaProgDidMoveWindow);
+            HOOK_INST("SSShortVideoOutterMultiGenreProgressView", "layoutSubviews", "v16@0:8", OrigOuterProgLayoutSubviews, HookOuterProgLayoutSubviews);
+            HOOK_INST("SSShortVideoOutterMultiGenreProgressView", "didMoveToWindow", "v16@0:8", OrigOuterProgDidMoveWindow, HookOuterProgDidMoveWindow);
             HOOK_INST("SSShortVideoPlayIndicatorView", "setIsVisible:", "v20@0:8B16", OrigVideoIndicatorSetIsVisible, HookVideoIndicatorSetIsVisible);
             HOOK_INST("SSShortVideoPlayIndicatorView", "setHidden:", "v20@0:8B16", OrigVideoIndicatorSetHidden, HookVideoIndicatorSetHidden);
             HOOK_INST("SSShortVideoPlayIndicatorView", "didMoveToWindow", "v16@0:8", OrigVideoIndicatorDidMoveWindow, HookVideoIndicatorDidMoveWindow);
@@ -35567,6 +35913,7 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSBookHistorySubViewController", "viewDidAppear:", "v20@0:8B16", OrigShelfHistoryVCDidAppear, HookShelfHistoryVCDidAppear);
         POST_HOOK("SSBookHistorySubViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfHistoryCanSelect, HookShelfHistoryCanSelect);
         POST_HOOK("FQVShortVideoVPlayerControlView", "layoutSubviews", "v16@0:8", OrigVPlayerLayoutForSeriesPill, HookVPlayerLayoutForSeriesPill);
+        POST_HOOK("FQVShortVideoVPlayerSeriesControlView", "layoutSubviews", "v16@0:8", OrigVPlayerSeriesLayoutForSeriesPill, HookVPlayerSeriesLayoutForSeriesPill);
         POST_HOOK("SSShortVideoBelowLeftContainerViewManager", "shouldAddAiUsageView", "B16@0:8", OrigBelowLeftShouldAddAiUsage, HookBelowLeftShouldAddAiUsage);
         POST_HOOK("SSShortVideoBelowLeftContainerViewManager", "enableShowAiUsageTag", "B16@0:8", OrigBelowLeftEnableAiUsageTag, HookBelowLeftEnableAiUsageTag);
         POST_HOOK("SSShortVideoAiUsageView", "aiUsageString", "@16@0:8", OrigAiUsageString, HookAiUsageString);
