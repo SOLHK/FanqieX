@@ -4,6 +4,8 @@
 
 ## 📢 官方 Telegram 频道
 
+版本更新将优先在 Telegram 频道发布，GitHub 将在后续同步推送更新。
+
 [加入 Naloiafeed 频道](https://t.me/Naloiafeed)
 
 ## FanqieX 2.0.3
