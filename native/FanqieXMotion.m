@@ -15630,14 +15630,6 @@ static void HookDramaLeftContainerTap(UIView *self, SEL cmd, UITapGestureRecogni
     OrigDramaLeftContainerTap(self, cmd, tap);
 }
 
-static BOOL FQXDramaHideTitleBadgeEnabled(void) {
-    return FQXHotPrefsSnapshot().dramaHideTitleBadge;
-}
-
-static BOOL FQXDramaHideGenreTagsEnabled(void) {
-    return FQXHotPrefsSnapshot().dramaHideGenreTags;
-}
-
 static const char FQXK_FQXDanmakuHostHiddenKey = 0;
 #define FQXDanmakuHostHiddenKey ((const void *)&FQXK_FQXDanmakuHostHiddenKey)
 static const char FQXK_FQXAiUsageHostHiddenKey = 0;

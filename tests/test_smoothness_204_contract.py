@@ -62,6 +62,24 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("gNaloiaScaleDirty", self.naloia)
         self.assertNotIn("@available", self.naloia)
 
+    def test_no_unused_static_functions_in_modified_native_sources(self) -> None:
+        from collections import Counter
+        import re
+        for name, text in (
+            ("FanqieXMotion.m", self.motion),
+            ("FanqieXDetachedDock.m", self.dock),
+            ("FanqieXNaloia.m", self.naloia),
+        ):
+            counts = Counter(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", text))
+            defs = re.findall(
+                r"^static\s+(?:inline\s+)?[A-Za-z0-9_<>*\s]+?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(",
+                text,
+                flags=re.M,
+            )
+            unused = [fn for fn in sorted(set(defs)) if counts[fn] < 2]
+            with self.subTest(file=name):
+                self.assertEqual(unused, [], f"Unused static functions in {name}: {unused}")
+
 
 if __name__ == "__main__":
     unittest.main()
