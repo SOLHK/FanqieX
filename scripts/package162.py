@@ -9,7 +9,7 @@ import zipfile
 
 from verify162 import source_manifest
 from build_xcode27 import apple_toolchain_versions
-from build_book_export import validated_bundle
+from build_book_export import FAT_MAGICS, SUPPORTED_ARCHS, validated_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '1.6.2'
@@ -19,10 +19,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', choices=('1.6.2','1.6.3','1.6.4','1.6.5', '1.6.6', '1.6.7', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.74', '1.75', '1.76', '1.78', '1.78R2', '1.78R3', '1.78R4', '1.78R5', '1.78R6', '1.78R7', '1.78R8', '1.78R9', '1.78R10', '1.78R11', '1.78R12', '1.78R13', '1.78R14', '1.78R15', '1.78R16', '1.78R25', "1.78R26", "1.78R27", "1.78R28", "1.78R29", "1.78R30", "1.78R31", "1.78R32", "1.78R33", "1.78R34", "1.78R35", "1.78R36", "1.79R1", "1.79R2", "1.79R3", "1.79R4", "1.79R5", "1.8R1", "1.8R2", "1.8R3", "1.8R4", "1.8R5", "1.8R6", "1.8R7", "1.8R8", "1.8R9", "1.8R10", "1.8R11", "1.8R18", "1.8R19", "1.9.1beta1", "1.9.1beta2", "1.9.1beta3", "1.9.1beta4", "1.9.1beta5", "1.9.1beta6", "1.9.1beta7", "1.9.1beta8", "1.9.1beta9", "1.9.1beta10", "1.9.1beta11", "1.9.1beta12", "1.9.1beta13", "1.9.1beta14", "1.9.1beta15", "1.9.1beta16", "1.9.1beta17", "1.9.1beta18", "1.9.1beta19", "1.9.1beta20", "1.9.1beta21", "1.9.1beta22", "1.9.1beta23", "1.9.1beta24", "1.9.1beta25", "1.9.1beta26", "1.9.5beta1", "1.9.5beta2", "1.9.5beta3", "1.9.5beta4", "1.9.5beta5", "1.9.5beta6", "1.9.5beta7", "1.9.5beta8", "1.9.5beta9", "1.9.6beta1", "1.9.6beta2", "1.9.6beta3", "1.9.6beta4", "1.9.6beta5", "1.9.6beta6", "1.9.6beta7", "1.9.6beta8", "1.9.6beta9", "1.9.7beta1", "1.9.7beta2", "1.9.7beta3", "1.9.7beta4", "1.9.7beta5", "1.9.7beta6", "1.9.7beta7", "1.9.7beta8", "1.9.7beta9", "1.9.7beta10", "1.9.8beta", "1.9.8beta2", "2.0", "2.0.1beta1", "2.0.1beta2", "2.0.1beta3", "2.0.1beta4", "2.0.1beta5", "2.0.1beta6", "2.0.1beta7", "2.0.1beta8", "2.0.1beta9", "2.0.1", "2.02beta2", "2.0.3", "2.0.4"), default=VERSION)
     parser.add_argument('--verification-dir', type=Path, required=True)
+    parser.add_argument('--arch', choices=SUPPORTED_ARCHS,
+                        help='Package a standalone single-architecture integrated build (arm64 or arm64e)')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--export-dir', type=Path)
     args = parser.parse_args()
     version=args.version
+    arch = args.arch
     source = args.verification_dir.resolve()
     summary = json.loads((source / 'ci-summary.json').read_text())
     if summary.get('version') != version:
@@ -34,26 +37,35 @@ def main():
         raise SystemExit('Verification source manifest changed after verification')
     if source_manifest() != json.loads(manifest_bytes):
         raise SystemExit('Build/test sources changed after verification; verify the current tree again')
-    binary_name = f'FanqieX-{version}.dylib'
-    binary = (source / binary_name).read_bytes()
+    core_binary_name = f'FanqieX-{version}.dylib'
+    binary = (source / core_binary_name).read_bytes()
     digest = hashlib.sha256(binary).hexdigest()
     if digest != summary['candidate_sha256']:
         raise SystemExit('Candidate changed after verification')
+    binary_name = f'FanqieX-{version}-{arch}.dylib' if arch else core_binary_name
     integrated_report = None
+    integrated_report_path = None
     if version in ('1.78R15', '1.78R16', '1.78R25', "1.78R26", "1.78R27", "1.78R28", "1.78R29", "1.78R30", "1.78R31", "1.78R32", "1.78R33", "1.78R34", "1.78R35", "1.78R36", "1.79R1", "1.79R2", "1.79R3", "1.79R4", "1.79R5", "1.8R1", "1.8R2", "1.8R3", "1.8R4", "1.8R5", "1.8R6", "1.8R7", "1.8R8", "1.8R9", "1.8R10", "1.8R11", "1.8R12", "1.8R13", "1.8R14", "1.8R15", "1.8R16", "1.8R17", "1.8R18", "1.8R19", "1.9.1beta1", "1.9.1beta2", "1.9.1beta3", "1.9.1beta4", "1.9.1beta5", "1.9.1beta6", "1.9.1beta7", "1.9.1beta8", "1.9.1beta9", "1.9.1beta10", "1.9.1beta11", "1.9.1beta12", "1.9.1beta13", "1.9.1beta14", "1.9.1beta15", "1.9.1beta16", "1.9.1beta17", "1.9.1beta18", "1.9.1beta19", "1.9.1beta20", "1.9.1beta21", "1.9.1beta22", "1.9.1beta23", "1.9.1beta24", "1.9.1beta25", "1.9.1beta26", "1.9.5beta1", "1.9.5beta2", "1.9.5beta3", "1.9.5beta4", "1.9.5beta5", "1.9.5beta6", "1.9.5beta7", "1.9.5beta8", "1.9.5beta9", "1.9.6beta1", "1.9.6beta2", "1.9.6beta3", "1.9.6beta4", "1.9.6beta5", "1.9.6beta6", "1.9.6beta7", "1.9.6beta8", "1.9.6beta9", "1.9.7beta1", "1.9.7beta2", "1.9.7beta3", "1.9.7beta4", "1.9.7beta5", "1.9.7beta6", "1.9.7beta7", "1.9.7beta8", "1.9.7beta9", "1.9.7beta10", "1.9.8beta", "1.9.8beta2", "2.0", "2.0.1beta1", "2.0.1beta2", "2.0.1beta3", "2.0.1beta4", "2.0.1beta5", "2.0.1beta6", "2.0.1beta7", "2.0.1beta8", "2.0.1beta9", "2.0.1", "2.02beta2", "2.0.3", "2.0.4"):
         if not args.export_dir:
             raise SystemExit('This release requires the matching integrated Xcode build')
         integrated_binary, integrated_report = validated_bundle(
             args.export_dir.resolve(), summary.get('git_head_at_start'), expected_core_sha256=digest,
-            expected_version=version)
+            expected_version=version, arch=arch)
+        integrated_report_path = integrated_binary.parent / 'book-export-build-report.json'
+        binary_name = integrated_binary.name
         binary = integrated_binary.read_bytes()
+        if bytes(binary[:4]) in FAT_MAGICS:
+            raise SystemExit('Refusing fat binary; arm64 and arm64e packages must remain separate')
+        if b'FQXSettingsMenu\0' not in binary:
+            raise SystemExit('Refusing package without modern FQXSettingsMenu settings UI')
         package_digest = hashlib.sha256(binary).hexdigest()
         if package_digest != integrated_report['binary']['sha256']:
             raise SystemExit('Integrated candidate changed after validation')
     else:
         package_digest = digest
-    output = (args.output or ROOT/'dist'/version).resolve()
-    report_dir = ROOT / 'verification' / version
+    default_output = (ROOT / 'dist' / version / arch) if arch else (ROOT / 'dist' / version)
+    output = (args.output or default_output).resolve()
+    report_dir = (ROOT / 'verification' / version / arch) if arch else (ROOT / 'verification' / version)
     for target in (output, report_dir):
         if target.exists() and any(target.iterdir()):
             raise SystemExit(f'Packaging requires an empty generated destination: {target}')
@@ -100,6 +112,9 @@ SHA-256: {digest}
             verification[key] = summary[key]
     verification['scope'] = summary['scope']
     if integrated_report:
+        verification['architecture'] = arch or integrated_report.get('arch', 'arm64')
+        verification['fat_binary'] = False
+        verification['settings_ui'] = 'FQXSettingsMenu'
         verification['verified_core_sha256'] = digest
         verification['candidate_sha256'] = package_digest
         verification['candidate_size'] = len(binary)
@@ -132,9 +147,12 @@ SHA-256 {digest}
 '''
     if version in ('1.6.5','1.6.6', '1.6.7', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.74', '1.75', '1.76', '1.78', '1.78R2', '1.78R3', '1.78R4', '1.78R5', '1.78R6', '1.78R7', '1.78R8', '1.78R9', '1.78R10', '1.78R11', '1.78R12', '1.78R13', '1.78R14', '1.78R15', '1.78R16', '1.78R25', "1.78R26", "1.78R27", "1.78R28", "1.78R29", "1.78R30", "1.78R31", "1.78R32", "1.78R33", "1.78R34", "1.78R35", "1.78R36", "1.79R1", "1.79R2", "1.79R3", "1.79R4", "1.79R5", "1.8R1", "1.8R2", "1.8R3", "1.8R4", "1.8R5", "1.8R6", "1.8R7", "1.8R8", "1.8R9", "1.8R10", "1.8R11", "1.8R12", "1.8R13", "1.8R14", "1.8R15", "1.8R16", "1.8R17", "1.8R18", "1.8R19", "1.9.1beta1", "1.9.1beta2", "1.9.1beta3", "1.9.1beta4", "1.9.1beta5", "1.9.1beta6", "1.9.1beta7", "1.9.1beta8", "1.9.1beta9", "1.9.1beta10", "1.9.1beta11", "1.9.1beta12", "1.9.1beta13", "1.9.1beta14", "1.9.1beta15", "1.9.1beta16", "1.9.1beta17", "1.9.1beta18", "1.9.1beta19", "1.9.1beta20", "1.9.1beta21", "1.9.1beta22", "1.9.1beta23", "1.9.1beta24", "1.9.1beta25", "1.9.1beta26", "1.9.5beta1", "1.9.5beta2", "1.9.5beta3", "1.9.5beta4", "1.9.5beta5", "1.9.5beta6", "1.9.5beta7", "1.9.5beta8", "1.9.5beta9", "1.9.6beta1", "1.9.6beta2", "1.9.6beta3", "1.9.6beta4", "1.9.6beta5", "1.9.6beta6", "1.9.6beta7", "1.9.6beta8", "1.9.6beta9", "1.9.7beta1", "1.9.7beta2", "1.9.7beta3", "1.9.7beta4", "1.9.7beta5", "1.9.7beta6", "1.9.7beta7", "1.9.7beta8", "1.9.7beta9", "1.9.7beta10", "1.9.8beta", "1.9.8beta2", "2.0", "2.0.1beta1", "2.0.1beta2", "2.0.1beta3", "2.0.1beta4", "2.0.1beta5", "2.0.1beta6", "2.0.1beta7", "2.0.1beta8", "2.0.1beta9", "2.0.1", "2.02beta2", "2.0.3", "2.0.4"):
         readme=(ROOT/'docs'/f'REPAIR_{version}.md').read_text(encoding='utf-8')
+        arch_label = arch or 'arm64'
+        readme += f'\n目标架构: {arch_label}（独立单架构 Mach-O 动态库，未合并为 fat 二进制；内置新版 FQXSettingsMenu 设置 UI）'
+        readme += f'\n交付文件: {binary_name}'
         readme += f'\n交付 SHA-256: {package_digest}\n大小: {len(binary)} bytes\n'
     (output / 'README_zh-CN.txt').write_text(readme, encoding='utf-8')
-    zip_name = f'FanqieX-{version}.zip'
+    zip_name = f'FanqieX-{version}-{arch}.zip' if arch else f'FanqieX-{version}.zip'
     with zipfile.ZipFile(output / zip_name, 'w', compression=zipfile.ZIP_DEFLATED,
                          compresslevel=9) as archive:
         for name in (binary_name, 'README_zh-CN.txt', 'VERIFICATION.json'):
@@ -153,10 +171,12 @@ SHA-256 {digest}
         shutil.copy2(path, report_dir / path.name)
     shutil.copy2(source / 'SHA256SUMS.txt', report_dir / 'SHA256SUMS.txt')
     shutil.copytree(source / 'logs', report_dir / 'logs', dirs_exist_ok=True)
-    if integrated_report:
-        shutil.copy2(args.export_dir / 'integrated' / 'book-export-build-report.json', report_dir)
+    if integrated_report and integrated_report_path:
+        shutil.copy2(integrated_report_path, report_dir)
         shutil.copy2(args.export_dir / 'book-export-smoke.json', report_dir)
-    print(json.dumps({'version': version, 'candidate_sha256': package_digest,
+    print(json.dumps({'version': version, 'architecture': arch or 'arm64',
+                      'fat_binary': False, 'binary_name': binary_name,
+                      'candidate_sha256': package_digest,
                       'zip_sha256': zip_digest, 'size_bytes': len(binary),
                       'steps': len(summary['steps']), 'device_tested': False}, indent=2))
 

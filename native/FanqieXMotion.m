@@ -1903,13 +1903,23 @@ static void FQXRefreshCommentBlurStrengthOnly(void) {
 // Lightweight next-runloop Liquid Glass scroll-edge hint for SSTabBarController, adapted from
 // ChenYilong/CYLTabBarController's -cyl_setNeedsLiquidGlassTabBarResample (MIT License).
 // Never forces synchronous bar layout mid-animation so Dock spring motion stays 120Hz-smooth.
+static const char FQXK_FQXDockResamplePendingKey = 0;
+#define FQXDockResamplePendingKey ((const void *)&FQXK_FQXDockResamplePendingKey)
+
 static void FQXScheduleCYLGlassResample(UIView *bar, UIVisualEffectView *proxy) {
     if (!bar || !proxy || !FQXGlassEnabled()) return;
+    if ([objc_getAssociatedObject(bar, FQXDockResamplePendingKey) boolValue]) return;
+    objc_setAssociatedObject(bar, FQXDockResamplePendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     __weak UIView *weakBar = bar;
     __weak UIVisualEffectView *weakProxy = proxy;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // Wait until UIKit's 120Hz Liquid Glass tab selection lens spring settles (~0.28s) so
+    // re-hinting contentScrollViewForEdge never invalidates CABackdropLayer mid-animation.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.30 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIView *strongBar = weakBar;
         UIVisualEffectView *strongProxy = weakProxy;
+        if (strongBar) {
+            objc_setAssociatedObject(strongBar, FQXDockResamplePendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         if (!strongBar || !strongProxy || !strongBar.window) return;
         UIResponder *resp = strongBar.nextResponder;
         UIViewController *tabVC = nil;
@@ -1929,7 +1939,8 @@ static void FQXScheduleCYLGlassResample(UIView *bar, UIVisualEffectView *proxy) 
         }
         if (selectedVC && [selectedVC respondsToSelector:@selector(contentScrollViewForEdge:)]) {
             UIScrollView *sv = [selectedVC contentScrollViewForEdge:NSDirectionalRectEdgeBottom];
-            if (sv && [selectedVC respondsToSelector:@selector(setContentScrollView:forEdge:)]) {
+            if (sv && [selectedVC respondsToSelector:@selector(setContentScrollView:forEdge:)] &&
+                [selectedVC contentScrollViewForEdge:NSDirectionalRectEdgeBottom] != sv) {
                 [selectedVC setContentScrollView:sv forEdge:NSDirectionalRectEdgeBottom];
             }
         }
@@ -4088,7 +4099,12 @@ static BOOL FQXFeedMotionSupported(void) {
     NSString *_feedSlotVisualsSig;
     BOOL _dockSelectionLensHidden;
     BOOL _feedNeedsPostMotionSync;
+    __weak UIView *_dockCachedPlatter;
+    uint64_t _dockAppliedMaterialStamp;
+    BOOL _dockLastShownDetached;
+    BOOL _dockHadNativeVideoPillTint;
 }
+- (UIView *)cachedDockPlatter;
 - (void)syncWithBar:(UIView *)bar
               proxy:(UIVisualEffectView *)proxy
             buttons:(NSArray<UIButton *> *)buttons
@@ -5446,9 +5462,20 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     self->_dockLensApplied = layer.transform;
 }
 
-- (void)deformSelectionLensWithCapsule:(CGRect)capsule scaleY:(CGFloat)sy {
+- (UIView *)cachedDockPlatter {
     UITabBar *tabBar = self->_nativeDockBar;
-    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    if (!tabBar) return nil;
+    UIView *cached = self->_dockCachedPlatter;
+    if (cached && cached.superview && [cached isDescendantOfView:tabBar]) {
+        return cached;
+    }
+    UIView *found = FQXFindDockPlatter(tabBar);
+    self->_dockCachedPlatter = found;
+    return found;
+}
+
+- (void)deformSelectionLensWithCapsule:(CGRect)capsule scaleY:(CGFloat)sy {
+    UIView *platter = [self cachedDockPlatter];
     if (!platter) {
         [self applyLensLagTransform:nil delta:CATransform3DIdentity];
         return;
@@ -5498,7 +5525,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     (void)lightPage;
     (void)glassAlpha;
     UITabBar *tabBar = self->_nativeDockBar;
-    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    UIView *platter = [self cachedDockPlatter];
     DKDockFrame f = self->_dockMotion.frame;
     BOOL siri = (self->_appliedCollapseMode == FQXDockCollapseModeSiriai);
     CGFloat lift = MAX(0.0, -(CGFloat)f.shellY) / 5.3;
@@ -7013,15 +7040,11 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         }, NO);
     }
 
-    __weak FQXTabBarInteraction *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        FQXTabBarInteraction *laterSelf = weakSelf;
-        if (laterSelf && laterSelf->_nativeDockActive) {
-            [laterSelf syncSelectionExclusivityAnimated:YES];
-            [laterSelf ensureDockZOrderInBar:laterSelf->_bar];
-            FQXScheduleCYLGlassResample(laterSelf->_bar, laterSelf->_proxy);
-        }
-    });
+    if (self->_nativeDockActive) {
+        [self syncSelectionExclusivityAnimated:YES];
+        [self ensureDockZOrderInBar:self->_bar];
+        FQXScheduleCYLGlassResample(self->_bar, self->_proxy);
+    }
 }
 
 - (NSInteger)dockDisplayMode {
@@ -7141,7 +7164,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
                               nativeFound:(BOOL)nativeFound {
     UITabBar *tabBar = self->_nativeDockBar;
     NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
-    UIView *platter = tabBar ? FQXFindDockPlatter(tabBar) : nil;
+    UIView *platter = [self cachedDockPlatter];
     BOOL showCustom = (effSel != FQXSelectionTintStyleDefault) && !nativeFound &&
                       platter != nil && capPos != NSNotFound && capPos < tabBar.items.count;
     if (!showCustom) {
@@ -7308,8 +7331,15 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         FQXSetNativeTabSelectionLensVisible(tabBar, YES, 0);
         self->_dockSelectionLensHidden = NO;
     }
-    BOOL nativeFound = FQXSyncNativeTabSelectionVideoPill(tabBar, FQXEffectiveDockSelectionTintStyle(), CGRectGetWidth(tabBar.bounds), 0);
-    [self syncCustomDockSelectedPillForSlot:capPos animated:animated nativeFound:nativeFound];
+    NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
+    BOOL nativeFound = NO;
+    if (effSel != FQXSelectionTintStyleDefault || self->_dockHadNativeVideoPillTint) {
+        nativeFound = FQXSyncNativeTabSelectionVideoPill(tabBar, effSel, CGRectGetWidth(tabBar.bounds), 0);
+        self->_dockHadNativeVideoPillTint = (effSel != FQXSelectionTintStyleDefault);
+    }
+    if (effSel != FQXSelectionTintStyleDefault || self->_dockCustomSelectedPill != nil) {
+        [self syncCustomDockSelectedPillForSlot:capPos animated:animated nativeFound:nativeFound];
+    }
 }
 
 - (BOOL)syncDockItems {
@@ -7508,36 +7538,49 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
                            fabs(CGRectGetHeight(proxyFrame) - CGRectGetHeight(self->_dockLastProxyFrame)) > 0.5;
 
     BOOL isDark = (self->_dockAppliedStyle == UIUserInterfaceStyleDark);
+    uint64_t desiredMatStamp = (FQXCurrentHotPrefsGeneration() << 8) |
+                               (isDark ? 1ULL : 0ULL) |
+                               (hasDetached ? 2ULL : 0ULL) |
+                               ((uint64_t)(itemCount & 0xFULL) << 2);
     if (!geometryChanged) {
         BOOL feedAnimating = usesFeed && [self feedMotionDefersLayout];
         if (feedAnimating && self->_feedDockSlots.count == itemCount) {
             return;
         }
-        UIView *platter = FQXFindDockPlatter(tabBar);
-        FQXApplyNativeDockMaterial(tabBar, platter, isDark);
-        if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
+        UIView *platter = [self cachedDockPlatter];
+        BOOL materialChanged = (self->_dockAppliedMaterialStamp != desiredMatStamp);
+        if (materialChanged) {
+            FQXApplyNativeDockMaterial(tabBar, platter, isDark);
+            self->_dockAppliedMaterialStamp = desiredMatStamp;
+        }
+        if (platter && CGRectGetHeight(platter.bounds) > 10.0 && CGRectIsEmpty(self->_dockPlatterInBar)) {
             self->_dockPlatterInBar = [platter convertRect:platter.bounds toView:tabBar];
         }
+        BOOL tapSpringActive = (CACurrentMediaTime() - self->_lastNativeTabSelectTime) < 0.34;
         if (usesFeed) {
             if (self->_feedDockSlots.count != itemCount) {
                 [self prepareFeedDockItemsWithPlatter:platter];
             }
             [self syncDirectDockPanInBar:bar];
             if (bar.window && self->_nativeDockActive) [self prepareFeedDisplayLink];
-            [self syncSiriaiHideLinePreference];
-            if (hasDetached) [self syncDetachedDockMaterial:isDark];
-            [self syncSelectionExclusivityAnimated:NO];
+            if (materialChanged) {
+                [self syncSiriaiHideLinePreference];
+                if (hasDetached) [self syncDetachedDockMaterial:isDark];
+            }
+            [self syncSelectionExclusivityAnimated:tapSpringActive];
             [self ensureDockZOrderInBar:bar];
-            [self applyFeedMotionExact:self->_feedProgress exact:![self feedPhysicsActive]];
+            if ([self feedPhysicsActive] || materialChanged) {
+                [self applyFeedMotionExact:self->_feedProgress exact:![self feedPhysicsActive]];
+            }
             return;
         }
-        if (platter && CGRectGetHeight(platter.bounds) > 10.0) {
+        if (platter && CGRectGetHeight(platter.bounds) > 10.0 && CGRectIsEmpty(self->_dockRenderedPlatterRectInBar)) {
             self->_dockRenderedPlatterRectInBar = [platter convertRect:platter.bounds toView:bar];
         }
-        if (hasDetached) {
+        if (hasDetached && materialChanged) {
             [self syncDetachedDockMaterial:isDark];
         }
-        [self syncSelectionExclusivityAnimated:NO];
+        [self syncSelectionExclusivityAnimated:tapSpringActive];
         [self ensureDockZOrderInBar:bar];
         return;
     }
@@ -7577,6 +7620,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         }
         [tabBar layoutIfNeeded];
         platter = FQXFindDockPlatter(tabBar);
+        self->_dockCachedPlatter = platter;
         if (!platter || CGRectGetHeight(platter.bounds) <= 10.0) break;
 
         CGRect pf = [platter convertRect:platter.bounds toView:tabBar];
@@ -7603,6 +7647,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     }
 
     FQXApplyNativeDockMaterial(tabBar, platter, isDark);
+    self->_dockAppliedMaterialStamp = desiredMatStamp;
 
     CGFloat finalScale = MAX(0.70, MIN(1.30, targetH / MAX(20.0, self->_dockPlatterHeight)));
     // Small UITabBars stop growing at their intrinsic platter width. Anchor both
@@ -7796,7 +7841,20 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
 - (void)setNativeDockVisible:(BOOL)visible restoreProxy:(BOOL)restoreProxy {
     BOOL wasVisible = self->_nativeDockActive;
     BOOL showDetached = visible && (self->_detachedHostIndex != NSNotFound) && (self->_detachedButton != nil);
+    if (visible && wasVisible && !restoreProxy && showDetached == self->_dockLastShownDetached &&
+        self->_nativeDockBar && !self->_nativeDockBar.hidden &&
+        (!showDetached || (self->_detachedButton && !self->_detachedButton.hidden)) &&
+        (!self->_overlay || !self->_overlay.userInteractionEnabled)) {
+        UIView *expectedTop = showDetached ? (UIView *)self->_detachedButton : (UIView *)self->_nativeDockBar;
+        if (!self->_dockTitleOverlay && !self->_feedContentOverlay &&
+            self->_bar.subviews.lastObject == expectedTop) {
+            return;
+        }
+        [self ensureDockZOrderInBar:self->_bar];
+        return;
+    }
     self->_nativeDockActive = visible;
+    self->_dockLastShownDetached = showDetached;
     if (!visible && wasVisible && [self usesFeedMotion]) {
         [[FQXFeedDockPanController shared] resetFeedGesture];
         [self setFeedCompact:NO animated:NO];
@@ -7921,20 +7979,12 @@ static const char FQXDockTouchBeganKey = 0;
     NSNumber *touchBegan = objc_getAssociatedObject(self->_dockTapRescueGesture, &FQXDockTouchBeganKey);
     if (touchBegan && self->_lastNativeTabSelectTime >= touchBegan.doubleValue && now - self->_lastNativeTabSelectTime < 0.25) return;
     self->_lastNativeTabSelectTime = now;
-    // The host switch can lay out or replace the UIKit Dock that delivered this callback.
-    __weak FQXTabBarInteraction *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        FQXTabBarInteraction *interaction = weakSelf;
-        if (!interaction || interaction->_lastNativeTabSelectTime != now ||
-            !interaction->_nativeDockActive || interaction->_nativeDockBar != tabBar ||
-            tabBar.superview != interaction->_bar || !tabBar.window) return;
-        NSArray<UITabBarItem *> *items = tabBar.items;
-        if (idx >= items.count || items[idx] != item) return;
-        NSArray<NSNumber *> *indices = interaction->_capsuleHostIndices;
-        NSUInteger currentHostIdx = idx < indices.count ? indices[idx].unsignedIntegerValue : idx;
-        if (currentHostIdx != hostIdx || hostIdx >= interaction->_buttons.count) return;
-        [interaction triggerHostNavigationForHostIndex:hostIdx fallbackButton:nil source:@"native_tabbar_did_select"];
-    });
+    // Execute host tab switch in the exact same CoreAnimation transaction as UIKit's 120Hz
+    // UITabBar Liquid Glass lens spring (eliminates 1-frame dead lag and double-layout bounce).
+    FQXTabBarInteraction *keepSelf = self;
+    UITabBar *keepTabBar = tabBar;
+    (void)keepTabBar;
+    [keepSelf triggerHostNavigationForHostIndex:hostIdx fallbackButton:nil source:@"native_tabbar_did_select"];
 }
 
 - (void)onNativeValueChanged:(UIControl *)sender {
@@ -7999,6 +8049,10 @@ static const char FQXDockTouchBeganKey = 0;
         self->_lastNativeTabSelectTime = 0.0;
         self->_dockAppliedStyle = UIUserInterfaceStyleUnspecified;
         self->_dockAppliedInkState = -1;
+        self->_dockCachedPlatter = nil;
+        self->_dockAppliedMaterialStamp = 0;
+        self->_dockLastShownDetached = NO;
+        self->_dockHadNativeVideoPillTint = NO;
     }
     self->_bar = bar;
     self->_proxy = proxy;
@@ -8151,7 +8205,8 @@ static const char FQXDockTouchBeganKey = 0;
         [self applyDockItemImagesToItems:self->_nativeDockBar.items];
     }
     if (styleChanged || itemsRebuilt) {
-        UIView *curPlatter = FQXFindDockPlatter(self->_nativeDockBar);
+        self->_dockAppliedMaterialStamp = 0;
+        UIView *curPlatter = [self cachedDockPlatter];
         if (curPlatter) {
             objc_setAssociatedObject(curPlatter, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             objc_setAssociatedObject(curPlatter, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -8227,6 +8282,10 @@ static const char FQXDockTouchBeganKey = 0;
     self->_feedSlotVisualsSig = nil;
     self->_dockSelectionLensHidden = NO;
     self->_feedNeedsPostMotionSync = NO;
+    self->_dockCachedPlatter = nil;
+    self->_dockAppliedMaterialStamp = 0;
+    self->_dockLastShownDetached = NO;
+    self->_dockHadNativeVideoPillTint = NO;
 }
 
 @end
@@ -21686,9 +21745,19 @@ static const char FQXK_FQXMineVC621RedDotLayoutStampKey = 0;
 @implementation FQXMineVC621RedDotStamp
 @end
 
+static void FQXSyncMineProfileArrowGlass(UIViewController *mineVC);
+
 static void (*OrigMineBarRedDotLayout)(id, SEL);
 static void HookMineBarRedDotLayout(UIView *self, SEL _cmd) {
     if (OrigMineBarRedDotLayout) OrigMineBarRedDotLayout(self, _cmd);
+    for (UIResponder *r = self.nextResponder; r; r = r.nextResponder) {
+        if ([r isKindOfClass:UIViewController.class]) {
+            if ([NSStringFromClass(r.class) isEqualToString:@"SSMyUser621ViewController"]) {
+                FQXSyncMineProfileArrowGlass((UIViewController *)r);
+            }
+            break;
+        }
+    }
     BOOL hide = FQXMineHideRedDotsEnabled();
     if (!hide && FQXTrackedMineRedDotViews().count == 0) return;
     FQXSyncMineRedDotsInSubtree(self, nil, hide, 0);
@@ -21698,6 +21767,7 @@ static void (*OrigMine621DidLayoutForRedDots)(id, SEL);
 static void HookMine621DidLayoutForRedDots(UIViewController *self, SEL _cmd) {
     if (OrigMine621DidLayoutForRedDots) OrigMine621DidLayoutForRedDots(self, _cmd);
     if (!self.isViewLoaded || !self.view.window) return;
+    FQXSyncMineProfileArrowGlass(self);
     BOOL hide = FQXMineHideRedDotsEnabled();
     if (!hide && FQXTrackedMineRedDotViews().count == 0) return;
     UIView *root = self.view;
@@ -22970,6 +23040,17 @@ static void FQXCollectShelfAdaptBannerText(UIView *view, NSInteger depth, int *h
     }
 }
 
+static const char FQXK_FQXShelfAdaptProbeStampKey = 0;
+#define FQXShelfAdaptProbeStampKey ((const void *)&FQXK_FQXShelfAdaptProbeStampKey)
+
+@interface FQXShelfAdaptProbeStamp : NSObject
+@property(nonatomic, assign) NSUInteger subviewCount;
+@property(nonatomic, assign) CGSize boundsSize;
+@property(nonatomic, assign) BOOL matched;
+@end
+@implementation FQXShelfAdaptProbeStamp
+@end
+
 static BOOL FQXViewIsShelfAdaptationBannerSubview(UIView *view, UIView *header, UIView *clip) {
     if (![view isKindOfClass:UIView.class] || view == header || view == clip) return NO;
     if ([view isKindOfClass:UIVisualEffectView.class]) return NO;
@@ -22985,9 +23066,23 @@ static BOOL FQXViewIsShelfAdaptationBannerSubview(UIView *view, UIView *header, 
     }
     NSString *clsName = NSStringFromClass([view class]) ?: @"";
     if ([clsName containsString:@"SeriesOriginalBanner"]) return YES;
+    NSUInteger subCount = view.subviews.count;
+    CGSize sz = view.bounds.size;
+    FQXShelfAdaptProbeStamp *stamp = objc_getAssociatedObject(view, FQXShelfAdaptProbeStampKey);
+    if (stamp && stamp.subviewCount == subCount && CGSizeEqualToSize(stamp.boundsSize, sz)) {
+        return stamp.matched;
+    }
     int hasHeading = 0, hasAdaptedFrom = 0, hasVideoCue = 0;
     FQXCollectShelfAdaptBannerText(view, 0, &hasHeading, &hasAdaptedFrom, &hasVideoCue);
-    return FQXShelfAdaptationTextMatches(hasHeading, hasAdaptedFrom, hasVideoCue) != 0;
+    BOOL matched = (FQXShelfAdaptationTextMatches(hasHeading, hasAdaptedFrom, hasVideoCue) != 0);
+    if (!stamp) {
+        stamp = [FQXShelfAdaptProbeStamp new];
+        objc_setAssociatedObject(view, FQXShelfAdaptProbeStampKey, stamp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    stamp.subviewCount = subCount;
+    stamp.boundsSize = sz;
+    stamp.matched = matched;
+    return matched;
 }
 
 static void FQXApplyShelfFunctionCellLayout(UIView *cell) {
@@ -24053,6 +24148,10 @@ static void FQXApplyHistoryEdgeMasksOnly(UIViewController *historyVC) {
     FQXApplyHistoryLayerHidden(ivarLeftLayer, hideLeftMasks);
 }
 
+static void FQXSyncHistoryFilterRowGlassAndAlignment(UIViewController *historyVC);
+static void FQXSyncFavoritesHeaderRowGlassAndAlignment(UIView *header);
+static BOOL FQXStyleEmbeddedShelfSubFilterCellIfNeeded(UIView *cell);
+
 static void FQXSyncShelfHistoryFilterBarBody(UIViewController *historyVC) {
     UIView *vcView = historyVC.view;
     [FQXTrackedShelfHistoryVCs() addObject:historyVC];
@@ -24106,6 +24205,7 @@ static void FQXSyncShelfHistoryFilterBarBody(UIViewController *historyVC) {
         }
         FQXRestoreHistoryScrollGeometry(mainScroll);
         objc_setAssociatedObject(historyVC, FQXHistoryBarDiagKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        FQXSyncHistoryFilterRowGlassAndAlignment(historyVC);
         return;
     }
 
@@ -24478,6 +24578,9 @@ static void FQXSyncShelfHistoryFilterBarBody(UIViewController *historyVC) {
             }, NO);
         }
     }
+    if (!allHidden) {
+        FQXSyncHistoryFilterRowGlassAndAlignment(historyVC);
+    }
 }
 
 static void FQXSyncShelfHistoryFilterBar(UIViewController *historyVC) {
@@ -24778,6 +24881,7 @@ static UICollectionViewCell *HookShelfFavoritesCell(UIViewController *controller
     if ([cell isKindOfClass:objc_lookUpClass("SSVideoCollectHeaderCell")] && FQXIsShelfFavoritesController(controller)) {
         FQXSyncShelfFavoritesEdit(cell);
         FQXSyncShelfFavoritesFilters(cell, controller);
+        FQXSyncFavoritesHeaderRowGlassAndAlignment(cell);
     }
     return cell;
 }
@@ -24789,6 +24893,7 @@ static void HookShelfFavoritesWillDisplay(UIViewController *controller, SEL cmd,
     if ([cell isKindOfClass:objc_lookUpClass("SSVideoCollectHeaderCell")] && FQXIsShelfFavoritesController(controller)) {
         FQXSyncShelfFavoritesEdit(cell);
         FQXSyncShelfFavoritesFilters(cell, controller);
+        FQXSyncFavoritesHeaderRowGlassAndAlignment(cell);
     }
 }
 
@@ -24986,17 +25091,49 @@ static void HookShelf525TryAddRightView(UIViewController *self, SEL _cmd) {
     FQXSyncShelfHeaderRightButtons(self);
 }
 
+static const char FQXK_FQXShelf525LayoutStampKey = 0;
+#define FQXShelf525LayoutStampKey ((const void *)&FQXK_FQXShelf525LayoutStampKey)
+
+@interface FQXShelf525LayoutStamp : NSObject
+@property(nonatomic, assign) CGSize boundsSize;
+@property(nonatomic, weak) UIViewController *curTab;
+@property(nonatomic, assign) uint64_t prefsGen;
+@property(nonatomic, assign) NSUInteger modelCount;
+@property(nonatomic, assign) CFTimeInterval lastSyncTime;
+@end
+@implementation FQXShelf525LayoutStamp
+@end
+
 static void (*OrigShelf525DidLayoutSubviews)(id, SEL);
 static void HookShelf525DidLayoutSubviews(UIViewController *self, SEL _cmd) {
     if (OrigShelf525DidLayoutSubviews) OrigShelf525DidLayoutSubviews(self, _cmd);
     NSArray *models = FQXObjGet(self, "bookshelfTabModelArray");
     // The startup tab may have built its pages before the deferred hooks were installed.
     if (FQXShelfVisibleRootTabModels(models) != models) FQXUpdateShelfRootControllerTabs(self);
+    UIViewController *curTab = FQXObjGet(self, "currentTabVC");
+    CGSize sz = self.isViewLoaded ? self.view.bounds.size : CGSizeZero;
+    uint64_t prefsGen = FQXCurrentHotPrefsGeneration();
+    NSUInteger mCount = [models isKindOfClass:NSArray.class] ? models.count : 0;
+    CFTimeInterval now = CACurrentMediaTime();
+    FQXShelf525LayoutStamp *stamp = objc_getAssociatedObject(self, FQXShelf525LayoutStampKey);
+    if (stamp && stamp.curTab == curTab && stamp.prefsGen == prefsGen &&
+        stamp.modelCount == mCount && CGSizeEqualToSize(stamp.boundsSize, sz) &&
+        (now - stamp.lastSyncTime) < 0.10) {
+        return;
+    }
+    if (!stamp) {
+        stamp = [FQXShelf525LayoutStamp new];
+        objc_setAssociatedObject(self, FQXShelf525LayoutStampKey, stamp, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    stamp.boundsSize = sz;
+    stamp.curTab = curTab;
+    stamp.prefsGen = prefsGen;
+    stamp.modelCount = mCount;
+    stamp.lastSyncTime = now;
     FQXSyncShelfHeaderRightButtons(self);
     UIView *tabSelect = FQXObjGet(self, "categoryTitleView") ?: FQXObjGet(self, "tabSelectView");
     if ([tabSelect isKindOfClass:UIView.class]) FQXReflowShelfTabSelectView(tabSelect);
     FQXSyncShelfRootPager(self);
-    UIViewController *curTab = FQXObjGet(self, "currentTabVC");
     Class histCls = objc_lookUpClass("SSBookHistorySubViewController");
     if (histCls && [curTab isKindOfClass:histCls]) FQXSyncShelfHistoryFilterBar(curTab);
 }
@@ -25031,6 +25168,9 @@ static void HookShelfFilterMixRowLayout(UICollectionView *self, SEL _cmd) {
 static void (*OrigShelfFilter541CellLayout)(id, SEL);
 static void HookShelfFilter541CellLayout(UIView *self, SEL _cmd) {
     if (OrigShelfFilter541CellLayout) OrigShelfFilter541CellLayout(self, _cmd);
+    if (FQXStyleEmbeddedShelfSubFilterCellIfNeeded(self)) {
+        return;
+    }
     NSString *key = FQXShelfFilterKeyForCell(self);
     if (key.length) {
         FQXShelfApplyControlHidden(self, FQXShelfHiddenByUsKey, !FQXShelfOptionEnabled(key));
@@ -31347,6 +31487,48 @@ typedef struct {
     NSInteger monochromeIcons;
 } FQXShareCleanupStats;
 
+static BOOL FQXIsShareSheetCoverOrArtworkImageView(UIImageView *iv, UIView *rootSheet) {
+    if (![iv isKindOfClass:UIImageView.class]) return NO;
+    CGRect b = iv.bounds;
+    CGFloat w = CGRectGetWidth(b);
+    CGFloat h = CGRectGetHeight(b);
+    if (w >= 26.0 && h >= 32.0 && (h > w * 1.15 || w > h * 1.20)) {
+        return YES;
+    }
+    UIImage *origImg = objc_getAssociatedObject(iv, FQXShareSavedOrigImageKey) ?: iv.image;
+    if (origImg && origImg.size.width >= 24.0 && origImg.size.height >= 30.0 &&
+        (origImg.size.height > origImg.size.width * 1.15 || origImg.size.width > origImg.size.height * 1.20)) {
+        return YES;
+    }
+    for (UIView *p = iv; p && p != rootSheet; p = p.superview) {
+        NSString *cn = (NSStringFromClass(p.class) ?: @"").lowercaseString;
+        if ([cn containsString:@"cover"] || [cn containsString:@"poster"] ||
+            [cn containsString:@"bookinfo"] || [cn containsString:@"bookheader"]) {
+            return YES;
+        }
+    }
+    if (rootSheet && w >= 28.0 && h >= 36.0) {
+        NSString *rootName = NSStringFromClass(rootSheet.class) ?: @"";
+        if ([rootName containsString:@"ReadingShare"] || [rootName containsString:@"BookShare"]) {
+            CGRect inRoot = [iv convertRect:b toView:rootSheet];
+            if (CGRectGetMinY(inRoot) <= 120.0 && CGRectGetMaxX(inRoot) <= CGRectGetWidth(rootSheet.bounds) * 0.36) {
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static BOOL FQXViewWrapsShareBookCover(UIView *view, UIView *rootSheet) {
+    if (!view || [view isKindOfClass:UIImageView.class]) return NO;
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:UIImageView.class] &&
+            FQXIsShareSheetCoverOrArtworkImageView((UIImageView *)sub, rootSheet)) {
+            return YES;
+        }
+    }
+    return NO;
+}
 static void FQXApplyShareSubtreeCleanup(UIView *view,
                                         UIView *rootSheet,
                                         BOOL clear,
@@ -31429,7 +31611,8 @@ static void FQXApplyShareSubtreeCleanup(UIView *view,
             // behind transparent white-glyph UIImageViews so no stray colored disk remains.
             BOOL clearBadgeContainer = (monochromeIcons && isSmallIconBadge &&
                                         ![view isKindOfClass:UIImageView.class] &&
-                                        ![view isKindOfClass:UIButton.class]);
+                                        ![view isKindOfClass:UIButton.class] &&
+                                        !FQXViewWrapsShareBookCover(view, rootSheet));
             if ((isContainerClass || isWideNeutral || isCancelOrHeaderBtn || clearBadgeContainer) &&
                 ![view isKindOfClass:UIImageView.class] && ![view isKindOfClass:UILabel.class]) {
                 FQXAudioClearBackground(view, YES);
@@ -31449,22 +31632,31 @@ static void FQXApplyShareSubtreeCleanup(UIView *view,
             if ([view isKindOfClass:UIImageView.class] && !isFullBleedBgImage &&
                 w >= 14.0 && w <= 76.0 && h >= 14.0 && h <= 76.0) {
                 UIImageView *iv = (UIImageView *)view;
-                UIImage *curImg = iv.image;
-                if (curImg) {
-                    UIImage *appliedMono = objc_getAssociatedObject(iv, FQXShareAppliedMonoImageKey);
-                    UIImage *origImg = objc_getAssociatedObject(iv, FQXShareSavedOrigImageKey);
-                    if (!origImg || (curImg != appliedMono && curImg != origImg)) {
-                        origImg = curImg;
-                        objc_setAssociatedObject(iv, FQXShareSavedOrigImageKey, origImg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (FQXIsShareSheetCoverOrArtworkImageView(iv, rootSheet)) {
+                    UIImage *origCover = objc_getAssociatedObject(iv, FQXShareSavedOrigImageKey);
+                    if ([origCover isKindOfClass:UIImage.class]) {
+                        iv.image = origCover;
+                        objc_setAssociatedObject(iv, FQXShareSavedOrigImageKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        objc_setAssociatedObject(iv, FQXShareAppliedMonoImageKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     }
-                    UIImage *mono = FQXMakeMonochromeShareLogoImage(origImg, isDark);
-                    if (mono) {
-                        if (iv.image != mono) iv.image = mono;
-                        objc_setAssociatedObject(iv, FQXShareAppliedMonoImageKey, mono, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                        if (stats) stats->monochromeIcons++;
+                } else {
+                    UIImage *curImg = iv.image;
+                    if (curImg) {
+                        UIImage *appliedMono = objc_getAssociatedObject(iv, FQXShareAppliedMonoImageKey);
+                        UIImage *origImg = objc_getAssociatedObject(iv, FQXShareSavedOrigImageKey);
+                        if (!origImg || (curImg != appliedMono && curImg != origImg)) {
+                            origImg = curImg;
+                            objc_setAssociatedObject(iv, FQXShareSavedOrigImageKey, origImg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                        }
+                        UIImage *mono = FQXMakeMonochromeShareLogoImage(origImg, isDark);
+                        if (mono) {
+                            if (iv.image != mono) iv.image = mono;
+                            objc_setAssociatedObject(iv, FQXShareAppliedMonoImageKey, mono, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                            if (stats) stats->monochromeIcons++;
+                        }
                     }
+                    FQXAudioClearBackground(iv, YES);
                 }
-                FQXAudioClearBackground(iv, YES);
             } else if ([view isKindOfClass:UIButton.class] && w <= 96.0 && h <= 96.0) {
                 UIButton *btn = (UIButton *)view;
                 UIImage *curBtnImg = [btn imageForState:UIControlStateNormal];
@@ -33611,6 +33803,8 @@ static void HookVCPresentForShare(UIViewController *self, SEL cmd, UIViewControl
     }
 }
 
+static void FQXScheduleSearchAndForumVCGlassSync(UIViewController *vc);
+
 static void (*OrigVCViewDidAppearForShare)(id, SEL, BOOL);
 static void HookVCViewDidAppearForShare(UIViewController *self, SEL cmd, BOOL animated) {
     if (OrigVCViewDidAppearForShare) OrigVCViewDidAppearForShare(self, cmd, animated);
@@ -33622,6 +33816,11 @@ static void HookVCViewDidAppearForShare(UIViewController *self, SEL cmd, BOOL an
         return;
     }
     NSString *vcName = NSStringFromClass(self.class) ?: @"";
+    if ([vcName containsString:@"Search"] || [vcName containsString:@"Lynx"] ||
+        [vcName containsString:@"Annie"] || [vcName containsString:@"Community"] ||
+        [vcName containsString:@"Circle"] || [vcName containsString:@"Forum"]) {
+        FQXScheduleSearchAndForumVCGlassSync(self);
+    }
     if ([vcName isEqualToString:@"SSNewAudioPlayViewController"]) {
         FQXNoteAudioPlayVCActive(self);
         FQXEnsureAudioSheetTouchObserverOnVC(self);
@@ -35906,6 +36105,9 @@ static __attribute__((noinline)) void FQXHookInst(const char *clsName,
 }
 
 void FQXInstallMotionAndAudioHooks(void);
+static void FQXInstallUniversalPageGlassHooks(void);
+static void FQXInstallShelfPostGlassHooks(void);
+static void FQXInstallDramaAndMinePostGlassHooks(void);
 static void FQXInstallPostGlassHooks(void);
 void FQXInstallMotionAndAudioHooks(void) {
     static dispatch_once_t onceToken;
@@ -35965,10 +36167,25 @@ void FQXInstallMotionAndAudioHooks(void) {
             FQXScheduleDramaHeadersAndPagersRefresh();
         }];
 
-        // Phase 2A (first main runloop tick): Lightweight PostGlass hooks wrapping AlignedGlass (~2 ms).
-        dispatch_async(dispatch_get_main_queue(), ^{
-            FQXInstallPostGlassHooks();
-        });
+        // Phase 2A: Install universal page Liquid Glass hooks + startup-tab-relevant PostGlass hooks on tick 1; defer the rest until post-first-frame.
+        NSInteger startupTab = [NSUserDefaults.standardUserDefaults integerForKey:@"FanqieX.StartupTab.1"];
+        if (startupTab == 3) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                FQXInstallUniversalPageGlassHooks();
+                FQXInstallShelfPostGlassHooks();
+            });
+            FQXSchedulePostLaunch(0.08, ^{
+                FQXInstallPostGlassHooks();
+            });
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                FQXInstallUniversalPageGlassHooks();
+                FQXInstallDramaAndMinePostGlassHooks();
+            });
+            FQXSchedulePostLaunch(0.08, ^{
+                FQXInstallPostGlassHooks();
+            });
+        }
 
         // Phase 2B (post-first-frame): Drama player/resolution/canvas/scroll/episode/button-surface hooks + app observers.
         NSTimeInterval dramaStageDelay = ([NSUserDefaults.standardUserDefaults integerForKey:@"FanqieX.StartupTab.1"] == 2) ? 0.0 : 0.18;
@@ -36425,7 +36642,1496 @@ void FQXInstallMotionAndAudioHooks(void) {
     });
 }
 
-static void FQXInstallPostGlassHooks(void) {
+#pragma mark - 2.0.4 Liquid Glass Controls & Alignment (Mine >, Search, History, Favorites, Book Circle)
+
+static const char FQXK_FQXCtrlGlassSurfaceKey = 0;
+#define FQXCtrlGlassSurfaceKey ((const void *)&FQXK_FQXCtrlGlassSurfaceKey)
+static const char FQXK_FQXCtrlGlassLeftSurfaceKey = 0;
+#define FQXCtrlGlassLeftSurfaceKey ((const void *)&FQXK_FQXCtrlGlassLeftSurfaceKey)
+static const char FQXK_FQXCtrlGlassRightSurfaceKey = 0;
+#define FQXCtrlGlassRightSurfaceKey ((const void *)&FQXK_FQXCtrlGlassRightSurfaceKey)
+static const char FQXK_FQXCtrlGlassCenterSurfaceKey = 0;
+#define FQXCtrlGlassCenterSurfaceKey ((const void *)&FQXK_FQXCtrlGlassCenterSurfaceKey)
+static const char FQXK_FQXCtrlGlassEffectStampKey = 0;
+#define FQXCtrlGlassEffectStampKey ((const void *)&FQXK_FQXCtrlGlassEffectStampKey)
+static const char FQXK_FQXCtrlSavedClipsKey = 0;
+#define FQXCtrlSavedClipsKey ((const void *)&FQXK_FQXCtrlSavedClipsKey)
+static const char FQXK_FQXCtrlSavedBgKey = 0;
+#define FQXCtrlSavedBgKey ((const void *)&FQXK_FQXCtrlSavedBgKey)
+static const char FQXK_FQXCtrlSavedLayerBgKey = 0;
+#define FQXCtrlSavedLayerBgKey ((const void *)&FQXK_FQXCtrlSavedLayerBgKey)
+static const char FQXK_FQXCtrlSavedTextColorKey = 0;
+#define FQXCtrlSavedTextColorKey ((const void *)&FQXK_FQXCtrlSavedTextColorKey)
+static const char FQXK_FQXCtrlSavedImageKey = 0;
+#define FQXCtrlSavedImageKey ((const void *)&FQXK_FQXCtrlSavedImageKey)
+static const char FQXK_FQXCtrlSavedGradColorsKey = 0;
+#define FQXCtrlSavedGradColorsKey ((const void *)&FQXK_FQXCtrlSavedGradColorsKey)
+
+static void FQXSetViewUnclippedTracked(UIView *view, BOOL unclip) {
+    if (![view isKindOfClass:UIView.class]) return;
+    NSNumber *saved = objc_getAssociatedObject(view, FQXCtrlSavedClipsKey);
+    if (unclip) {
+        if (!saved) {
+            objc_setAssociatedObject(view, FQXCtrlSavedClipsKey, @(view.clipsToBounds), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (view.clipsToBounds) view.clipsToBounds = NO;
+        if (view.layer.masksToBounds) view.layer.masksToBounds = NO;
+    } else if (saved) {
+        view.clipsToBounds = saved.boolValue;
+        objc_setAssociatedObject(view, FQXCtrlSavedClipsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void FQXSetViewClearFillTracked(UIView *view, BOOL clearFill) {
+    if (![view isKindOfClass:UIView.class]) return;
+    if (clearFill) {
+        UIColor *bg = view.backgroundColor;
+        if (bg && ![bg isEqual:UIColor.clearColor]) {
+            if (!objc_getAssociatedObject(view, FQXCtrlSavedBgKey)) {
+                objc_setAssociatedObject(view, FQXCtrlSavedBgKey, bg, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            view.backgroundColor = UIColor.clearColor;
+        }
+        if (view.layer.backgroundColor && CGColorGetAlpha(view.layer.backgroundColor) > 0.001) {
+            if (!objc_getAssociatedObject(view, FQXCtrlSavedLayerBgKey)) {
+                objc_setAssociatedObject(view, FQXCtrlSavedLayerBgKey,
+                                         [UIColor colorWithCGColor:view.layer.backgroundColor],
+                                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            view.layer.backgroundColor = NULL;
+        }
+        if (view.layer.borderWidth > 0.0) {
+            view.layer.borderWidth = 0.0;
+        }
+    } else {
+        UIColor *savedBg = objc_getAssociatedObject(view, FQXCtrlSavedBgKey);
+        if ([savedBg isKindOfClass:UIColor.class]) {
+            view.backgroundColor = savedBg;
+            objc_setAssociatedObject(view, FQXCtrlSavedBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        UIColor *savedLBg = objc_getAssociatedObject(view, FQXCtrlSavedLayerBgKey);
+        if ([savedLBg isKindOfClass:UIColor.class]) {
+            view.layer.backgroundColor = savedLBg.CGColor;
+            objc_setAssociatedObject(view, FQXCtrlSavedLayerBgKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+}
+
+static UIVisualEffectView *FQXEnsureControlGlassSurface(UIView *host,
+                                                        const void *key,
+                                                        CGRect frameInHost,
+                                                        UIView *belowView,
+                                                        BOOL enabled) {
+    if (![host isKindOfClass:UIView.class]) return nil;
+    UIVisualEffectView *surface = objc_getAssociatedObject(host, key);
+    if (!enabled || CGRectGetWidth(frameInHost) < 4.0 || CGRectGetHeight(frameInHost) < 4.0) {
+        if (surface) {
+            [surface removeFromSuperview];
+            objc_setAssociatedObject(host, key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return nil;
+    }
+    if (!surface) {
+        surface = [[UIVisualEffectView alloc] initWithEffect:nil];
+        surface.userInteractionEnabled = NO;
+        surface.isAccessibilityElement = NO;
+        surface.accessibilityElementsHidden = YES;
+        surface.clipsToBounds = NO;
+        surface.backgroundColor = UIColor.clearColor;
+        surface.contentView.backgroundColor = UIColor.clearColor;
+        objc_setAssociatedObject(surface, FQXOwnedGlassElementKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(host, key, surface, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    NSInteger desiredStamp = UIAccessibilityIsReduceTransparencyEnabled() ? 2 : 1;
+    NSNumber *appliedStamp = objc_getAssociatedObject(surface, FQXCtrlGlassEffectStampKey);
+    if (!surface.effect || !appliedStamp || appliedStamp.integerValue != desiredStamp) {
+        surface.effect = FQXMakeGlassEffect(0, YES, nil);
+        objc_setAssociatedObject(surface, FQXCtrlGlassEffectStampKey, @(desiredStamp), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!CGRectEqualToRect(surface.frame, frameInHost)) {
+        surface.frame = frameInHost;
+    }
+    CGFloat r = MIN(CGRectGetWidth(frameInHost), CGRectGetHeight(frameInHost)) * 0.5;
+    FQXApplyCornerConfiguration(surface, 0.0, NO);
+    if (fabs(surface.layer.cornerRadius - r) > 0.25) {
+        surface.layer.cornerRadius = r;
+    }
+    if (belowView && belowView.superview == host && belowView != surface) {
+        if (surface.superview != host) {
+            [host insertSubview:surface belowSubview:belowView];
+        } else {
+            NSUInteger sIdx = [host.subviews indexOfObjectIdenticalTo:surface];
+            NSUInteger bIdx = [host.subviews indexOfObjectIdenticalTo:belowView];
+            if (sIdx != NSNotFound && bIdx != NSNotFound && sIdx > bIdx) {
+                [host insertSubview:surface belowSubview:belowView];
+            }
+        }
+    } else if (surface.superview != host || [host.subviews indexOfObjectIdenticalTo:surface] != 0) {
+        [host insertSubview:surface atIndex:0];
+    }
+    return surface;
+}
+
+static BOOL FQXHasExistingAnyGlassSurfaceChild(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return NO;
+    for (UIView *sub in view.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class] &&
+            !sub.hidden && sub.alpha > 0.01 &&
+            ((UIVisualEffectView *)sub).effect != nil) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+// ---------- 图二: Mine Profile Header '>' Circular 36x36 Liquid Glass Button ----------
+
+static UIView *FQXFindMineProfileArrowInSubtree(UIView *root, UIView *rowRoot, CGFloat rowW, NSInteger depth) {
+    if (!root || depth > 5 || root.hidden || root.alpha <= 0.01) return nil;
+    if ([root isKindOfClass:UIVisualEffectView.class] || [root isKindOfClass:UILabel.class]) return nil;
+    UIView *best = nil;
+    CGFloat bestX = -1.0;
+    for (UIView *sub in root.subviews) {
+        if (sub.hidden || sub.alpha <= 0.01 || [sub isKindOfClass:UIVisualEffectView.class]) continue;
+        CGRect inRow = [sub convertRect:sub.bounds toView:rowRoot];
+        CGFloat w = CGRectGetWidth(inRow);
+        CGFloat h = CGRectGetHeight(inRow);
+        if ([sub isKindOfClass:UIImageView.class] &&
+            w >= 5.0 && w <= 32.0 && h >= 5.0 && h <= 32.0 &&
+            CGRectGetMidX(inRow) >= rowW * 0.78) {
+            if (CGRectGetMidX(inRow) > bestX) {
+                bestX = CGRectGetMidX(inRow);
+                best = sub;
+            }
+            continue;
+        }
+        if ([sub isKindOfClass:UIControl.class] &&
+            w >= 12.0 && w <= 48.0 && h >= 12.0 && h <= 48.0 &&
+            CGRectGetMidX(inRow) >= rowW * 0.78) {
+            UIView *inner = FQXFindMineProfileArrowInSubtree(sub, rowRoot, rowW, depth + 1);
+            UIView *pick = inner ?: sub;
+            if (CGRectGetMidX(inRow) > bestX) {
+                bestX = CGRectGetMidX(inRow);
+                best = pick;
+            }
+            continue;
+        }
+        UIView *nested = FQXFindMineProfileArrowInSubtree(sub, rowRoot, rowW, depth + 1);
+        if (nested) {
+            CGRect nr = [nested convertRect:nested.bounds toView:rowRoot];
+            if (CGRectGetMidX(nr) > bestX) {
+                bestX = CGRectGetMidX(nr);
+                best = nested;
+            }
+        }
+    }
+    return best;
+}
+
+static void FQXSyncMineProfileArrowGlass(UIViewController *mineVC) {
+    if (![mineVC isKindOfClass:UIViewController.class] || !mineVC.isViewLoaded) return;
+    UIView *root = mineVC.view;
+    CGFloat rootW = CGRectGetWidth(root.bounds);
+    if (rootW < 180.0) return;
+    BOOL enabled = FQXGlassEnabled();
+
+    UIView *bar = FQXObjGet(mineVC, "myUserBar");
+    CGFloat targetCenterXInRoot = rootW - 30.0;
+    if ([bar isKindOfClass:UIView.class] && !bar.hidden) {
+        UIView *menuIcon = FQXObjGet(bar, "sideBarButtonView");
+        if ([menuIcon isKindOfClass:UIView.class] && !menuIcon.hidden && menuIcon.superview) {
+            CGRect menuInRoot = [menuIcon convertRect:menuIcon.bounds toView:root];
+            if (CGRectGetWidth(menuInRoot) > 2.0) {
+                targetCenterXInRoot = CGRectGetMidX(menuInRoot);
+            }
+        }
+    }
+
+    UICollectionView *list = FQXObjGet(mineVC, "collectionView");
+    static Class shortcutCls = Nil, cell2Cls = Nil, barCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shortcutCls = objc_lookUpClass("SSMyUserShortcutCell");
+        cell2Cls = objc_lookUpClass("SSMyUserCollectionView2Cell");
+        barCls = objc_lookUpClass("SSMyUserBar");
+    });
+
+    UIView *profileCell = nil;
+    CGFloat bestMinY = CGFLOAT_MAX;
+    NSMutableArray<UIView *> *rowCandidates = [NSMutableArray array];
+    if ([list isKindOfClass:UICollectionView.class]) {
+        [rowCandidates addObjectsFromArray:list.visibleCells];
+        for (UIView *sub in list.subviews) {
+            if (![sub isKindOfClass:UICollectionViewCell.class] && ![sub isKindOfClass:UIVisualEffectView.class]) {
+                [rowCandidates addObject:sub];
+            }
+        }
+    }
+    for (UIView *sub in root.subviews) {
+        if (sub != bar && sub != list && ![sub isKindOfClass:UIVisualEffectView.class]) {
+            [rowCandidates addObject:sub];
+        }
+    }
+    for (UIView *cell in rowCandidates) {
+        if (cell.hidden || cell.alpha <= 0.01) continue;
+        if ((shortcutCls && [cell isKindOfClass:shortcutCls]) ||
+            (cell2Cls && [cell isKindOfClass:cell2Cls]) ||
+            (barCls && [cell isKindOfClass:barCls]) ||
+            [cell respondsToSelector:@selector(lynxVipView)]) {
+            continue;
+        }
+        CGFloat cw = CGRectGetWidth(cell.bounds);
+        CGFloat ch = CGRectGetHeight(cell.bounds);
+        if (cw < rootW * 0.75 || ch < 42.0 || ch > 185.0) continue;
+        CGRect cellInRoot = [cell convertRect:cell.bounds toView:root];
+        if (CGRectGetMinY(cellInRoot) < 235.0 && CGRectGetMinY(cellInRoot) < bestMinY) {
+            UIView *probe = FQXFindMineProfileArrowInSubtree(cell, cell, cw, 0);
+            if (probe) {
+                bestMinY = CGRectGetMinY(cellInRoot);
+                profileCell = cell;
+            }
+        }
+    }
+    if (!profileCell) return;
+
+    UIView *host = ([profileCell isKindOfClass:UICollectionViewCell.class] &&
+                    ((UICollectionViewCell *)profileCell).contentView.superview == profileCell)
+        ? ((UICollectionViewCell *)profileCell).contentView
+        : profileCell;
+    UIView *arrow = FQXFindMineProfileArrowInSubtree(host, host, CGRectGetWidth(host.bounds), 0);
+    if (!arrow) {
+        FQXEnsureControlGlassSurface(host, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
+
+    UIView *moveTarget = arrow;
+    if (arrow.superview && arrow.superview != host && arrow.superview != profileCell &&
+        CGRectGetWidth(arrow.superview.bounds) <= 56.0 && CGRectGetHeight(arrow.superview.bounds) <= 56.0) {
+        moveTarget = arrow.superview;
+    }
+    FQXSetViewUnclippedTracked(profileCell, enabled);
+    if (host != profileCell) FQXSetViewUnclippedTracked(host, enabled);
+    for (UIView *p = arrow.superview; p && p != profileCell; p = p.superview) {
+        FQXSetViewUnclippedTracked(p, enabled);
+    }
+
+    if (!enabled) {
+        FQXEnsureControlGlassSurface(host, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
+
+    CGPoint targetPtInMoveParent = [root convertPoint:CGPointMake(targetCenterXInRoot, 0.0) toView:moveTarget.superview];
+    CGPoint curCenter = moveTarget.center;
+    if (fabs(curCenter.x - targetPtInMoveParent.x) > 0.25 &&
+        targetPtInMoveParent.x >= CGRectGetWidth(moveTarget.superview.bounds) * 0.65) {
+        moveTarget.center = CGPointMake(targetPtInMoveParent.x, curCenter.y);
+    }
+    if (arrow != moveTarget) {
+        CGPoint innerCenter = CGPointMake(CGRectGetMidX(moveTarget.bounds), CGRectGetMidY(moveTarget.bounds));
+        if (fabs(arrow.center.x - innerCenter.x) > 0.25 || fabs(arrow.center.y - innerCenter.y) > 0.25) {
+            arrow.center = innerCenter;
+        }
+    }
+
+    CGRect arrowInHost = [arrow convertRect:arrow.bounds toView:host];
+    CGFloat targetCenterXInHost = [root convertPoint:CGPointMake(targetCenterXInRoot, 0.0) toView:host].x;
+    CGFloat centerYInHost = CGRectGetMidY(arrowInHost);
+    CGRect glassRect = CGRectMake(round((targetCenterXInHost - 18.0) * 2.0) / 2.0,
+                                  round((centerYInHost - 18.0) * 2.0) / 2.0,
+                                  36.0,
+                                  36.0);
+    UIView *topSubInHost = moveTarget;
+    while (topSubInHost.superview && topSubInHost.superview != host) {
+        topSubInHost = topSubInHost.superview;
+    }
+    FQXEnsureControlGlassSurface(host, FQXCtrlGlassRightSurfaceKey, glassRect,
+                                 topSubInHost.superview == host ? topSubInHost : nil, YES);
+}
+
+// ---------- 图三: Search Bar Left/Center/Right Liquid Glass + Search History Trash ----------
+
+static UILabel *FQXFindSearchHistoryHeaderLabel(UIView *root, NSInteger depth) {
+    if (!root || depth > 7 || root.hidden || root.alpha <= 0.01) return nil;
+    if ([root isKindOfClass:UILabel.class]) {
+        NSString *t = [((UILabel *)root).text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if ([t isEqualToString:@"搜索历史"] || [t isEqualToString:@"历史搜索"] || [t isEqualToString:@"历史记录"]) {
+            return (UILabel *)root;
+        }
+        return nil;
+    }
+    for (UIView *sub in root.subviews) {
+        UILabel *found = FQXFindSearchHistoryHeaderLabel(sub, depth + 1);
+        if (found) return found;
+    }
+    return nil;
+}
+
+static UIView *FQXFindTrashButtonNearRowY(UIView *root, UIView *coordSpace, CGFloat rowMidY, CGFloat rootW, NSInteger depth) {
+    if (!root || depth > 7 || root.hidden || root.alpha <= 0.01) return nil;
+    if ([root isKindOfClass:UIVisualEffectView.class] || [root isKindOfClass:UILabel.class]) return nil;
+    CGRect inSpace = [root convertRect:root.bounds toView:coordSpace];
+    CGFloat w = CGRectGetWidth(inSpace);
+    CGFloat h = CGRectGetHeight(inSpace);
+    if (([root isKindOfClass:UIControl.class] ||
+         ([root isKindOfClass:UIImageView.class] && (root.gestureRecognizers.count > 0 || root.userInteractionEnabled)) ||
+         (root.gestureRecognizers.count > 0 && w <= 56.0 && h <= 56.0)) &&
+        w >= 10.0 && w <= 56.0 && h >= 10.0 && h <= 56.0 &&
+        CGRectGetMidX(inSpace) >= rootW * 0.72 &&
+        fabs(CGRectGetMidY(inSpace) - rowMidY) <= 22.0) {
+        return root;
+    }
+    for (UIView *sub in root.subviews) {
+        UIView *found = FQXFindTrashButtonNearRowY(sub, coordSpace, rowMidY, rootW, depth + 1);
+        if (found) return found;
+    }
+    if ([root isKindOfClass:UIImageView.class] &&
+        w >= 10.0 && w <= 36.0 && h >= 10.0 && h <= 36.0 &&
+        CGRectGetMidX(inSpace) >= rootW * 0.78 &&
+        fabs(CGRectGetMidY(inSpace) - rowMidY) <= 20.0) {
+        return root;
+    }
+    return nil;
+}
+
+static void FQXSyncSearchHistoryTrashInRoot(UIView *rootView, CGFloat targetRightMaxX) {
+    if (![rootView isKindOfClass:UIView.class]) return;
+    CGFloat rootW = CGRectGetWidth(rootView.bounds);
+    if (rootW < 180.0) return;
+    UILabel *histLabel = FQXFindSearchHistoryHeaderLabel(rootView, 0);
+    if (!histLabel) return;
+    CGRect lblInRoot = [histLabel convertRect:histLabel.bounds toView:rootView];
+    if (CGRectGetMinY(lblInRoot) > 320.0) return;
+
+    UIView *rowHost = histLabel.superview ?: rootView;
+    UIView *trash = FQXFindTrashButtonNearRowY(rowHost, rootView, CGRectGetMidY(lblInRoot), rootW, 0);
+    if (!trash && rowHost.superview) {
+        rowHost = rowHost.superview;
+        trash = FQXFindTrashButtonNearRowY(rowHost, rootView, CGRectGetMidY(lblInRoot), rootW, 0);
+    }
+    if (!trash || !trash.superview) return;
+
+    BOOL enabled = FQXGlassEnabled();
+    UIView *parent = trash.superview;
+    FQXSetViewUnclippedTracked(parent, enabled);
+    FQXSetViewUnclippedTracked(trash, enabled);
+    FQXSetViewClearFillTracked(trash, enabled);
+    if (!enabled) {
+        FQXEnsureControlGlassSurface(parent, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
+
+    CGFloat diameter = 34.0;
+    CGFloat rightEdgeInRoot = (targetRightMaxX > rootW * 0.70) ? targetRightMaxX : (rootW - 12.0);
+    CGFloat desiredCenterXInRoot = rightEdgeInRoot - diameter * 0.5;
+    CGFloat desiredCenterXInParent = [rootView convertPoint:CGPointMake(desiredCenterXInRoot, 0.0) toView:parent].x;
+    CGFloat centerYInParent = [rootView convertPoint:CGPointMake(0.0, CGRectGetMidY(lblInRoot)) toView:parent].y;
+    if (fabs(trash.center.x - desiredCenterXInParent) > 0.25 || fabs(trash.center.y - centerYInParent) > 0.25) {
+        trash.center = CGPointMake(desiredCenterXInParent, centerYInParent);
+    }
+    CGRect glassFrame = CGRectMake(round((desiredCenterXInParent - diameter * 0.5) * 2.0) / 2.0,
+                                   round((centerYInParent - diameter * 0.5) * 2.0) / 2.0,
+                                   diameter,
+                                   diameter);
+    FQXEnsureControlGlassSurface(parent, FQXCtrlGlassRightSurfaceKey, glassFrame, trash, YES);
+}
+
+static UIView *FQXRootViewForChildView(UIView *view) {
+    for (UIResponder *r = view.nextResponder; r; r = r.nextResponder) {
+        if ([r isKindOfClass:UIViewController.class]) {
+            UIViewController *vc = (UIViewController *)r;
+            if (vc.isViewLoaded && vc.view) return vc.view;
+        }
+    }
+    return view.superview;
+}
+
+static void FQXFixSearchInputCapsuleEdges(UIView *searchBg, UIView *bar, BOOL enabled) {
+    if (![searchBg isKindOfClass:UIView.class]) return;
+    for (UIView *p = searchBg; p && p != bar.superview; p = p.superview) {
+        FQXSetViewUnclippedTracked(p, enabled);
+    }
+    FQXSetViewClearFillTracked(searchBg, enabled);
+    if (!enabled) {
+        FQXEnsureControlGlassSurface(searchBg, FQXCtrlGlassCenterSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
+
+    CGFloat w = CGRectGetWidth(searchBg.bounds);
+    CGFloat h = CGRectGetHeight(searchBg.bounds);
+    if (w < 40.0 || h < 18.0) return;
+
+    UIVisualEffectView *existingGlass = nil;
+    for (UIView *sub in searchBg.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class]) {
+            existingGlass = (UIVisualEffectView *)sub;
+            break;
+        }
+        // Clear opaque inner background wrapper views that otherwise paint over top/bottom glass rim
+        if (![sub isKindOfClass:UITextField.class] && ![sub isKindOfClass:UIImageView.class] &&
+            ![sub isKindOfClass:UILabel.class] && ![sub isKindOfClass:UIButton.class] &&
+            CGRectGetWidth(sub.frame) >= w * 0.85 && CGRectGetHeight(sub.frame) >= h * 0.80) {
+            FQXSetViewClearFillTracked(sub, YES);
+            FQXSetViewUnclippedTracked(sub, YES);
+        }
+    }
+
+    if (existingGlass) {
+        FQXSetViewUnclippedTracked(existingGlass, YES);
+        FQXSetViewClearFillTracked(existingGlass, YES);
+        FQXSetViewClearFillTracked(existingGlass.contentView, YES);
+        if (!CGRectEqualToRect(existingGlass.frame, searchBg.bounds)) {
+            existingGlass.frame = searchBg.bounds;
+        }
+        if (!existingGlass.effect) {
+            existingGlass.effect = FQXMakeGlassEffect(0, YES, nil);
+        }
+        FQXApplyCornerConfiguration(existingGlass, 0.0, NO);
+        existingGlass.layer.cornerRadius = h * 0.5;
+    } else {
+        FQXEnsureControlGlassSurface(searchBg, FQXCtrlGlassCenterSurfaceKey, searchBg.bounds, nil, YES);
+    }
+}
+
+static void FQXSyncSearchNavigationBarGlass(UIView *bar) {
+    if (![bar isKindOfClass:UIView.class]) return;
+    CGFloat barW = CGRectGetWidth(bar.bounds);
+    CGFloat barH = CGRectGetHeight(bar.bounds);
+    if (barW < 180.0 || barH < 28.0) return;
+
+    BOOL enabled = FQXGlassEnabled();
+    FQXSetViewUnclippedTracked(bar, enabled);
+
+    UIView *searchBg = FQXObjGet(bar, "searchBgView");
+    if (![searchBg isKindOfClass:UIView.class]) {
+        for (UIView *sub in bar.subviews) {
+            if ([sub isKindOfClass:UIVisualEffectView.class] || sub.hidden) continue;
+            if (CGRectGetWidth(sub.frame) >= barW * 0.42 &&
+                CGRectGetHeight(sub.frame) >= 24.0 && CGRectGetHeight(sub.frame) <= 48.0) {
+                searchBg = sub;
+                break;
+            }
+        }
+    }
+    if (![searchBg isKindOfClass:UIView.class] || ![searchBg isDescendantOfView:bar]) return;
+
+    CGRect searchInBar = [searchBg convertRect:searchBg.bounds toView:bar];
+    CGFloat rowCenterY = CGRectGetMidY(searchInBar);
+    if (rowCenterY < 16.0 || rowCenterY > barH - 12.0) {
+        rowCenterY = barH - 22.0;
+    }
+    CGFloat pillH = 36.0;
+
+    UIView *leftBtn = FQXObjGet(bar, "backButton") ?: FQXObjGet(bar, "leftButton");
+    UIView *rightBtn = FQXObjGet(bar, "searchButton") ?: FQXObjGet(bar, "rightButton") ?: FQXObjGet(bar, "cancelButton");
+    for (UIView *sub in bar.subviews) {
+        if (sub == searchBg || [sub isKindOfClass:UIVisualEffectView.class] || sub.hidden || sub.alpha <= 0.01) continue;
+        if ([searchBg isDescendantOfView:sub]) {
+            for (UIView *inner in sub.subviews) {
+                if (inner == searchBg || [inner isKindOfClass:UIVisualEffectView.class] || inner.hidden || inner.alpha <= 0.01) continue;
+                CGRect ir = [inner convertRect:inner.bounds toView:bar];
+                if (!leftBtn && CGRectGetMidX(ir) < CGRectGetMinX(searchInBar) + 8.0 && CGRectGetWidth(ir) <= 64.0) leftBtn = inner;
+                if (!rightBtn && CGRectGetMidX(ir) > CGRectGetMaxX(searchInBar) - 8.0 && CGRectGetWidth(ir) <= 88.0) rightBtn = inner;
+            }
+            continue;
+        }
+        CGRect sr = [sub convertRect:sub.bounds toView:bar];
+        if (!leftBtn && CGRectGetMidX(sr) < CGRectGetMinX(searchInBar) + 8.0 && CGRectGetWidth(sr) <= 64.0) leftBtn = sub;
+        if (!rightBtn && CGRectGetMidX(sr) > CGRectGetMaxX(searchInBar) - 8.0 && CGRectGetWidth(sr) <= 88.0) rightBtn = sub;
+    }
+
+    if (!enabled) {
+        FQXFixSearchInputCapsuleEdges(searchBg, bar, NO);
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassLeftSurfaceKey, CGRectZero, nil, NO);
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
+
+    CGFloat outerMargin = 12.0;
+    CGFloat gap = 8.0;
+    CGFloat leftMaxX = outerMargin;
+    if ([leftBtn isKindOfClass:UIView.class] && !leftBtn.hidden && leftBtn.superview) {
+        FQXSetViewClearFillTracked(leftBtn, YES);
+        FQXSetViewUnclippedTracked(leftBtn, YES);
+        CGRect leftGlassInBar = CGRectMake(outerMargin, round((rowCenterY - pillH * 0.5) * 2.0) / 2.0, pillH, pillH);
+        CGPoint leftCenterInParent = [bar convertPoint:CGPointMake(CGRectGetMidX(leftGlassInBar), rowCenterY) toView:leftBtn.superview];
+        if (fabs(leftBtn.center.x - leftCenterInParent.x) > 0.25 || fabs(leftBtn.center.y - leftCenterInParent.y) > 0.25) {
+            leftBtn.center = leftCenterInParent;
+        }
+        UIView *topLeft = leftBtn;
+        while (topLeft.superview && topLeft.superview != bar) topLeft = topLeft.superview;
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassLeftSurfaceKey, leftGlassInBar, topLeft, YES);
+        leftMaxX = CGRectGetMaxX(leftGlassInBar);
+    } else {
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassLeftSurfaceKey, CGRectZero, nil, NO);
+    }
+
+    CGFloat rightMinX = barW - outerMargin;
+    if ([rightBtn isKindOfClass:UIView.class] && !rightBtn.hidden && rightBtn.superview) {
+        FQXSetViewClearFillTracked(rightBtn, YES);
+        FQXSetViewUnclippedTracked(rightBtn, YES);
+        NSString *txt = FQXShelfFirstLabelText(rightBtn, 0) ?: @"";
+        CGFloat rightW = (txt.length > 0) ? MAX(54.0, MIN(72.0, ceil((CGFloat)txt.length * 16.0) + 22.0)) : pillH;
+        CGRect rightGlassInBar = CGRectMake(barW - outerMargin - rightW,
+                                            round((rowCenterY - pillH * 0.5) * 2.0) / 2.0,
+                                            rightW,
+                                            pillH);
+        CGPoint rightCenterInParent = [bar convertPoint:CGPointMake(CGRectGetMidX(rightGlassInBar), rowCenterY) toView:rightBtn.superview];
+        if (fabs(rightBtn.center.x - rightCenterInParent.x) > 0.25 || fabs(rightBtn.center.y - rightCenterInParent.y) > 0.25) {
+            rightBtn.center = rightCenterInParent;
+        }
+        UIView *topRight = rightBtn;
+        while (topRight.superview && topRight.superview != bar) topRight = topRight.superview;
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassRightSurfaceKey, rightGlassInBar, topRight, YES);
+        rightMinX = CGRectGetMinX(rightGlassInBar);
+    } else {
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
+    }
+
+    CGFloat desiredSearchMinX = (leftMaxX > outerMargin) ? (leftMaxX + gap) : outerMargin;
+    CGFloat desiredSearchMaxX = (rightMinX < barW - outerMargin) ? (rightMinX - gap) : (barW - outerMargin);
+    if (desiredSearchMaxX - desiredSearchMinX >= 120.0 && searchBg.superview) {
+        CGRect desiredInBar = CGRectMake(desiredSearchMinX,
+                                         round((rowCenterY - pillH * 0.5) * 2.0) / 2.0,
+                                         desiredSearchMaxX - desiredSearchMinX,
+                                         pillH);
+        CGRect desiredInParent = [bar convertRect:desiredInBar toView:searchBg.superview];
+        if (fabs(CGRectGetMinX(searchBg.frame) - CGRectGetMinX(desiredInParent)) > 0.5 ||
+            fabs(CGRectGetMinY(searchBg.frame) - CGRectGetMinY(desiredInParent)) > 0.5 ||
+            fabs(CGRectGetWidth(searchBg.frame) - CGRectGetWidth(desiredInParent)) > 0.5 ||
+            fabs(CGRectGetHeight(searchBg.frame) - CGRectGetHeight(desiredInParent)) > 0.5) {
+            searchBg.frame = desiredInParent;
+        }
+    }
+    FQXFixSearchInputCapsuleEdges(searchBg, bar, YES);
+
+    UIView *rootView = FQXRootViewForChildView(bar);
+    if (rootView) {
+        CGFloat rightMaxInRoot = [bar convertPoint:CGPointMake(barW - outerMargin, 0.0) toView:rootView].x;
+        FQXSyncSearchHistoryTrashInRoot(rootView, rightMaxInRoot);
+    }
+}
+
+static void (*OrigSearchNavBarLayout)(id, SEL);
+static void HookSearchNavBarLayout(UIView *self, SEL _cmd) {
+    if (OrigSearchNavBarLayout) OrigSearchNavBarLayout(self, _cmd);
+    FQXSyncSearchNavigationBarGlass(self);
+}
+
+static void (*OrigCustomSearchNavBarLayout)(id, SEL);
+static void HookCustomSearchNavBarLayout(UIView *self, SEL _cmd) {
+    if (OrigCustomSearchNavBarLayout) OrigCustomSearchNavBarLayout(self, _cmd);
+    FQXSyncSearchNavigationBarGlass(self);
+}
+
+// ---------- 图四 & 图五: Unified 58x30 Liquid Glass Filter/Edit Pills & 4-Way Alignment ----------
+
+static const CGFloat kFQXUnifiedSubPillHeight = 30.0;
+static const CGFloat kFQXUnifiedSubPillBaseWidth = 58.0;
+static const CGFloat kFQXUnifiedSubPillGap = 8.0;
+
+static UIViewController *FQXEnclosingShelf525VCForView(UIView *view) {
+    Class shelf525Cls = objc_lookUpClass("SSBookShelf525ViewController");
+    if (!shelf525Cls) return nil;
+    for (UIResponder *r = view; r; r = r.nextResponder) {
+        if ([r isKindOfClass:shelf525Cls]) return (UIViewController *)r;
+    }
+    return nil;
+}
+
+static void FQXResolveShelf525HorizontalAnchors(UIView *refView, CGFloat *outLeftMinX, CGFloat *outRightMaxX) {
+    CGFloat refW = CGRectGetWidth(refView.bounds);
+    CGFloat leftMinX = 16.0;
+    CGFloat rightMaxX = MAX(120.0, refW - 16.0);
+    UIViewController *shelfVC = FQXEnclosingShelf525VCForView(refView);
+    if (shelfVC && shelfVC.isViewLoaded && shelfVC.view) {
+        UIView *tabSelect = FQXObjGet(shelfVC, "categoryTitleView") ?: FQXObjGet(shelfVC, "tabSelectView");
+        UICollectionView *tabCV = [tabSelect isKindOfClass:UIView.class]
+            ? (FQXObjGet(tabSelect, "collectionView") ?: FQXFindMineCollectionView(tabSelect, 3))
+            : nil;
+        if ([tabCV isKindOfClass:UICollectionView.class]) {
+            CGFloat bestTabX = CGFLOAT_MAX;
+            for (UICollectionViewCell *cell in tabCV.visibleCells) {
+                if (cell.hidden || cell.alpha <= 0.01) continue;
+                UIView *glassSub = nil;
+                for (UIView *sub in cell.subviews) {
+                    if ([sub isKindOfClass:UIVisualEffectView.class] && !sub.hidden && sub.alpha > 0.01) {
+                        glassSub = sub;
+                        break;
+                    }
+                }
+                CGRect anchorRect = glassSub
+                    ? [glassSub convertRect:glassSub.bounds toView:refView]
+                    : CGRectInset([cell convertRect:cell.bounds toView:refView], 1.0, 0.0);
+                if (CGRectGetMinX(anchorRect) >= 4.0 && CGRectGetMinX(anchorRect) < bestTabX) {
+                    bestTabX = CGRectGetMinX(anchorRect);
+                }
+            }
+            if (bestTabX < refW * 0.35) {
+                leftMinX = round(bestTabX * 2.0) / 2.0;
+            }
+        }
+        UIView *rightHolder = FQXObjGet(shelfVC, "searchAndMoreView");
+        if ([rightHolder isKindOfClass:UIView.class] && !rightHolder.hidden && rightHolder.alpha > 0.01) {
+            CGFloat bestRightX = 0.0;
+            for (UIView *sub in rightHolder.subviews) {
+                if (sub.hidden || sub.alpha <= 0.01) continue;
+                CGRect r = [sub convertRect:sub.bounds toView:refView];
+                if (CGRectGetMaxX(r) <= refW - 4.0 && CGRectGetMaxX(r) > bestRightX) {
+                    bestRightX = CGRectGetMaxX(r);
+                }
+            }
+            if (bestRightX > refW * 0.65) {
+                rightMaxX = round(bestRightX * 2.0) / 2.0;
+            }
+        }
+    }
+    if (outLeftMinX) *outLeftMinX = leftMinX;
+    if (outRightMaxX) *outRightMaxX = rightMaxX;
+}
+
+static UILabel *FQXPrimaryLabelInPillView(UIView *pill) {
+    if (!pill) return nil;
+    if ([pill isKindOfClass:UIButton.class]) return ((UIButton *)pill).titleLabel;
+    id ivarLbl = FQXObjGet(pill, "textLabel") ?: FQXObjGet(pill, "titleLabel");
+    if ([ivarLbl isKindOfClass:UILabel.class]) return (UILabel *)ivarLbl;
+    for (UIView *sub in pill.subviews) {
+        if ([sub isKindOfClass:UILabel.class]) return (UILabel *)sub;
+        for (UIView *sub2 in sub.subviews) {
+            if ([sub2 isKindOfClass:UILabel.class]) return (UILabel *)sub2;
+        }
+    }
+    return nil;
+}
+
+static CGFloat FQXUnifiedSubPillWidthForView(UIView *pill) {
+    UILabel *lbl = FQXPrimaryLabelInPillView(pill);
+    NSString *txt = [lbl.text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (txt.length <= 2) return kFQXUnifiedSubPillBaseWidth;
+    UIFont *font = lbl.font ?: [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
+    CGFloat textW = ceil([txt sizeWithAttributes:@{NSFontAttributeName: font}].width);
+    return MAX(kFQXUnifiedSubPillBaseWidth, textW + 24.0);
+}
+
+static void FQXClearPillFlatSubviews(UIView *pill, BOOL clearFill) {
+    if (![pill isKindOfClass:UIView.class]) return;
+    FQXSetViewClearFillTracked(pill, clearFill);
+    FQXSetViewUnclippedTracked(pill, clearFill);
+    if ([pill isKindOfClass:UICollectionViewCell.class]) {
+        UIView *cv = ((UICollectionViewCell *)pill).contentView;
+        FQXSetViewClearFillTracked(cv, clearFill);
+        FQXSetViewUnclippedTracked(cv, clearFill);
+    }
+    for (UIView *sub in pill.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class] || [sub isKindOfClass:UILabel.class] ||
+            [sub isKindOfClass:UIImageView.class]) {
+            continue;
+        }
+        FQXSetViewClearFillTracked(sub, clearFill);
+        FQXSetViewUnclippedTracked(sub, clearFill);
+        for (UIView *sub2 in sub.subviews) {
+            if ([sub2 isKindOfClass:UIVisualEffectView.class] || [sub2 isKindOfClass:UILabel.class] ||
+                [sub2 isKindOfClass:UIImageView.class]) {
+                continue;
+            }
+            FQXSetViewClearFillTracked(sub2, clearFill);
+        }
+    }
+}
+
+static void FQXApplyUnifiedGlassToSubPill(UIView *pill, BOOL enabled) {
+    if (![pill isKindOfClass:UIView.class]) return;
+    if (!enabled || pill.hidden || pill.alpha <= 0.01) {
+        FQXClearPillFlatSubviews(pill, NO);
+        FQXEnsureControlGlassSurface(pill, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
+    FQXClearPillFlatSubviews(pill, YES);
+    CGRect b = pill.bounds;
+    CGFloat h = MIN(kFQXUnifiedSubPillHeight, MAX(24.0, CGRectGetHeight(b)));
+    CGRect glassFrame = CGRectMake(0.0,
+                                   round(((CGRectGetHeight(b) - h) * 0.5) * 2.0) / 2.0,
+                                   CGRectGetWidth(b),
+                                   h);
+    FQXEnsureControlGlassSurface(pill, FQXCtrlGlassSurfaceKey, glassFrame, nil, YES);
+    UILabel *lbl = FQXPrimaryLabelInPillView(pill);
+    if (lbl && lbl.superview) {
+        BOOL hasIcon = NO;
+        if ([pill isKindOfClass:UIButton.class] && [((UIButton *)pill) currentImage] != nil) {
+            hasIcon = YES;
+        } else {
+            id arrow = FQXObjGet(pill, "arrowView");
+            if ([arrow isKindOfClass:UIView.class] && !((UIView *)arrow).hidden && CGRectGetWidth(((UIView *)arrow).bounds) > 2.0) {
+                hasIcon = YES;
+            }
+        }
+        if (!hasIcon) {
+            lbl.textAlignment = NSTextAlignmentCenter;
+            CGRect targetInSuper = [pill convertRect:CGRectInset(glassFrame, 4.0, 0.0) toView:lbl.superview];
+            if (fabs(CGRectGetMidX(lbl.frame) - CGRectGetMidX(targetInSuper)) > 0.5 ||
+                fabs(CGRectGetMidY(lbl.frame) - CGRectGetMidY(targetInSuper)) > 0.5 ||
+                CGRectGetWidth(lbl.frame) < CGRectGetWidth(targetInSuper) - 8.0) {
+                lbl.frame = targetInSuper;
+            }
+        }
+    }
+}
+
+static BOOL FQXStyleEmbeddedShelfSubFilterCellIfNeeded(UIView *cell) {
+    if (![cell isKindOfClass:UIView.class]) return NO;
+    static Class favHeaderCls = Nil, filterHeaderCls = Nil, histVCCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        favHeaderCls = objc_lookUpClass("SSVideoCollectHeaderCell");
+        filterHeaderCls = objc_lookUpClass("SSBookShelfFilterHeaderView");
+        histVCCls = objc_lookUpClass("SSBookHistorySubViewController");
+    });
+    for (UIView *p = cell.superview; p; p = p.superview) {
+        if (filterHeaderCls && [p isKindOfClass:filterHeaderCls]) return NO;
+        if (favHeaderCls && [p isKindOfClass:favHeaderCls]) {
+            FQXApplyUnifiedGlassToSubPill(cell, FQXGlassEnabled());
+            return YES;
+        }
+    }
+    if (histVCCls) {
+        for (UIResponder *r = cell.nextResponder; r; r = r.nextResponder) {
+            if ([r isKindOfClass:histVCCls]) {
+                FQXApplyUnifiedGlassToSubPill(cell, FQXGlassEnabled());
+                return YES;
+            }
+        }
+    }
+    return NO;
+}
+
+static void FQXLayoutAndStyleSubPillCollection(UICollectionView *cv,
+                                               BOOL (^isHiddenCheck)(UIView *cell),
+                                               BOOL enabled) {
+    if (![cv isKindOfClass:UICollectionView.class]) return;
+    FQXSetViewUnclippedTracked(cv, enabled);
+    if (cv.superview) FQXSetViewUnclippedTracked(cv.superview, enabled);
+    NSArray<NSIndexPath *> *paths = [cv.indexPathsForVisibleItems sortedArrayUsingSelector:@selector(compare:)];
+    CGFloat curX = 0.0;
+    CGFloat cvH = CGRectGetHeight(cv.bounds);
+    if (cvH < 24.0) cvH = kFQXUnifiedSubPillHeight;
+    for (NSIndexPath *ip in paths) {
+        UICollectionViewCell *cell = [cv cellForItemAtIndexPath:ip];
+        if (!cell) continue;
+        BOOL hiddenByPref = isHiddenCheck ? isHiddenCheck(cell) : cell.hidden;
+        if (hiddenByPref || cell.hidden || cell.alpha <= 0.01) {
+            FQXApplyUnifiedGlassToSubPill(cell, NO);
+            continue;
+        }
+        if (enabled) {
+            CGFloat w = FQXUnifiedSubPillWidthForView(cell);
+            CGRect desired = CGRectMake(curX,
+                                        round(((cvH - kFQXUnifiedSubPillHeight) * 0.5) * 2.0) / 2.0,
+                                        w,
+                                        kFQXUnifiedSubPillHeight);
+            if (fabs(CGRectGetMinX(cell.frame) - CGRectGetMinX(desired)) > 0.5 ||
+                fabs(CGRectGetMinY(cell.frame) - CGRectGetMinY(desired)) > 0.5 ||
+                fabs(CGRectGetWidth(cell.frame) - CGRectGetWidth(desired)) > 0.5 ||
+                fabs(CGRectGetHeight(cell.frame) - CGRectGetHeight(desired)) > 0.5) {
+                cell.frame = desired;
+            }
+            curX += w + kFQXUnifiedSubPillGap;
+        }
+        FQXApplyUnifiedGlassToSubPill(cell, enabled);
+    }
+}
+
+static void FQXSyncHistoryFilterRowGlassAndAlignment(UIViewController *historyVC) {
+    if (![historyVC isKindOfClass:UIViewController.class] || !historyVC.isViewLoaded) return;
+    UIView *vcView = historyVC.view;
+    CGFloat vcW = CGRectGetWidth(vcView.bounds);
+    if (vcW < 180.0) return;
+
+    BOOL enabled = FQXGlassEnabled();
+    CGFloat leftMinX = 16.0, rightMaxX = vcW - 16.0;
+    FQXResolveShelf525HorizontalAnchors(vcView, &leftMinX, &rightMaxX);
+
+    UIScrollView *mainScroll = FQXFindMainHistoryContentScroll(vcView, nil, 0);
+    FQXHistoryTopBarScan scan = { nil, nil, nil };
+    NSMutableArray<UIView *> *leftPills = [NSMutableArray array];
+    FQXScanHistoryTopBarDepth(vcView, vcView, mainScroll, vcW, &scan, leftPills, 0);
+
+    id category = FQXObjGet(historyVC, "categoryView");
+    id categoryCollection = FQXObjGet(category, "collectionView");
+    UICollectionView *leftCV = ([categoryCollection isKindOfClass:UICollectionView.class] &&
+                                [categoryCollection isDescendantOfView:vcView])
+        ? (UICollectionView *)categoryCollection
+        : scan.leftCV;
+    UIView *filterBtn = scan.filterBtn;
+    UIView *editBtn = scan.editBtn;
+
+    CGFloat rowCenterYInVC = -1.0;
+    if (leftCV && !leftCV.hidden) {
+        UIView *moveView = (category && [category isKindOfClass:UIView.class] &&
+                            leftCV.superview == (UIView *)category)
+            ? (UIView *)category
+            : (UIView *)leftCV;
+        for (UIView *p = leftCV; p && p != vcView; p = p.superview) {
+            FQXSetViewUnclippedTracked(p, enabled);
+        }
+        if (enabled && moveView.superview) {
+            UIEdgeInsets ins = leftCV.contentInset;
+            if (fabs(ins.left) > 0.5) {
+                ins.left = 0.0;
+                leftCV.contentInset = ins;
+            }
+            CGRect mvInVC = [moveView convertRect:moveView.bounds toView:vcView];
+            CGFloat dx = leftMinX - CGRectGetMinX(mvInVC);
+            if (fabs(dx) > 0.5 && fabs(dx) < 36.0) {
+                CGRect f = moveView.frame;
+                f.origin.x += dx;
+                moveView.frame = f;
+                if (moveView == category && !CGRectEqualToRect(leftCV.frame, moveView.bounds)) {
+                    leftCV.frame = moveView.bounds;
+                }
+            }
+        }
+        FQXLayoutAndStyleSubPillCollection(leftCV, ^BOOL(UIView *cell) {
+            NSString *k = FQXHistoryFilterKeyForCell(cell);
+            return (k.length > 0 && !FQXShelfOptionEnabled(k));
+        }, enabled);
+        rowCenterYInVC = CGRectGetMidY([leftCV convertRect:leftCV.bounds toView:vcView]);
+    } else if (leftPills.count > 0) {
+        [leftPills sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+            CGFloat ax = CGRectGetMinX([a convertRect:a.bounds toView:vcView]);
+            CGFloat bx = CGRectGetMinX([b convertRect:b.bounds toView:vcView]);
+            return ax < bx ? NSOrderedAscending : (ax > bx ? NSOrderedDescending : NSOrderedSame);
+        }];
+        CGFloat curXInVC = leftMinX;
+        for (UIView *pill in leftPills) {
+            if (pill.hidden || pill.alpha <= 0.01 || !pill.superview) {
+                FQXApplyUnifiedGlassToSubPill(pill, NO);
+                continue;
+            }
+            if (rowCenterYInVC < 0.0) {
+                rowCenterYInVC = CGRectGetMidY([pill convertRect:pill.bounds toView:vcView]);
+            }
+            if (enabled) {
+                FQXSetViewUnclippedTracked(pill.superview, YES);
+                CGFloat w = FQXUnifiedSubPillWidthForView(pill);
+                CGRect desiredInVC = CGRectMake(curXInVC,
+                                                round((rowCenterYInVC - kFQXUnifiedSubPillHeight * 0.5) * 2.0) / 2.0,
+                                                w,
+                                                kFQXUnifiedSubPillHeight);
+                CGRect desiredInParent = [vcView convertRect:desiredInVC toView:pill.superview];
+                if (!CGRectEqualToRect(pill.frame, desiredInParent)) {
+                    pill.frame = desiredInParent;
+                }
+                curXInVC += w + kFQXUnifiedSubPillGap;
+            }
+            FQXApplyUnifiedGlassToSubPill(pill, enabled);
+        }
+    }
+
+    CGFloat curRightInVC = rightMaxX;
+    NSArray<UIView *> *rightBtns = @[
+        editBtn ?: (UIView *)NSNull.null,
+        filterBtn ?: (UIView *)NSNull.null
+    ];
+    for (UIView *candidate in rightBtns) {
+        if (![candidate isKindOfClass:UIView.class]) continue;
+        UIView *btn = candidate;
+        if (btn.hidden || btn.alpha <= 0.01 || !btn.superview) {
+            FQXApplyUnifiedGlassToSubPill(btn, NO);
+            continue;
+        }
+        if (rowCenterYInVC < 0.0) {
+            rowCenterYInVC = CGRectGetMidY([btn convertRect:btn.bounds toView:vcView]);
+        }
+        if (enabled) {
+            for (UIView *p = btn.superview; p && p != vcView; p = p.superview) {
+                FQXSetViewUnclippedTracked(p, YES);
+            }
+            CGFloat w = FQXUnifiedSubPillWidthForView(btn);
+            CGRect desiredInVC = CGRectMake(curRightInVC - w,
+                                            round((rowCenterYInVC - kFQXUnifiedSubPillHeight * 0.5) * 2.0) / 2.0,
+                                            w,
+                                            kFQXUnifiedSubPillHeight);
+            CGRect desiredInParent = [vcView convertRect:desiredInVC toView:btn.superview];
+            if (!CGRectEqualToRect(btn.frame, desiredInParent)) {
+                btn.frame = desiredInParent;
+            }
+            curRightInVC -= (w + kFQXUnifiedSubPillGap);
+        }
+        FQXApplyUnifiedGlassToSubPill(btn, enabled);
+    }
+}
+
+static void FQXSyncFavoritesHeaderRowGlassAndAlignment(UIView *header) {
+    if (![header isKindOfClass:objc_lookUpClass("SSVideoCollectHeaderCell")]) return;
+    CGFloat headerW = CGRectGetWidth(header.bounds);
+    CGFloat headerH = CGRectGetHeight(header.bounds);
+    if (headerW < 180.0 || headerH < 24.0) return;
+
+    BOOL enabled = FQXGlassEnabled();
+    UIView *host = ([header isKindOfClass:UICollectionViewCell.class] &&
+                    ((UICollectionViewCell *)header).contentView.superview == header)
+        ? ((UICollectionViewCell *)header).contentView
+        : header;
+    FQXSetViewUnclippedTracked(header, enabled);
+    if (host != header) FQXSetViewUnclippedTracked(host, enabled);
+
+    CGFloat leftMinX = 16.0, rightMaxX = headerW - 16.0;
+    FQXResolveShelf525HorizontalAnchors(host, &leftMinX, &rightMaxX);
+    CGFloat rowCenterY = round((headerH * 0.5) * 2.0) / 2.0;
+
+    UIView *editBtn = FQXObjGet(header, "editButton");
+    CGFloat rightOccupiedMinX = rightMaxX;
+    if ([editBtn isKindOfClass:UIView.class] && editBtn.superview) {
+        if (!editBtn.hidden && editBtn.alpha > 0.01 && enabled) {
+            FQXSetViewUnclippedTracked(editBtn.superview, YES);
+            CGFloat w = FQXUnifiedSubPillWidthForView(editBtn);
+            CGRect desiredInHost = CGRectMake(rightMaxX - w,
+                                              round((rowCenterY - kFQXUnifiedSubPillHeight * 0.5) * 2.0) / 2.0,
+                                              w,
+                                              kFQXUnifiedSubPillHeight);
+            CGRect desiredInParent = [host convertRect:desiredInHost toView:editBtn.superview];
+            if (!CGRectEqualToRect(editBtn.frame, desiredInParent)) {
+                editBtn.frame = desiredInParent;
+            }
+            rightOccupiedMinX = CGRectGetMinX(desiredInHost) - kFQXUnifiedSubPillGap;
+        }
+        FQXApplyUnifiedGlassToSubPill(editBtn, enabled && !editBtn.hidden);
+    }
+
+    UIView *strip = FQXObjGet(header, "filterView");
+    UICollectionView *stripCV = [strip isKindOfClass:UICollectionView.class]
+        ? (UICollectionView *)strip
+        : FQXFindMineCollectionView(strip, 3);
+    if ([strip isKindOfClass:UIView.class] && strip.superview && !strip.hidden) {
+        FQXSetViewUnclippedTracked(strip, enabled);
+        if (enabled) {
+            CGFloat availW = MAX(120.0, rightOccupiedMinX - leftMinX);
+            CGRect desiredStripInHost = CGRectMake(leftMinX,
+                                                   round((rowCenterY - kFQXUnifiedSubPillHeight * 0.5) * 2.0) / 2.0,
+                                                   availW,
+                                                   kFQXUnifiedSubPillHeight);
+            CGRect desiredInParent = [host convertRect:desiredStripInHost toView:strip.superview];
+            if (!CGRectEqualToRect(strip.frame, desiredInParent)) {
+                strip.frame = desiredInParent;
+            }
+            if (stripCV && stripCV != strip && stripCV.superview == strip) {
+                if (!CGRectEqualToRect(stripCV.frame, strip.bounds)) {
+                    stripCV.frame = strip.bounds;
+                }
+            }
+            if (stripCV) {
+                UIEdgeInsets ins = stripCV.contentInset;
+                if (fabs(ins.left) > 0.5) {
+                    ins.left = 0.0;
+                    stripCV.contentInset = ins;
+                }
+            }
+        }
+    }
+    if (stripCV) {
+        FQXLayoutAndStyleSubPillCollection(stripCV, nil, enabled);
+    }
+}
+
+static void (*OrigVideoCollectHeaderLayout)(id, SEL);
+static void HookVideoCollectHeaderLayout(UIView *self, SEL _cmd) {
+    if (OrigVideoCollectHeaderLayout) OrigVideoCollectHeaderLayout(self, _cmd);
+    FQXSyncShelfFavoritesEdit(self);
+    UIViewController *owner = [FQXTrackedShelfFavoritesHeaders() objectForKey:self];
+    if (owner) FQXSyncShelfFavoritesFilters(self, owner);
+    FQXSyncFavoritesHeaderRowGlassAndAlignment(self);
+}
+
+// ---------- 图七: Book Circle / Forum Top Glass Fix + Top Buttons + Bottom '去发表' ----------
+
+static void FQXAdaptPublishForegroundTree(UIView *node, BOOL styled, NSInteger depth) {
+    if (!node || depth > 4) return;
+    if ([node isKindOfClass:UILabel.class]) {
+        UILabel *lbl = (UILabel *)node;
+        if (styled) {
+            if (lbl.textColor && !objc_getAssociatedObject(lbl, FQXCtrlSavedTextColorKey)) {
+                objc_setAssociatedObject(lbl, FQXCtrlSavedTextColorKey, lbl.textColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            lbl.textColor = UIColor.labelColor;
+        } else {
+            UIColor *saved = objc_getAssociatedObject(lbl, FQXCtrlSavedTextColorKey);
+            if ([saved isKindOfClass:UIColor.class]) {
+                lbl.textColor = saved;
+                objc_setAssociatedObject(lbl, FQXCtrlSavedTextColorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+        return;
+    }
+    if ([node isKindOfClass:UIImageView.class]) {
+        UIImageView *iv = (UIImageView *)node;
+        if (styled) {
+            UIImage *img = iv.image;
+            if (img && img.renderingMode != UIImageRenderingModeAlwaysTemplate) {
+                if (!objc_getAssociatedObject(iv, FQXCtrlSavedImageKey)) {
+                    objc_setAssociatedObject(iv, FQXCtrlSavedImageKey, img, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
+                iv.image = [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            }
+            iv.tintColor = UIColor.labelColor;
+        } else {
+            UIImage *saved = objc_getAssociatedObject(iv, FQXCtrlSavedImageKey);
+            if ([saved isKindOfClass:UIImage.class]) {
+                iv.image = saved;
+                objc_setAssociatedObject(iv, FQXCtrlSavedImageKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+        return;
+    }
+    for (UIView *sub in node.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class]) continue;
+        FQXAdaptPublishForegroundTree(sub, styled, depth + 1);
+    }
+}
+
+static void FQXClearGradientLayersOnView(UIView *view, BOOL clearGrad) {
+    if (![view isKindOfClass:UIView.class]) return;
+    NSMutableArray<CALayer *> *layers = [NSMutableArray arrayWithObject:view.layer];
+    if (view.layer.sublayers.count) [layers addObjectsFromArray:view.layer.sublayers];
+    id propGrad = FQXObjGet(view, "gradientLayer") ?: FQXObjGet(view, "entranceBgLayer");
+    if ([propGrad isKindOfClass:CALayer.class] && ![layers containsObject:propGrad]) {
+        [layers addObject:propGrad];
+    }
+    Class gradCls = CAGradientLayer.class;
+    for (CALayer *layer in layers) {
+        if (![layer isKindOfClass:gradCls]) continue;
+        CAGradientLayer *gl = (CAGradientLayer *)layer;
+        if (clearGrad) {
+            if (gl.colors.count > 0 && !objc_getAssociatedObject(gl, FQXCtrlSavedGradColorsKey)) {
+                objc_setAssociatedObject(gl, FQXCtrlSavedGradColorsKey, gl.colors, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            if (gl.colors != nil) gl.colors = nil;
+        } else {
+            NSArray *saved = objc_getAssociatedObject(gl, FQXCtrlSavedGradColorsKey);
+            if ([saved isKindOfClass:NSArray.class]) {
+                gl.colors = saved;
+                objc_setAssociatedObject(gl, FQXCtrlSavedGradColorsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+}
+
+static void FQXStyleCommunityPublishGlassView(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return;
+    Class altCls = objc_lookUpClass("SSDoubleRowUgcProduceEntranceView");
+    BOOL isAlt = (altCls && [view isKindOfClass:altCls]);
+    UIView *owner = isAlt ? (FQXObjGet(view, "entranceView") ?: view) : view;
+    if (![owner isKindOfClass:UIView.class]) return;
+
+    BOOL enabled = FQXGlassEnabled();
+    FQXSetViewUnclippedTracked(view, enabled);
+    if (owner != view) FQXSetViewUnclippedTracked(owner, enabled);
+    FQXSetViewClearFillTracked(owner, enabled);
+    FQXClearGradientLayersOnView(view, enabled);
+    if (owner != view) FQXClearGradientLayersOnView(owner, enabled);
+
+    UIView *bgSub = FQXObjGet(view, "publishImageBackgroundView");
+    UIView *maskSub = FQXObjGet(view, "darkModeMaskView");
+    if ([bgSub isKindOfClass:UIView.class] && bgSub.superview == owner) FQXAudioSetHiddenTracked(bgSub, enabled);
+    if ([maskSub isKindOfClass:UIView.class] && maskSub.superview == owner) FQXAudioSetHiddenTracked(maskSub, enabled);
+
+    // Clear solid blue pill background subviews inside hybrid/native publish buttons
+    for (UIView *sub in owner.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class] || [sub isKindOfClass:UILabel.class] ||
+            [sub isKindOfClass:UIImageView.class]) {
+            continue;
+        }
+        if (CGRectGetWidth(sub.frame) >= CGRectGetWidth(owner.bounds) * 0.75 &&
+            CGRectGetHeight(sub.frame) >= CGRectGetHeight(owner.bounds) * 0.75) {
+            FQXSetViewClearFillTracked(sub, enabled);
+            FQXClearGradientLayersOnView(sub, enabled);
+        }
+    }
+
+    BOOL alreadyHasCoreSurface = FQXHasExistingAnyGlassSurfaceChild(owner) &&
+                                 (objc_getAssociatedObject(owner, FQXCtrlGlassSurfaceKey) == nil);
+    if (!alreadyHasCoreSurface) {
+        FQXEnsureControlGlassSurface(owner, FQXCtrlGlassSurfaceKey, owner.bounds, nil, enabled);
+    }
+    FQXAdaptPublishForegroundTree(owner, enabled, 0);
+}
+
+static void (*OrigCommunityPublishLayout)(id, SEL);
+static void HookCommunityPublishLayout(UIView *self, SEL _cmd) {
+    if (OrigCommunityPublishLayout) OrigCommunityPublishLayout(self, _cmd);
+    FQXStyleCommunityPublishGlassView(self);
+}
+
+static void (*OrigDoubleRowUgcPublishLayout)(id, SEL);
+static void HookDoubleRowUgcPublishLayout(UIView *self, SEL _cmd) {
+    if (OrigDoubleRowUgcPublishLayout) OrigDoubleRowUgcPublishLayout(self, _cmd);
+    FQXStyleCommunityPublishGlassView(self);
+}
+
+static BOOL FQXViewSubtreeContainsPublishCaption(UIView *view, NSInteger depth) {
+    if (!view || depth > 4) return NO;
+    if ([view isKindOfClass:UILabel.class]) {
+        NSString *t = [((UILabel *)view).text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        return ([t isEqualToString:@"去发表"] || [t isEqualToString:@"去发帖"] || [t isEqualToString:@"发帖"]);
+    }
+    NSString *ax = [view.accessibilityLabel ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([ax isEqualToString:@"去发表"] || [ax isEqualToString:@"去发帖"]) return YES;
+    for (UIView *sub in view.subviews) {
+        if (FQXViewSubtreeContainsPublishCaption(sub, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static void FQXScanAndStyleForumFloatingPublishRecursive(UIView *node,
+                                                         UIView *rootView,
+                                                         CGFloat rootW,
+                                                         CGFloat rootH,
+                                                         NSInteger depth) {
+    if (!node || depth > 8 || node.hidden || node.alpha <= 0.01) return;
+    if ([node isKindOfClass:UICollectionViewCell.class] || [node isKindOfClass:UITableViewCell.class]) return;
+
+    static Class pubCls = Nil, altCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        pubCls = objc_lookUpClass("SSCommunityPublishButton");
+        altCls = objc_lookUpClass("SSDoubleRowUgcProduceEntranceView");
+    });
+    if ((pubCls && [node isKindOfClass:pubCls]) || (altCls && [node isKindOfClass:altCls])) {
+        FQXStyleCommunityPublishGlassView(node);
+        return;
+    }
+
+    CGRect inRoot = [node convertRect:node.bounds toView:rootView];
+    CGFloat w = CGRectGetWidth(inRoot);
+    CGFloat h = CGRectGetHeight(inRoot);
+    if (w >= 76.0 && w <= 220.0 && h >= 30.0 && h <= 60.0 &&
+        CGRectGetMinY(inRoot) >= rootH * 0.70 &&
+        FQXViewSubtreeContainsPublishCaption(node, 0)) {
+        // Pick the outermost pill container around "去发表" (within pill dimensions)
+        FQXStyleCommunityPublishGlassView(node);
+        return;
+    }
+    for (UIView *sub in node.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class]) continue;
+        FQXScanAndStyleForumFloatingPublishRecursive(sub, rootView, rootW, rootH, depth + 1);
+    }
+}
+
+static void FQXScanAndStyleForumFloatingPublishInRoot(UIView *rootView) {
+    if (![rootView isKindOfClass:UIView.class]) return;
+    CGFloat w = CGRectGetWidth(rootView.bounds);
+    CGFloat h = CGRectGetHeight(rootView.bounds);
+    if (w < 180.0 || h < 320.0) return;
+    FQXScanAndStyleForumFloatingPublishRecursive(rootView, rootView, w, h, 0);
+}
+
+static UIView *FQXFindHybridNavCenterSearchBox(UIView *scope, UIView *bar, CGFloat barW, CGFloat rowCenterYInBar, NSInteger depth) {
+    if (!scope || depth > 4 || scope.hidden || scope.alpha <= 0.01) return nil;
+    if ([scope isKindOfClass:UIVisualEffectView.class] || [scope isKindOfClass:UIScrollView.class]) return nil;
+    for (UIView *sub in scope.subviews) {
+        if (sub.hidden || sub.alpha <= 0.01 || [sub isKindOfClass:UIVisualEffectView.class]) continue;
+        CGRect inBar = [sub convertRect:sub.bounds toView:bar];
+        CGFloat w = CGRectGetWidth(inBar);
+        CGFloat h = CGRectGetHeight(inBar);
+        if (w >= barW * 0.42 && w <= barW - 48.0 && h >= 24.0 && h <= 48.0 &&
+            fabs(CGRectGetMidY(inBar) - rowCenterYInBar) <= 18.0) {
+            return sub;
+        }
+        UIView *nested = FQXFindHybridNavCenterSearchBox(sub, bar, barW, rowCenterYInBar, depth + 1);
+        if (nested) return nested;
+    }
+    return nil;
+}
+
+static void FQXSyncForumHybridNavigationBarGlass(UIView *bar) {
+    if (![bar isKindOfClass:UIView.class]) return;
+    CGFloat barW = CGRectGetWidth(bar.bounds);
+    CGFloat barH = CGRectGetHeight(bar.bounds);
+    if (barW < 180.0 || barH < 32.0) return;
+
+    BOOL enabled = FQXGlassEnabled();
+    FQXSetViewUnclippedTracked(bar, enabled);
+
+    // 1. Suppress the anomalous giant full-width _style_chrome glass slab created by legacy 1.5.6
+    //    (_lynx_navigation / _annie_navigation -> _style_chrome(bar) spanning status bar + nav bar).
+    for (UIView *sub in bar.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class] &&
+            ![objc_getAssociatedObject(sub, FQXOwnedGlassElementKey) boolValue] &&
+            CGRectGetWidth(sub.frame) >= barW * 0.72) {
+            UIVisualEffectView *vev = (UIVisualEffectView *)sub;
+            if (enabled) {
+                vev.effect = nil;
+                vev.hidden = YES;
+                vev.alpha = 0.0;
+            }
+        }
+    }
+
+    // 2. Discover left (<), right (⋮), and center search bar controls on the navigation content row.
+    CGFloat rowCenterY = barH - 22.0;
+    UIView *leftCtrl = nil;
+    UIView *rightCtrl = nil;
+    CGFloat bestLeftX = CGFLOAT_MAX;
+    CGFloat bestRightX = -1.0;
+
+    NSMutableArray<UIView *> *candidates = [NSMutableArray array];
+    for (UIView *sub in bar.subviews) {
+        if (sub.hidden || sub.alpha <= 0.01 || [sub isKindOfClass:UIVisualEffectView.class]) continue;
+        CGRect sr = sub.frame;
+        if (CGRectGetWidth(sr) >= barW * 0.75 && sub.subviews.count > 0) {
+            for (UIView *inner in sub.subviews) {
+                if (!inner.hidden && inner.alpha > 0.01 && ![inner isKindOfClass:UIVisualEffectView.class]) {
+                    [candidates addObject:inner];
+                }
+            }
+        } else {
+            [candidates addObject:sub];
+        }
+    }
+
+    for (UIView *cand in candidates) {
+        CGRect cr = [cand convertRect:cand.bounds toView:bar];
+        CGFloat w = CGRectGetWidth(cr);
+        CGFloat h = CGRectGetHeight(cr);
+        if (w < 8.0 || h < 8.0 || h > 56.0 || CGRectGetMaxY(cr) < barH - 56.0) continue;
+        if (w <= 60.0 && CGRectGetMidX(cr) < barW * 0.24 && CGRectGetMinX(cr) < bestLeftX) {
+            bestLeftX = CGRectGetMinX(cr);
+            leftCtrl = cand;
+        } else if (w <= 60.0 && CGRectGetMidX(cr) > barW * 0.76 && CGRectGetMaxX(cr) > bestRightX) {
+            bestRightX = CGRectGetMaxX(cr);
+            rightCtrl = cand;
+        }
+    }
+
+    if (leftCtrl) {
+        rowCenterY = CGRectGetMidY([leftCtrl convertRect:leftCtrl.bounds toView:bar]);
+    } else if (rightCtrl) {
+        rowCenterY = CGRectGetMidY([rightCtrl convertRect:rightCtrl.bounds toView:bar]);
+    }
+
+    UIView *centerSearch = FQXFindHybridNavCenterSearchBox(bar, bar, barW, rowCenterY, 0);
+    if (!centerSearch && bar.superview) {
+        centerSearch = FQXFindHybridNavCenterSearchBox(bar.superview, bar, barW, rowCenterY, 0);
+    }
+
+    if (!enabled) {
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassLeftSurfaceKey, CGRectZero, nil, NO);
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
+        if (centerSearch) FQXFixSearchInputCapsuleEdges(centerSearch, bar, NO);
+        return;
+    }
+
+    CGFloat btnD = 36.0;
+    CGFloat margin = 12.0;
+    if (leftCtrl && leftCtrl.superview) {
+        FQXSetViewClearFillTracked(leftCtrl, YES);
+        FQXSetViewUnclippedTracked(leftCtrl, YES);
+        if (leftCtrl.superview != bar) FQXSetViewUnclippedTracked(leftCtrl.superview, YES);
+        CGRect leftGlass = CGRectMake(margin, round((rowCenterY - btnD * 0.5) * 2.0) / 2.0, btnD, btnD);
+        CGPoint centerInParent = [bar convertPoint:CGPointMake(CGRectGetMidX(leftGlass), rowCenterY) toView:leftCtrl.superview];
+        if (fabs(leftCtrl.center.x - centerInParent.x) > 0.25 || fabs(leftCtrl.center.y - centerInParent.y) > 0.25) {
+            leftCtrl.center = centerInParent;
+        }
+        UIView *topLeft = leftCtrl;
+        while (topLeft.superview && topLeft.superview != bar) topLeft = topLeft.superview;
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassLeftSurfaceKey, leftGlass,
+                                     topLeft.superview == bar ? topLeft : nil, YES);
+    } else {
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassLeftSurfaceKey, CGRectZero, nil, NO);
+    }
+
+    if (rightCtrl && rightCtrl.superview) {
+        FQXSetViewClearFillTracked(rightCtrl, YES);
+        FQXSetViewUnclippedTracked(rightCtrl, YES);
+        if (rightCtrl.superview != bar) FQXSetViewUnclippedTracked(rightCtrl.superview, YES);
+        CGRect rightGlass = CGRectMake(barW - margin - btnD, round((rowCenterY - btnD * 0.5) * 2.0) / 2.0, btnD, btnD);
+        CGPoint centerInParent = [bar convertPoint:CGPointMake(CGRectGetMidX(rightGlass), rowCenterY) toView:rightCtrl.superview];
+        if (fabs(rightCtrl.center.x - centerInParent.x) > 0.25 || fabs(rightCtrl.center.y - centerInParent.y) > 0.25) {
+            rightCtrl.center = centerInParent;
+        }
+        UIView *topRight = rightCtrl;
+        while (topRight.superview && topRight.superview != bar) topRight = topRight.superview;
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassRightSurfaceKey, rightGlass,
+                                     topRight.superview == bar ? topRight : nil, YES);
+    } else {
+        FQXEnsureControlGlassSurface(bar, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
+    }
+
+    if (centerSearch && centerSearch.superview) {
+        CGFloat minX = leftCtrl ? (margin + btnD + 8.0) : margin;
+        CGFloat maxX = rightCtrl ? (barW - margin - btnD - 8.0) : (barW - margin);
+        if (maxX - minX >= 120.0) {
+            CGRect desiredInBar = CGRectMake(minX, round((rowCenterY - btnD * 0.5) * 2.0) / 2.0, maxX - minX, btnD);
+            CGRect desiredInParent = [bar convertRect:desiredInBar toView:centerSearch.superview];
+            if (fabs(CGRectGetMinX(centerSearch.frame) - CGRectGetMinX(desiredInParent)) > 0.5 ||
+                fabs(CGRectGetMinY(centerSearch.frame) - CGRectGetMinY(desiredInParent)) > 0.5 ||
+                fabs(CGRectGetWidth(centerSearch.frame) - CGRectGetWidth(desiredInParent)) > 0.5 ||
+                fabs(CGRectGetHeight(centerSearch.frame) - CGRectGetHeight(desiredInParent)) > 0.5) {
+                centerSearch.frame = desiredInParent;
+            }
+        }
+        FQXFixSearchInputCapsuleEdges(centerSearch, centerSearch.superview, YES);
+    }
+
+    UIView *rootView = FQXRootViewForChildView(bar);
+    if (rootView) {
+        FQXScanAndStyleForumFloatingPublishInRoot(rootView);
+    }
+}
+
+static void (*OrigLynxNavBarLayout)(id, SEL);
+static void HookLynxNavBarLayout(UIView *self, SEL _cmd) {
+    if (OrigLynxNavBarLayout) OrigLynxNavBarLayout(self, _cmd);
+    FQXSyncForumHybridNavigationBarGlass(self);
+}
+
+static void (*OrigAnnieNavBarLayout)(id, SEL);
+static void HookAnnieNavBarLayout(UIView *self, SEL _cmd) {
+    if (OrigAnnieNavBarLayout) OrigAnnieNavBarLayout(self, _cmd);
+    FQXSyncForumHybridNavigationBarGlass(self);
+}
+
+static void FQXSyncSearchAndForumGlassInSubtree(UIView *root, NSInteger depth) {
+    if (!root || depth > 5 || root.hidden) return;
+    static Class sNavCls = Nil, csNavCls = Nil, lynxNavCls = Nil, annieNavCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        sNavCls = objc_lookUpClass("SSSearchNavigationBar");
+        csNavCls = objc_lookUpClass("SSCustomSearchNavigationBar");
+        lynxNavCls = objc_lookUpClass("BDUGLynxNavigationBar");
+        annieNavCls = objc_lookUpClass("AnnieXDefaultNavigationBar");
+    });
+    if ((sNavCls && [root isKindOfClass:sNavCls]) || (csNavCls && [root isKindOfClass:csNavCls])) {
+        FQXSyncSearchNavigationBarGlass(root);
+        return;
+    }
+    if ((lynxNavCls && [root isKindOfClass:lynxNavCls]) || (annieNavCls && [root isKindOfClass:annieNavCls])) {
+        FQXSyncForumHybridNavigationBarGlass(root);
+        return;
+    }
+    for (UIView *sub in root.subviews) {
+        FQXSyncSearchAndForumGlassInSubtree(sub, depth + 1);
+    }
+}
+
+static void FQXScheduleSearchAndForumVCGlassSync(UIViewController *vc) {
+    if (!vc || !vc.isViewLoaded || !vc.view) return;
+    UIView *root = vc.view;
+    FQXSyncSearchAndForumGlassInSubtree(root, 0);
+    FQXSyncSearchHistoryTrashInRoot(root, CGRectGetWidth(root.bounds) - 12.0);
+    FQXScanAndStyleForumFloatingPublishInRoot(root);
+    __weak UIViewController *weakVC = vc;
+    const double delays[2] = { 0.16, 0.55 };
+    for (int i = 0; i < 2; ++i) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            UIViewController *sVC = weakVC;
+            if (!sVC || !sVC.isViewLoaded || !sVC.view.window) return;
+            UIView *sRoot = sVC.view;
+            FQXSyncSearchAndForumGlassInSubtree(sRoot, 0);
+            FQXSyncSearchHistoryTrashInRoot(sRoot, CGRectGetWidth(sRoot.bounds) - 12.0);
+            FQXScanAndStyleForumFloatingPublishInRoot(sRoot);
+        });
+    }
+}
+
+static void (*OrigMineFeedListLayout)(id, SEL);
+static void HookMineFeedListLayout(UICollectionView *self, SEL _cmd) {
+    if (OrigMineFeedListLayout) OrigMineFeedListLayout(self, _cmd);
+    static Class mineVCCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ mineVCCls = objc_lookUpClass("SSMyUser621ViewController"); });
+    if (!mineVCCls) return;
+    for (UIResponder *r = self.nextResponder; r; r = r.nextResponder) {
+        if ([r isKindOfClass:UIViewController.class]) {
+            if ([r isKindOfClass:mineVCCls]) {
+                FQXSyncMineProfileArrowGlass((UIViewController *)r);
+            }
+            break;
+        }
+    }
+}
+
+static void FQXInstallUniversalPageGlassHooks(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+#define POST_HOOK(clsName, selName, enc, origVar, hookFn) \
+    FQXHookInst((clsName), (selName), (enc), (IMP)(hookFn), (IMP *)&(origVar))
+
+        POST_HOOK("SSSearchNavigationBar", "layoutSubviews", "v16@0:8", OrigSearchNavBarLayout, HookSearchNavBarLayout);
+        POST_HOOK("SSCustomSearchNavigationBar", "layoutSubviews", "v16@0:8", OrigCustomSearchNavBarLayout, HookCustomSearchNavBarLayout);
+        POST_HOOK("BDUGLynxNavigationBar", "layoutSubviews", "v16@0:8", OrigLynxNavBarLayout, HookLynxNavBarLayout);
+        POST_HOOK("AnnieXDefaultNavigationBar", "layoutSubviews", "v16@0:8", OrigAnnieNavBarLayout, HookAnnieNavBarLayout);
+        POST_HOOK("SSCommunityPublishButton", "layoutSubviews", "v16@0:8", OrigCommunityPublishLayout, HookCommunityPublishLayout);
+        POST_HOOK("SSDoubleRowUgcProduceEntranceView", "layoutSubviews", "v16@0:8", OrigDoubleRowUgcPublishLayout, HookDoubleRowUgcPublishLayout);
+        POST_HOOK("FQFeedListCollectionView", "layoutSubviews", "v16@0:8", OrigMineFeedListLayout, HookMineFeedListLayout);
+
+#undef POST_HOOK
+    });
+}
+
+static void FQXInstallShelfPostGlassHooks(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+#define POST_HOOK(clsName, selName, enc, origVar, hookFn) \
+    FQXHookInst((clsName), (selName), (enc), (IMP)(hookFn), (IMP *)&(origVar))
+
+        // Bookshelf header 14-toggle visibility & reflow (runs after AlignedGlass)
+        POST_HOOK("SSBookShelfTabManager", "getBookshelfTabModelArray", "@16@0:8", OrigShelfRootTabModels, HookShelfRootTabModels);
+        POST_HOOK("SSBookShelfTabManager", "hasAppendedViewAtTabIndex:", "B24@0:8Q16", OrigShelfRootHasAdornment, HookShelfRootHasAdornment);
+        POST_HOOK("SSBookShelfTabManager", "appendedViewAtTabIndex:", "@24@0:8Q16", OrigShelfRootAdornment, HookShelfRootAdornment);
+        POST_HOOK("SSBookShelfTabManager", "appendedViewSizeAtTabIndex:", "{CGSize=dd}24@0:8Q16", OrigShelfRootAdornmentSize, HookShelfRootAdornmentSize);
+        POST_HOOK("SSBookShelfTabManager", "didClickTabAtIndex:", "v24@0:8Q16", OrigShelfRootManagerDidClick, HookShelfRootManagerDidClick);
+        POST_HOOK("SSBookShelfTabSelectView", "layoutSubviews", "v16@0:8", OrigShelfTabSelectLayout, HookShelfTabSelectLayout);
+        POST_HOOK("SSBookShelfTabSelectViewTitleCell", "layoutSubviews", "v16@0:8", OrigShelfTabTitleCellLayout, HookShelfTabTitleCellLayout);
+        POST_HOOK("SSBookShelf525ViewController", "viewLayout", "v16@0:8", OrigShelf525ViewLayout, HookShelf525ViewLayout);
+        POST_HOOK("SSBookShelf525ViewController", "tryAddSelectRightView", "v16@0:8", OrigShelf525TryAddRightView, HookShelf525TryAddRightView);
+        POST_HOOK("SSBookShelf525ViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelf525DidLayoutSubviews, HookShelf525DidLayoutSubviews);
+        POST_HOOK("SSBookShelf525ViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfRootCanSelect, HookShelfRootCanSelect);
+        POST_HOOK("SSBookShelf525ViewController", "buildTabVCWithModel:", "@24@0:8@16", OrigShelfBuildFavoritesController, HookShelfBuildFavoritesController);
+        POST_HOOK("SSVideoCollectViewController", "viewWillAppear:", "v20@0:8B16", OrigShelfFavoritesWillAppear, HookShelfFavoritesWillAppear);
+        POST_HOOK("SSVideoCollectViewController", "displayItemCountWithExtraCell:", "q20@0:8B16", OrigShelfFavoritesDisplayCount, HookShelfFavoritesDisplayCount);
+        POST_HOOK("SSVideoCollectViewController", "collectionView:numberOfItemsInSection:", "q32@0:8@16q24", OrigShelfFavoritesNumberOfItems, HookShelfFavoritesNumberOfItems);
+        POST_HOOK("SSVideoCollectViewController", "collectionView:cellForItemAtIndexPath:", "@32@0:8@16@24", OrigShelfFavoritesCell, HookShelfFavoritesCell);
+        POST_HOOK("SSVideoCollectViewController", "collectionView:willDisplayCell:forItemAtIndexPath:", "v40@0:8@16@24@32", OrigShelfFavoritesWillDisplay, HookShelfFavoritesWillDisplay);
+        POST_HOOK("SSVideoCollectHeaderCell", "layoutSubviews", "v16@0:8", OrigVideoCollectHeaderLayout, HookVideoCollectHeaderLayout);
+        {
+            Class _c525 = objc_lookUpClass("SSBookShelf525ViewController");
+            if (_c525) {
+                FQXInstallMineValidatedHook(_c525, sel_registerName("categoryView:didSelectedItemAtIndex:"),
+                                            4, "v", NULL, (IMP)HookShelf525DidSelectTab, (IMP *)&OrigShelf525DidSelectTab);
+            }
+        }
+        POST_HOOK("SSBookShelfSubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfSubVCDidLayout, HookShelfSubVCDidLayout);
+        {
+            Class _cSub = objc_lookUpClass("SSBookShelfSubViewController");
+            if (_cSub) {
+                FQXInstallMineValidatedHook(_cSub, sel_registerName("collectionView:viewForSupplementaryElementOfKind:atIndexPath:"),
+                                            5, "@", NULL, (IMP)HookShelfSubSupView, &OrigShelfSubSupView);
+                FQXInstallMineValidatedHook(_cSub, sel_registerName("collectionView:layout:sizeForItemAtIndexPath:"),
+                                            5, "{CGSize", NULL, (IMP)HookShelfSubSizeForItem, &OrigShelfSubSizeForItem);
+                FQXInstallMineValidatedHook(_cSub, sel_registerName("collectionView:layout:referenceSizeForHeaderInSection:"),
+                                            5, "{CGSize", NULL, (IMP)HookShelfSubHeaderSize, &OrigShelfSubHeaderSize);
+            }
+        }
+        POST_HOOK("SSBookShelfFunctionCell", "layoutContainerSubviews", "v16@0:8", OrigShelfFunctionContainerLayout, HookShelfFunctionContainerLayout);
+        POST_HOOK("SS525BookShelfSubHeaderView", "layoutSubviews", "v16@0:8", OrigShelfSubHeaderLayoutForEdit, HookShelfSubHeaderLayoutForEdit);
+        POST_HOOK("SS525BookShelfSubHeaderView", "layoutEditButton", "v16@0:8", OrigShelfSubHeaderLayoutEditBtn, HookShelfSubHeaderLayoutEditBtn);
+        POST_HOOK("SSBookShelfFilterHeaderView", "layoutSubviews", "v16@0:8", OrigShelfFilterHeaderLayout, HookShelfFilterHeaderLayout);
+        POST_HOOK("SSBookShelfFilterMixRowCollectionView", "layoutSubviews", "v16@0:8", OrigShelfFilterMixRowLayout, HookShelfFilterMixRowLayout);
+        POST_HOOK("SSBookShelfFilter541Cell", "layoutSubviews", "v16@0:8", OrigShelfFilter541CellLayout, HookShelfFilter541CellLayout);
+        POST_HOOK("SSBookHistorySubViewController", "loadCategoryView:", "v24@0:8d16", OrigShelfHistoryLoadCategory, HookShelfHistoryLoadCategory);
+        POST_HOOK("SSBookHistorySubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfHistoryVCDidLayout, HookShelfHistoryVCDidLayout);
+        POST_HOOK("SSBookHistorySubViewController", "categoryLayout", "v16@0:8", OrigShelfHistoryCategoryLayout, HookShelfHistoryCategoryLayout);
+        POST_HOOK("SSBookHistorySubViewController", "loadMaskView:", "v24@0:8d16", OrigShelfHistoryLoadMaskView, HookShelfHistoryLoadMaskView);
+        POST_HOOK("SSBookHistorySubViewController", "layoutCategoryRightButtons", "v16@0:8", OrigShelfHistoryLayoutRightButtons, HookShelfHistoryLayoutRightButtons);
+        POST_HOOK("SSBookHistorySubViewController", "viewWillAppear:", "v20@0:8B16", OrigShelfHistoryVCWillAppear, HookShelfHistoryVCWillAppear);
+        POST_HOOK("SSBookHistorySubViewController", "viewDidAppear:", "v20@0:8B16", OrigShelfHistoryVCDidAppear, HookShelfHistoryVCDidAppear);
+        POST_HOOK("SSBookHistorySubViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfHistoryCanSelect, HookShelfHistoryCanSelect);
+
+#undef POST_HOOK
+    });
+}
+
+static void FQXInstallDramaAndMinePostGlassHooks(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
 #define POST_HOOK(clsName, selName, enc, origVar, hookFn) \
@@ -36470,57 +38176,6 @@ static void FQXInstallPostGlassHooks(void) {
         POST_HOOK("SSMyUserBar", "layoutSubviews", "v16@0:8", OrigMineBarRedDotLayout, HookMineBarRedDotLayout);
         POST_HOOK("SSMyUser621ViewController", "viewDidLayoutSubviews", "v16@0:8", OrigMine621DidLayoutForRedDots, HookMine621DidLayoutForRedDots);
 
-        // Bookshelf header 14-toggle visibility & reflow (runs after AlignedGlass)
-        POST_HOOK("SSBookShelfTabManager", "getBookshelfTabModelArray", "@16@0:8", OrigShelfRootTabModels, HookShelfRootTabModels);
-        POST_HOOK("SSBookShelfTabManager", "hasAppendedViewAtTabIndex:", "B24@0:8Q16", OrigShelfRootHasAdornment, HookShelfRootHasAdornment);
-        POST_HOOK("SSBookShelfTabManager", "appendedViewAtTabIndex:", "@24@0:8Q16", OrigShelfRootAdornment, HookShelfRootAdornment);
-        POST_HOOK("SSBookShelfTabManager", "appendedViewSizeAtTabIndex:", "{CGSize=dd}24@0:8Q16", OrigShelfRootAdornmentSize, HookShelfRootAdornmentSize);
-        POST_HOOK("SSBookShelfTabManager", "didClickTabAtIndex:", "v24@0:8Q16", OrigShelfRootManagerDidClick, HookShelfRootManagerDidClick);
-        POST_HOOK("SSBookShelfTabSelectView", "layoutSubviews", "v16@0:8", OrigShelfTabSelectLayout, HookShelfTabSelectLayout);
-        POST_HOOK("SSBookShelfTabSelectViewTitleCell", "layoutSubviews", "v16@0:8", OrigShelfTabTitleCellLayout, HookShelfTabTitleCellLayout);
-        POST_HOOK("SSBookShelf525ViewController", "viewLayout", "v16@0:8", OrigShelf525ViewLayout, HookShelf525ViewLayout);
-        POST_HOOK("SSBookShelf525ViewController", "tryAddSelectRightView", "v16@0:8", OrigShelf525TryAddRightView, HookShelf525TryAddRightView);
-        POST_HOOK("SSBookShelf525ViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelf525DidLayoutSubviews, HookShelf525DidLayoutSubviews);
-        POST_HOOK("SSBookShelf525ViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfRootCanSelect, HookShelfRootCanSelect);
-        POST_HOOK("SSBookShelf525ViewController", "buildTabVCWithModel:", "@24@0:8@16", OrigShelfBuildFavoritesController, HookShelfBuildFavoritesController);
-        POST_HOOK("SSVideoCollectViewController", "viewWillAppear:", "v20@0:8B16", OrigShelfFavoritesWillAppear, HookShelfFavoritesWillAppear);
-        POST_HOOK("SSVideoCollectViewController", "displayItemCountWithExtraCell:", "q20@0:8B16", OrigShelfFavoritesDisplayCount, HookShelfFavoritesDisplayCount);
-        POST_HOOK("SSVideoCollectViewController", "collectionView:numberOfItemsInSection:", "q32@0:8@16q24", OrigShelfFavoritesNumberOfItems, HookShelfFavoritesNumberOfItems);
-        POST_HOOK("SSVideoCollectViewController", "collectionView:cellForItemAtIndexPath:", "@32@0:8@16@24", OrigShelfFavoritesCell, HookShelfFavoritesCell);
-        POST_HOOK("SSVideoCollectViewController", "collectionView:willDisplayCell:forItemAtIndexPath:", "v40@0:8@16@24@32", OrigShelfFavoritesWillDisplay, HookShelfFavoritesWillDisplay);
-        {
-            Class _c525 = objc_lookUpClass("SSBookShelf525ViewController");
-            if (_c525) {
-                FQXInstallMineValidatedHook(_c525, sel_registerName("categoryView:didSelectedItemAtIndex:"),
-                                            4, "v", NULL, (IMP)HookShelf525DidSelectTab, (IMP *)&OrigShelf525DidSelectTab);
-            }
-        }
-        POST_HOOK("SSBookShelfSubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfSubVCDidLayout, HookShelfSubVCDidLayout);
-        {
-            Class _cSub = objc_lookUpClass("SSBookShelfSubViewController");
-            if (_cSub) {
-                FQXInstallMineValidatedHook(_cSub, sel_registerName("collectionView:viewForSupplementaryElementOfKind:atIndexPath:"),
-                                            5, "@", NULL, (IMP)HookShelfSubSupView, &OrigShelfSubSupView);
-                FQXInstallMineValidatedHook(_cSub, sel_registerName("collectionView:layout:sizeForItemAtIndexPath:"),
-                                            5, "{CGSize", NULL, (IMP)HookShelfSubSizeForItem, &OrigShelfSubSizeForItem);
-                FQXInstallMineValidatedHook(_cSub, sel_registerName("collectionView:layout:referenceSizeForHeaderInSection:"),
-                                            5, "{CGSize", NULL, (IMP)HookShelfSubHeaderSize, &OrigShelfSubHeaderSize);
-            }
-        }
-        POST_HOOK("SSBookShelfFunctionCell", "layoutContainerSubviews", "v16@0:8", OrigShelfFunctionContainerLayout, HookShelfFunctionContainerLayout);
-        POST_HOOK("SS525BookShelfSubHeaderView", "layoutSubviews", "v16@0:8", OrigShelfSubHeaderLayoutForEdit, HookShelfSubHeaderLayoutForEdit);
-        POST_HOOK("SS525BookShelfSubHeaderView", "layoutEditButton", "v16@0:8", OrigShelfSubHeaderLayoutEditBtn, HookShelfSubHeaderLayoutEditBtn);
-        POST_HOOK("SSBookShelfFilterHeaderView", "layoutSubviews", "v16@0:8", OrigShelfFilterHeaderLayout, HookShelfFilterHeaderLayout);
-        POST_HOOK("SSBookShelfFilterMixRowCollectionView", "layoutSubviews", "v16@0:8", OrigShelfFilterMixRowLayout, HookShelfFilterMixRowLayout);
-        POST_HOOK("SSBookShelfFilter541Cell", "layoutSubviews", "v16@0:8", OrigShelfFilter541CellLayout, HookShelfFilter541CellLayout);
-        POST_HOOK("SSBookHistorySubViewController", "loadCategoryView:", "v24@0:8d16", OrigShelfHistoryLoadCategory, HookShelfHistoryLoadCategory);
-        POST_HOOK("SSBookHistorySubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfHistoryVCDidLayout, HookShelfHistoryVCDidLayout);
-        POST_HOOK("SSBookHistorySubViewController", "categoryLayout", "v16@0:8", OrigShelfHistoryCategoryLayout, HookShelfHistoryCategoryLayout);
-        POST_HOOK("SSBookHistorySubViewController", "loadMaskView:", "v24@0:8d16", OrigShelfHistoryLoadMaskView, HookShelfHistoryLoadMaskView);
-        POST_HOOK("SSBookHistorySubViewController", "layoutCategoryRightButtons", "v16@0:8", OrigShelfHistoryLayoutRightButtons, HookShelfHistoryLayoutRightButtons);
-        POST_HOOK("SSBookHistorySubViewController", "viewWillAppear:", "v20@0:8B16", OrigShelfHistoryVCWillAppear, HookShelfHistoryVCWillAppear);
-        POST_HOOK("SSBookHistorySubViewController", "viewDidAppear:", "v20@0:8B16", OrigShelfHistoryVCDidAppear, HookShelfHistoryVCDidAppear);
-        POST_HOOK("SSBookHistorySubViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfHistoryCanSelect, HookShelfHistoryCanSelect);
         POST_HOOK("FQVShortVideoVPlayerControlView", "layoutSubviews", "v16@0:8", OrigVPlayerLayoutForSeriesPill, HookVPlayerLayoutForSeriesPill);
         POST_HOOK("FQVShortVideoVPlayerSeriesControlView", "layoutSubviews", "v16@0:8", OrigVPlayerSeriesLayoutForSeriesPill, HookVPlayerSeriesLayoutForSeriesPill);
         POST_HOOK("FQVShortVideoVPlayerControlView", "controlViewDidDisplay", "v16@0:8", OrigVPlayerControlDidDisplayForBalance, HookVPlayerControlDidDisplayForBalance);
@@ -36554,4 +38209,9 @@ static void FQXInstallPostGlassHooks(void) {
 
 #undef POST_HOOK
     });
+}
+
+static void FQXInstallPostGlassHooks(void) {
+    FQXInstallShelfPostGlassHooks();
+    FQXInstallDramaAndMinePostGlassHooks();
 }

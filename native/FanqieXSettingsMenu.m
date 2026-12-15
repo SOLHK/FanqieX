@@ -1140,10 +1140,36 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     return item;
 }
 
+static IMP gFQXOrigNavInitWithRootIMP = NULL;
+
+static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd, UIViewController *rootVC) {
+    if (rootVC && ![rootVC isKindOfClass:[FQXSettingsMenu class]]) {
+        const char *clsName = class_getName(object_getClass(rootVC));
+        if (clsName && strcmp(clsName, "FanqieAdBlockOptionsController") == 0) {
+            UIViewController *upgraded = [FQXSettingsMenu controllerForController:rootVC];
+            if (upgraded) {
+                rootVC = upgraded;
+            }
+        }
+    }
+    if (gFQXOrigNavInitWithRootIMP) {
+        return ((id (*)(id, SEL, id))gFQXOrigNavInitWithRootIMP)(self, _cmd, rootVC);
+    }
+    return self;
+}
+
 @implementation FQXSettingsMenu
 
++ (void)load {
+    FQXInstallInstanceHook([UINavigationController class],
+                           @selector(initWithRootViewController:),
+                           (IMP)FQXSettingsNavInitWithRootHook,
+                           &gFQXOrigNavInitWithRootIMP);
+}
+
 + (void)installOnController:(UIViewController *)owner router:(id)router ads:(UIViewController *)ads {
-    if (MenuForController(owner)) return;
+    if (![owner isKindOfClass:UIViewController.class] || MenuForController(owner)) return;
+    [owner loadViewIfNeeded];
     UITableView *legacy = Invoke(owner, @"tableView");
     if (!legacy) return;
     FQXSettingsMenu *menu = [[self alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -1163,7 +1189,10 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
         for (NSUInteger index = 1; index < group.subviews.count; ++index) AddView(menu, group.subviews[index], title);
     }
     // Keep native ad/glass controls and their original target/selection actions.
-    for (UITableViewController *page in @[(id)owner, (id)ads]) {
+    NSArray<UITableViewController *> *legacyPages = [ads isKindOfClass:UIViewController.class]
+        ? @[(id)owner, (id)ads]
+        : @[(id)owner];
+    for (UITableViewController *page in legacyPages) {
         [page loadViewIfNeeded];
         NSInteger sections = [page numberOfSectionsInTableView:page.tableView];
         for (NSInteger section = 0; section < sections; ++section) {
@@ -1497,7 +1526,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     // Release dead legacy flat header/footer containers so only active harvested controls remain in memory.
     legacy.tableHeaderView = nil;
     legacy.tableFooterView = nil;
-    UITableView *adsTable = Invoke(ads, @"tableView");
+    UITableView *adsTable = [ads isKindOfClass:UIViewController.class] ? Invoke(ads, @"tableView") : nil;
     if ([adsTable isKindOfClass:UITableView.class]) {
         adsTable.tableHeaderView = nil;
         adsTable.tableFooterView = nil;
@@ -1525,6 +1554,28 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
 
 + (UIViewController *)controllerForController:(UIViewController *)owner {
     FQXSettingsMenu *menu = MenuForController(owner);
+    if (!menu && [owner isKindOfClass:UIViewController.class]) {
+        [self installOnController:owner router:nil ads:nil];
+        menu = MenuForController(owner);
+        if (!menu) {
+            menu = [[self alloc] initWithStyle:UITableViewStyleInsetGrouped];
+            menu.catalog = [NSMutableArray array];
+            menu.settingsOwner = owner;
+            menu.path = @"";
+            [menu configureSearch];
+            [menu updateRows];
+            menu.title = owner.title ?: @"FanqieX";
+            NSString *version = FQXPluginVersion();
+            UIBarButtonItem *releaseNotes = SettingsHeaderItem(version, nil, menu, @selector(showReleaseNotes:));
+            releaseNotes.customView.accessibilityLabel = [@"插件版本 " stringByAppendingString:version];
+            releaseNotes.customView.accessibilityHint = @"展开本版更新";
+            UIBarButtonItem *minimize = SettingsHeaderItem(nil, DrawSettingsMinimizeIcon(), menu, @selector(dismissSettings:));
+            minimize.customView.accessibilityLabel = @"收起设置";
+            menu.navigationItem.leftBarButtonItem = releaseNotes;
+            menu.navigationItem.rightBarButtonItem = minimize;
+            objc_setAssociatedObject(owner, MenuKey, menu, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
     if (!menu) return owner;
     if (owner.parentViewController != menu) {
         // The original controller stays offscreen as a child. Its switches and

@@ -70,14 +70,16 @@ jobs:
             run_id="$(gh run list --workflow xcode27.yml --branch "$GITHUB_REF_NAME" --limit 30 --json databaseId,headSha,status,conclusion | jq -r --arg sha "$GITHUB_SHA" '.[] | select(.headSha == $sha and .status == "completed" and .conclusion == "success") | .databaseId' | head -n 1)"
             if [ -n "$run_id" ]; then
               gh run download "$run_id" --name "xcode27-build-$GITHUB_SHA" --dir build/xcode27-artifact
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.4.dylib
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.4.validation.json
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.4.composed.s
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.4.preextend
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.4.extension.bin
-              test -s build/xcode27-artifact/build/xcode27/xcode-build-report.json
-              test -s build/xcode27-artifact/build/xcode27/integrated/FanqieX-2.0.4.dylib
-              test -s build/xcode27-artifact/build/xcode27/integrated/book-export-build-report.json
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.dylib
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.validation.json
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.composed.s
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.preextend
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.extension.bin
+              test -s build/xcode27-artifact/build/xcode27/core-stage/xcode-build-report.json
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64/FanqieX-2.0.4-arm64.dylib
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64/book-export-build-report.json
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64e/FanqieX-2.0.4-arm64e.dylib
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64e/book-export-build-report.json
               test -s build/xcode27-artifact/build/xcode27/book-export-smoke.json
               exit 0
             fi
@@ -97,7 +99,7 @@ jobs:
           if [ "${GITHUB_REF:-}" = "refs/heads/test" ] && [ "$FULL_VERIFY_INPUT" != "true" ] && [[ "$COMMIT_MSG" != *"[full-ci]"* ]]; then
             fast_flag=(--fast)
           fi
-          python3 scripts/verify162.py --version 2.0.4 --output build/ci204 --xcode-candidate build/xcode27-artifact/build/xcode27/FanqieX-2.0.4.dylib "${fast_flag[@]}"
+          python3 scripts/verify162.py --version 2.0.4 --output build/ci204 --xcode-candidate build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.dylib "${fast_flag[@]}"
 
       - name: Upload verification reports and logs
         if: always()
@@ -110,23 +112,37 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Package the verified plugin
+      - name: Package separate arm64 and arm64e verified plugins
         if: success()
         run: |
           set -euo pipefail
-          # Rebuild the committed distribution from this run after verification.
+          # Rebuild the separate single-architecture distributions (never merged into a fat binary).
           rm -rf dist/2.0.4 verification/2.0.4
-          python3 scripts/package162.py --version 2.0.4 --verification-dir build/ci204 --export-dir build/xcode27-artifact/build/xcode27
+          python3 scripts/package162.py --version 2.0.4 --arch arm64 --verification-dir build/ci204 --export-dir build/xcode27-artifact/build/xcode27
+          python3 scripts/package162.py --version 2.0.4 --arch arm64e --verification-dir build/ci204 --export-dir build/xcode27-artifact/build/xcode27
 
-      - name: Upload the verified plugin
+      - name: Upload verified arm64 plugin package
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: FanqieX-2.0.4
+          name: FanqieX-2.0.4-arm64
           path: |
-            dist/2.0.4/FanqieX-2.0.4.dylib
-            dist/2.0.4/FanqieX-2.0.4.zip
-            dist/2.0.4/SHA256SUMS.txt
-            dist/2.0.4/VERIFICATION.json
+            dist/2.0.4/arm64/FanqieX-2.0.4-arm64.dylib
+            dist/2.0.4/arm64/FanqieX-2.0.4-arm64.zip
+            dist/2.0.4/arm64/SHA256SUMS.txt
+            dist/2.0.4/arm64/VERIFICATION.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload verified arm64e plugin package
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: FanqieX-2.0.4-arm64e
+          path: |
+            dist/2.0.4/arm64e/FanqieX-2.0.4-arm64e.dylib
+            dist/2.0.4/arm64e/FanqieX-2.0.4-arm64e.zip
+            dist/2.0.4/arm64e/SHA256SUMS.txt
+            dist/2.0.4/arm64e/VERIFICATION.json
           if-no-files-found: error
           retention-days: 30

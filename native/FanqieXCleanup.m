@@ -32,35 +32,45 @@ static void FQXMarkPostLaunchReady(void) {
     }
 }
 
+static void FQXSchedulePostLaunchAfterFirstFrame(NSTimeInterval breatherSeconds) {
+    static BOOL sFirstFrameArmed = NO;
+    os_unfair_lock_lock(&gFQXPostLaunchLock);
+    BOOL shouldArm = !gFQXPostLaunchReady && !sFirstFrameArmed;
+    if (shouldArm) sFirstFrameArmed = YES;
+    os_unfair_lock_unlock(&gFQXPostLaunchLock);
+    if (!shouldArm) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(0.05, breatherSeconds) * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        FQXMarkPostLaunchReady();
+    });
+}
+
 static void FQXEnsurePostLaunchArmed(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        void (^triggerAfterFirstFrame)(void) = ^{
-            // Yield one main RunLoop turn so CoreAnimation commits the first visible frame first.
-            dispatch_async(dispatch_get_main_queue(), ^{
-                FQXMarkPostLaunchReady();
-            });
-        };
-        [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidFinishLaunchingNotification
-                                                        object:nil
-                                                         queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(__unused NSNotification *note) {
-            triggerAfterFirstFrame();
-        }];
+        // Do NOT fire post-launch hook waves on DidFinishLaunching — that runs ~1.4s BEFORE
+        // firstPageDidAppear and stalls Bookshelf cold-launch layout. Instead, wait for
+        // +[FQXCleanup notifyFirstPageDidAppear] (with a 1.5s post-active safety fallback).
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
                                                         object:nil
                                                          queue:NSOperationQueue.mainQueue
                                                     usingBlock:^(__unused NSNotification *note) {
-            triggerAfterFirstFrame();
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                FQXMarkPostLaunchReady();
+            });
         }];
         // Bounded fallback if loaded after launch already completed (e.g. dynamic test harness).
         dispatch_async(dispatch_get_main_queue(), ^{
             UIApplication *app = UIApplication.sharedApplication;
             if (app && app.applicationState == UIApplicationStateActive && app.connectedScenes.count > 0) {
-                triggerAfterFirstFrame();
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.85 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    FQXMarkPostLaunchReady();
+                });
                 return;
             }
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.4 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 FQXMarkPostLaunchReady();
             });
@@ -2416,6 +2426,10 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
 #undef OPTION_ROW
 }
 
++ (void)notifyFirstPageDidAppear {
+    FQXSchedulePostLaunchAfterFirstFrame(0.12);
+}
+
 + (void)install {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -2509,10 +2523,12 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
         FQXInstallMotionAndAudioHooks();
         CFTimeInterval tEnd = CACurrentMediaTime();
 
-        // Phase 2 (first main runloop tick): Drama right-rail visibility & Mine tab hooks.
+        // Phase 2: Drama right-rail visibility & Mine tab hooks.
+        // When StartupTab is Bookshelf (3) or Bookstore (1), defer until post-first-frame so cold-start first paint stays unblocked.
         __block double phase2Ms = -1.0;
         __block double phase3Ms = -1.0;
-        dispatch_async(dispatch_get_main_queue(), ^{
+        NSInteger savedStartupTab = [NSUserDefaults.standardUserDefaults integerForKey:@"FanqieX.StartupTab.1"];
+        dispatch_block_t runPhase2 = ^{
             CFTimeInterval tp2 = CACurrentMediaTime();
             SHOW_RULE("SSMyUser621BaseViewController", "showShortcut", MineShortcutCard);
             SHOW_RULE("SSMyUser621ViewController", "shouldInsertUnlimited", MineRecommendations);
@@ -2532,7 +2548,12 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
             InstallDramaActionVisibility(@"SSShortVideoRightInteractionShareView", DramaShowShareKey);
             InstallDramaDanmakuUnlockHooks();
             phase2Ms = (CACurrentMediaTime() - tp2) * 1000.0;
-        });
+        };
+        if (savedStartupTab == 3 || savedStartupTab == 1) {
+            FQXSchedulePostLaunch(0.06, runPhase2);
+        } else {
+            dispatch_async(dispatch_get_main_queue(), runPhase2);
+        }
 
         // Phase 3 (true post-first-frame): Reader chapter-end, AutoRead & Audiobook hooks.
         FQXSchedulePostLaunch(0.45, ^{

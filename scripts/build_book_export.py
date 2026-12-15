@@ -35,6 +35,21 @@ VIDEO_EXPORT_FILES = ("native/FanqieXSettingsMenu.m", "native/FanqieXReleaseNote
                       "assets/naloia/favorite.svg", "assets/naloia/comment.svg", "assets/naloia/like.svg",
                       "assets/naloia/share.svg")
 FRAMEWORKS = ("Foundation", "UIKit", "CoreGraphics")
+SUPPORTED_ARCHS = ("arm64", "arm64e")
+FAT_MAGICS = (b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
+
+
+def canonical_install_name(install_name):
+    for arch in SUPPORTED_ARCHS:
+        suffix = f"-{arch}.dylib"
+        if install_name.startswith("@rpath/FanqieX-") and install_name.endswith(suffix):
+            return install_name[:-len(suffix)] + ".dylib"
+    return install_name
+
+
+def release_from_install_name(install_name):
+    canonical = canonical_install_name(install_name)
+    return canonical.removeprefix("@rpath/FanqieX-").removesuffix(".dylib")
 
 
 def integrated_release(core):
@@ -48,9 +63,10 @@ def integrated_release(core):
 
 
 def source_files(install_name):
-    if install_name in VIDEO_EXPORT_INSTALL_NAMES:
+    canonical = canonical_install_name(install_name)
+    if canonical in VIDEO_EXPORT_INSTALL_NAMES:
         return SOURCE_FILES + SETTINGS_FILES + VIDEO_EXPORT_FILES
-    return SOURCE_FILES + SETTINGS_FILES if install_name == SETTINGS_INSTALL_NAME else SOURCE_FILES
+    return SOURCE_FILES + SETTINGS_FILES if canonical == SETTINGS_INSTALL_NAME else SOURCE_FILES
 
 
 def source_manifest(install_name=INSTALL_NAME):
@@ -64,12 +80,22 @@ def command(arguments):
     return result.stdout.strip()
 
 
-def validate_binary(path, install_name=INSTALL_NAME):
+def validate_binary(path, install_name=INSTALL_NAME, arch="arm64"):
+    if arch not in SUPPORTED_ARCHS:
+        raise ValueError(f"Unsupported architecture: {arch}")
     sys.path.insert(0, str(ROOT / "repair162"))
     from macho_tools import macho_commands, sections, verify_signature
     data = path.read_bytes()
-    if struct.unpack_from("<4I", data)[:4] != (0xFEEDFACF, 0x100000C, 0, 6):
-        raise ValueError("Export companion must be an ARM64 Mach-O dylib")
+    if len(data) < 32 or bytes(data[:4]) in FAT_MAGICS:
+        raise ValueError("Export companion must be a standalone single-architecture Mach-O dylib, not a fat binary")
+    magic, cpu, subtype, filetype = struct.unpack_from("<4I", data)
+    if arch == "arm64":
+        if (magic, cpu, subtype, filetype) != (0xFEEDFACF, 0x100000C, 0, 6):
+            raise ValueError("Export companion must be a thin arm64 Mach-O dylib")
+    else:
+        if (magic != 0xFEEDFACF or cpu != 0x100000C or filetype != 6
+                or (subtype & 0x00FFFFFF) != 2 or not (subtype & 0x80000000)):
+            raise ValueError("Export companion must be a thin arm64e PAC Mach-O dylib")
     identity = []
     libraries = []
     uuids = []
@@ -86,36 +112,67 @@ def validate_binary(path, install_name=INSTALL_NAME):
         raise ValueError("Unexpected export companion install name")
     if any(not name.startswith(("/usr/lib/", "/System/Library/")) for name in libraries):
         raise ValueError("Export companion has a non-system dynamic dependency")
-    names = {section["name"] for section in sections(data)}
+    sec_list = list(sections(data))
+    names = {section["name"] for section in sec_list}
     if not {"__objc_classlist", "__objc_imageinfo", "__text"} <= names:
         raise ValueError("Export companion lacks linked Objective-C metadata")
+    if canonical_install_name(install_name) in VIDEO_EXPORT_INSTALL_NAMES:
+        if "__objc_nlclslist" not in names:
+            raise ValueError("Integrated FanqieX image lacks non-lazy Objective-C class list")
+        classname_sec = next((s for s in sec_list if s["name"] == "__objc_classname"), None)
+        classname_bytes = (data[classname_sec["offset"]:classname_sec["offset"] + classname_sec["size"]]
+                           if classname_sec else b"")
+        if b"FQXSettingsMenu\0" not in classname_bytes or b"FQXBookExportPlugin\0" not in classname_bytes:
+            raise ValueError("Integrated FanqieX image lacks FQXSettingsMenu or FQXBookExportPlugin")
     signature = verify_signature(data)
     if not signature["page_hashes_valid"]:
         raise ValueError("Export companion signature page hashes failed")
-    return {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data),
-            "install_name": install_name, "uuid": str(UUID(bytes=uuids[0])), "libraries": libraries,
-            "objc_metadata": True, "signature_page_hashes_valid": True}
+    return {"arch": arch, "cpusubtype": hex(subtype), "sha256": hashlib.sha256(data).hexdigest(),
+            "size_bytes": len(data), "install_name": install_name, "uuid": str(UUID(bytes=uuids[0])),
+            "libraries": libraries, "objc_metadata": True, "signature_page_hashes_valid": True}
 
 
-def validated_bundle(folder, expected_commit=None, *, expected_core_sha256=None, expected_version=None):
-    build = folder / "integrated" if expected_core_sha256 else folder
+def validated_bundle(folder, expected_commit=None, *, expected_core_sha256=None, expected_version=None, arch=None):
+    if arch is not None and arch not in SUPPORTED_ARCHS:
+        raise ValueError(f"Unsupported requested bundle architecture: {arch}")
+    target_arch = arch or "arm64"
+    if expected_core_sha256:
+        if arch:
+            arch_dir = folder / f"integrated-{arch}"
+            build = arch_dir if arch_dir.is_dir() or arch != "arm64" else folder / "integrated"
+        else:
+            build = folder / "integrated"
+    else:
+        build = folder
     if expected_core_sha256 and expected_version not in INTEGRATED_RELEASES.values():
         raise ValueError("Expected a supported integrated FanqieX release")
-    install = f"@rpath/FanqieX-{expected_version}.dylib" if expected_core_sha256 else INSTALL_NAME
+    if expected_core_sha256:
+        suffixed = f"@rpath/FanqieX-{expected_version}-{target_arch}.dylib"
+        if arch and (build / suffixed.rsplit("/", 1)[-1]).is_file():
+            install = suffixed
+        elif arch == "arm64e":
+            install = suffixed
+        else:
+            install = f"@rpath/FanqieX-{expected_version}.dylib"
+    else:
+        install = INSTALL_NAME
     report = json.loads((build / "book-export-build-report.json").read_text(encoding="utf-8"))
     binary = build / install.rsplit("/", 1)[-1]
     if not report.get("passed") or not report.get("two_builds_identical"):
         raise ValueError("Export companion lacks a successful reproducible build")
+    if report.get("arch", "arm64") != target_arch:
+        raise ValueError("Export companion architecture does not match requested architecture")
     if expected_commit and report.get("github_sha") != expected_commit:
         raise ValueError("Export companion belongs to a different source commit")
     if report.get("source_sha256") != source_manifest(install):
         raise ValueError("Export companion sources differ from the current checkout")
-    validation = validate_binary(binary, install)
+    validation = validate_binary(binary, install, arch=target_arch)
     if report.get("binary") != validation:
         raise ValueError("Export companion differs from its build report")
     if expected_core_sha256:
         combined = report.get("combined_image", {})
         if (not combined.get("passed") or combined.get("version") != expected_version
+                or combined.get("arch", "arm64") != target_arch
                 or combined.get("core_input_sha256") != expected_core_sha256
                 or combined.get("sha256") != validation["sha256"]):
             raise ValueError("Combined export image does not contain the verified FanqieX core")
@@ -137,7 +194,10 @@ def validated_bundle(folder, expected_commit=None, *, expected_core_sha256=None,
     return binary, report
 
 
-def build(output, sdk, link_sdk, compiler, linker, sdk_version, install_name=INSTALL_NAME):
+def build(output, sdk, link_sdk, compiler, linker, sdk_version, install_name=INSTALL_NAME, arch="arm64"):
+    if arch not in SUPPORTED_ARCHS:
+        raise ValueError(f"Unsupported architecture: {arch}")
+    canonical = canonical_install_name(install_name)
     objects = []
     for name in source_files(install_name):
         extension = Path(name).suffix
@@ -146,14 +206,14 @@ def build(output, sdk, link_sdk, compiler, linker, sdk_version, install_name=INS
         target = output / (Path(name).stem + ".o")
         flags = ("-fobjc-arc", "-fblocks") if extension == ".m" else ("-std=c11",)
         if name == "native/FanqieXDiagnosticsHub.m":
-            version = install_name.removeprefix("@rpath/FanqieX-").removesuffix(".dylib")
+            version = release_from_install_name(install_name)
             flags += (f'-DFQX_BUILD_VERSION="{version}"',)
-        command([*compiler, "-target", "arm64-apple-ios15.0.1", "-isysroot", sdk,
+        command([*compiler, "-target", f"{arch}-apple-ios15.0.1", "-isysroot", sdk,
                  *flags, "-fvisibility=hidden",
                  "-Wall", "-Wextra", "-Werror", "-Oz", "-c", ROOT / name, "-o", target])
         objects.append(target)
     binary = output / install_name.rsplit("/", 1)[-1]
-    arguments = [*linker, "-dylib", "-arch", "arm64", "-x", "-platform_version", "ios", "15.0.1",
+    arguments = [*linker, "-dylib", "-arch", arch, "-x", "-platform_version", "ios", "15.0.1",
                  sdk_version, "-syslibroot", link_sdk, "-install_name", install_name,
                  "-adhoc_codesign", "-o", binary, *objects]
     if platform.system() == "Darwin":
@@ -161,15 +221,15 @@ def build(output, sdk, link_sdk, compiler, linker, sdk_version, install_name=INS
         # slot whose order can vary between links. Small stubs reuse the normal
         # message-send stub, keeping the two-build byte comparison meaningful.
         arguments.append("-objc_stubs_small")
-    if install_name != INSTALL_NAME:
+    if canonical != INSTALL_NAME:
         reserve = output / "unwind-reserve.bin"
         reserve.write_bytes(bytes(0x8000))
         arguments.extend(("-headerpad", "0x2000", "-sectcreate", "__TEXT", "__fq_unwind", reserve))
     for name in FRAMEWORKS:
         arguments.extend(("-framework", name))
-    if install_name == SETTINGS_INSTALL_NAME or install_name in VIDEO_EXPORT_INSTALL_NAMES:
+    if canonical == SETTINGS_INSTALL_NAME or canonical in VIDEO_EXPORT_INSTALL_NAMES:
         arguments.extend(("-framework", "CoreFoundation", "-framework", "UniformTypeIdentifiers", "-lz"))
-    if install_name in VIDEO_EXPORT_INSTALL_NAMES:
+    if canonical in VIDEO_EXPORT_INSTALL_NAMES:
         arguments.extend(("-framework", "AVFoundation", "-framework", "QuartzCore"))
     command([*arguments, "-lobjc", "-lSystem"])
     return binary
@@ -178,6 +238,10 @@ def build(output, sdk, link_sdk, compiler, linker, sdk_version, install_name=INS
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "build/xcode27")
+    parser.add_argument("--arch", choices=SUPPORTED_ARCHS, default="arm64",
+                        help="Build a standalone single-architecture Mach-O dylib (arm64 or arm64e)")
+    parser.add_argument("--arch-suffix", action="store_true",
+                        help="Suffix integrated output filename and install_name with -<arch>")
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--link-sdk", type=Path,
                         help="Resolved SDK linker stubs for a Windows SDK checkout")
@@ -187,7 +251,7 @@ def main():
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    report = {"passed": False, "github_sha": os.environ.get("GITHUB_SHA"),
+    report = {"passed": False, "arch": args.arch, "github_sha": os.environ.get("GITHUB_SHA"),
               "device_tested": False, "platform": platform.platform()}
     try:
         if platform.system() == "Darwin":
@@ -209,16 +273,18 @@ def main():
         if args.core:
             core = args.core.read_bytes()
             version = integrated_release(core)
-            install_name = f"@rpath/FanqieX-{version}.dylib"
+            use_suffix = args.arch_suffix or args.arch == "arm64e"
+            suffix = f"-{args.arch}" if use_suffix else ""
+            install_name = f"@rpath/FanqieX-{version}{suffix}.dylib"
             build_dir = output / "export-link"
             build_dir.mkdir(exist_ok=True)
         else:
             install_name, build_dir = INSTALL_NAME, output
         sources = source_manifest(install_name)
-        binary = build(build_dir, sdk, args.link_sdk or sdk, compiler, linker, sdk_version, install_name)
+        binary = build(build_dir, sdk, args.link_sdk or sdk, compiler, linker, sdk_version, install_name, arch=args.arch)
         rebuilt_dir = output / "export-rebuild"
         rebuilt_dir.mkdir(exist_ok=True)
-        rebuilt = build(rebuilt_dir, sdk, args.link_sdk or sdk, compiler, linker, sdk_version, install_name)
+        rebuilt = build(rebuilt_dir, sdk, args.link_sdk or sdk, compiler, linker, sdk_version, install_name, arch=args.arch)
         if binary.read_bytes() != rebuilt.read_bytes():
             raise ValueError("Two export companion builds produced different bytes")
         if source_manifest(install_name) != sources:
@@ -248,7 +314,7 @@ def main():
             binary = output / binary.name
             binary.write_bytes(merged)
             report["combined_image"] = verification
-        report.update(binary=validate_binary(binary, install_name),
+        report.update(binary=validate_binary(binary, install_name, arch=args.arch),
                       source_sha256=sources, two_builds_identical=True, passed=True)
         return 0
     except Exception as error:

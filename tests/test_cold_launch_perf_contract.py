@@ -50,9 +50,11 @@ class ColdLaunchPerfContractTests(unittest.TestCase):
         self.assertNotIn("InstallAudioBookSyncAndRemoteHooks();", before_defer)
         self.assertNotIn("InstallDeferredShortVideoAdGates();", before_defer)
 
-    def test_post_launch_scheduler_anchored_on_app_launch_not_dyld_timer(self) -> None:
+    def test_post_launch_scheduler_anchored_on_first_frame_not_premature_did_finish_launching(self) -> None:
         self.assertIn("void FQXSchedulePostLaunch(", self.cleanup)
-        self.assertIn("UIApplicationDidFinishLaunchingNotification", self.cleanup)
+        self.assertIn("notifyFirstPageDidAppear", self.cleanup)
+        self.assertIn("UIApplicationDidBecomeActiveNotification", self.cleanup)
+        self.assertNotIn("UIApplicationDidFinishLaunchingNotification", self.cleanup)
         self.assertIn("FQXSchedulePostLaunch(0.45", self.cleanup)
         self.assertIn("FQXSchedulePostLaunch(15.0", self.cleanup)
         # Non-aggressive background cleanup must avoid copying full host NSUserDefaults dictionaryRepresentation

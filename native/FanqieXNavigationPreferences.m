@@ -15,10 +15,17 @@ typedef NS_ENUM(NSInteger, StartupPage) {
 static int (*NativeLandingType)(id, SEL);
 static BOOL (*NativeLandingLast)(id, SEL);
 static void (*NativeSelectType)(id, SEL, int, id, id, BOOL);
+static void (*NativeSetViewControllersAnimated)(id, SEL, NSArray *, BOOL);
+static void (*NativeSetSelectedViewController)(id, SEL, UIViewController *);
+static void (*NativeTabViewDidAppear)(id, SEL, BOOL);
 static NSArray *(*NativeBookstoreModels)(id, SEL);
 static NSUInteger (*NativeBookstoreIndex)(id, SEL);
 static NSSet<NSString *> *ActiveHiddenCategories;
 static __weak UITabBarController *CurrentTabs;
+static const char ColdStartTabPreselectedKey = 0;
+static __unsafe_unretained UITabBarController *ColdStartRedirectTabs = nil;
+static __unsafe_unretained UIViewController *ColdStartRedirectFromVC = nil;
+static __unsafe_unretained UIViewController *ColdStartRedirectToVC = nil;
 
 static BOOL HasHostMethod(Class cls, SEL selector, const char *encoding) {
     Method method = class_getInstanceMethod(cls, selector);
@@ -116,6 +123,57 @@ static void StartupSelectType(id tabs, SEL selector, int type, id source, id par
         }
     }
     NativeSelectType(tabs, selector, type, source, params, coldStart);
+}
+
+static void StartupSetSelectedViewController(UITabBarController *tabs, SEL selector, UIViewController *vc) {
+    if (tabs == ColdStartRedirectTabs && vc && vc == ColdStartRedirectFromVC && ColdStartRedirectToVC) {
+        vc = ColdStartRedirectToVC;
+    }
+    if (NativeSetSelectedViewController) {
+        NativeSetSelectedViewController(tabs, selector, vc);
+    }
+}
+
+static void StartupSetViewControllersAnimated(UITabBarController *tabs, SEL selector, NSArray *vcs, BOOL animated) {
+    CurrentTabs = tabs;
+    NSUInteger targetIdx = NSNotFound;
+    if ([vcs isKindOfClass:NSArray.class] && vcs.count > 1 &&
+        !objc_getAssociatedObject(tabs, &ColdStartTabPreselectedKey)) {
+        objc_setAssociatedObject(tabs, &ColdStartTabPreselectedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        NSArray *types = HostObject(tabs, @selector(typeArray));
+        int choice = ChosenHostType(types);
+        if (choice >= 0 && [types isKindOfClass:NSArray.class]) {
+            NSUInteger idx = [types indexOfObject:@(choice)];
+            if (idx != NSNotFound && idx > 0 && idx < vcs.count) {
+                targetIdx = idx;
+            }
+        }
+    }
+    if (targetIdx != NSNotFound && NativeSetSelectedViewController) {
+        ColdStartRedirectTabs = tabs;
+        ColdStartRedirectFromVC = vcs.firstObject;
+        ColdStartRedirectToVC = vcs[targetIdx];
+        NativeSetViewControllersAnimated(tabs, selector, vcs, animated);
+        ColdStartRedirectTabs = nil;
+        ColdStartRedirectFromVC = nil;
+        ColdStartRedirectToVC = nil;
+        if (tabs.selectedIndex != targetIdx && targetIdx < tabs.viewControllers.count) {
+            [UIView performWithoutAnimation:^{
+                tabs.selectedIndex = targetIdx;
+            }];
+        }
+        return;
+    }
+    NativeSetViewControllersAnimated(tabs, selector, vcs, animated);
+}
+
+static void StartupTabViewDidAppear(UITabBarController *tabs, SEL selector, BOOL animated) {
+    if (NativeTabViewDidAppear) NativeTabViewDidAppear(tabs, selector, animated);
+    Class cleanupCls = objc_lookUpClass("FQXCleanup");
+    SEL readySel = sel_registerName("notifyFirstPageDidAppear");
+    if (cleanupCls && [cleanupCls respondsToSelector:readySel]) {
+        ((void (*)(id, SEL))objc_msgSend)(cleanupCls, readySel);
+    }
 }
 
 static NSArray *BookstoreProjection(NSArray *models, BOOL rememberTitles) {
@@ -257,6 +315,17 @@ static NSUInteger BookstoreSelectedIndex(id manager, SEL selector) {
         SEL selection = @selector(setCurrentSelectType:enterFrom:params:isFirstEnterTabAfterColdStart:);
         if (HasHostMethod(tabs, selection, "v40@0:8i16@20@28B36")) {
             NativeSelectType = (void *)ReplaceHostMethod(tabs, selection, (IMP)StartupSelectType);
+        }
+        if (HasHostMethod(tabs, @selector(setSelectedViewController:), "v24@0:8@16") &&
+            HasHostMethod(tabs, @selector(setViewControllers:animated:), "v28@0:8@16B24")) {
+            NativeSetSelectedViewController = (void *)ReplaceHostMethod(tabs, @selector(setSelectedViewController:),
+                                                                        (IMP)StartupSetSelectedViewController);
+            NativeSetViewControllersAnimated = (void *)ReplaceHostMethod(tabs, @selector(setViewControllers:animated:),
+                                                                         (IMP)StartupSetViewControllersAnimated);
+        }
+        if (HasHostMethod(tabs, @selector(viewDidAppear:), "v20@0:8B16")) {
+            NativeTabViewDidAppear = (void *)ReplaceHostMethod(tabs, @selector(viewDidAppear:),
+                                                               (IMP)StartupTabViewDidAppear);
         }
         Class bookstore = objc_lookUpClass("SSBookStoreManager");
         if (HasHostMethod(bookstore, @selector(models), "@16@0:8") &&
