@@ -1161,10 +1161,12 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
 @implementation FQXSettingsMenu
 
 + (void)load {
-    FQXInstallInstanceHook([UINavigationController class],
-                           @selector(initWithRootViewController:),
-                           (IMP)FQXSettingsNavInitWithRootHook,
-                           &gFQXOrigNavInitWithRootIMP);
+    FQXInstallOwnedHook([UINavigationController class],
+                        @selector(initWithRootViewController:),
+                        NO,
+                        "@24@0:8@16",
+                        (IMP)FQXSettingsNavInitWithRootHook,
+                        &gFQXOrigNavInitWithRootIMP);
 }
 
 + (void)installOnController:(UIViewController *)owner router:(id)router ads:(UIViewController *)ads {
