@@ -421,9 +421,9 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
         return;
     }
 
-    [UIView animateWithDuration:0.28
+    [UIView animateWithDuration:0.32
                           delay:0.0
-         usingSpringWithDamping:0.78
+         usingSpringWithDamping:0.72
           initialSpringVelocity:0.35
                         options:(UIViewAnimationOptionBeginFromCurrentState |
                                  UIViewAnimationOptionAllowUserInteraction)
@@ -571,16 +571,15 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
     }
     if (UIAccessibilityIsReduceMotionEnabled()) return;
     CGFloat base = self.feedGlyphScale > 0.0 ? self.feedGlyphScale : 1.0;
-    [UIView animateWithDuration:0.11
+    [UIView animateWithDuration:0.14
                           delay:0.0
-         usingSpringWithDamping:0.88
-          initialSpringVelocity:0.30
                         options:(UIViewAnimationOptionBeginFromCurrentState |
-                                 UIViewAnimationOptionAllowUserInteraction)
+                                 UIViewAnimationOptionAllowUserInteraction |
+                                 UIViewAnimationOptionCurveEaseOut)
                      animations:^{
-        self.contentScaleHost.transform = CGAffineTransformMakeScale(0.89 * base, 0.89 * base);
+        self.contentScaleHost.transform = CGAffineTransformMakeScale(0.88 * base, 0.88 * base);
         if (self.moduleSelected) {
-            self.selectionLens.transform = CGAffineTransformMakeScale(0.93, 0.93);
+            self.selectionLens.transform = CGAffineTransformMakeScale(0.92, 0.92);
         }
     } completion:nil];
 }
@@ -591,10 +590,10 @@ static void FQXApplyCapsuleCornerToGlass(UIView *view) {
         self.contentScaleHost.transform = CGAffineTransformMakeScale(base, base);
         return;
     }
-    [UIView animateWithDuration:0.30
+    [UIView animateWithDuration:0.42
                           delay:0.0
-         usingSpringWithDamping:0.72
-          initialSpringVelocity:0.45
+         usingSpringWithDamping:0.54
+          initialSpringVelocity:0.65
                         options:(UIViewAnimationOptionBeginFromCurrentState |
                                  UIViewAnimationOptionAllowUserInteraction)
                      animations:^{

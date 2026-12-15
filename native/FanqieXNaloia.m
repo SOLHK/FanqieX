@@ -1,9 +1,7 @@
 #import "FanqieXNaloia.h"
 #import <QuartzCore/QuartzCore.h>
-#import <objc/message.h>
 #import <objc/runtime.h>
 #import <math.h>
-#include <stdatomic.h>
 #import "FanqieXNaloiaPaths.inc"
 #import "FanqieXNaloiaScan.h"
 #import "FQXLayoutAndSheetPolicy.h"
@@ -164,45 +162,6 @@ static NSValue *Motion(CGFloat x, CGFloat y, CGFloat sx, CGFloat sy, CGFloat ang
     return [NSValue valueWithCATransform3D:Pose(x, y, sx, sy, angle)];
 }
 
-static BOOL SupportsHighRefresh(void) {
-    static BOOL supports = NO;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        UIScreen *screen = UIScreen.mainScreen;
-        supports = (screen && screen.maximumFramesPerSecond > 60);
-    });
-    return supports;
-}
-
-static void ConfigureHighRefreshAnimation(CAAnimation *animation) {
-    if (!animation) return;
-    static dispatch_once_t once;
-    static SEL setReasonSel = NULL;
-    static void (*setReasonImp)(id, SEL, uint32_t) = NULL;
-    dispatch_once(&once, ^{
-        setReasonSel = sel_registerName("setHighFrameRateReason:");
-        Class cls = CAAnimation.class;
-        if (cls && [cls instancesRespondToSelector:setReasonSel]) {
-            Method sm = class_getInstanceMethod(cls, setReasonSel);
-            if (sm) {
-                char argType[32] = {0};
-                method_getArgumentType(sm, 2, argType, sizeof(argType));
-                if (argType[0] && strchr("IiQqLl", argType[0])) {
-                    setReasonImp = (void (*)(id, SEL, uint32_t))method_getImplementation(sm);
-                }
-            }
-        }
-    });
-    static const uint32_t kNaloiaHighFrameRateReason = (3u << 16) | 1u;
-    BOOL hfr = SupportsHighRefresh();
-    if (hfr && setReasonImp) {
-        setReasonImp(animation, setReasonSel, kNaloiaHighFrameRateReason);
-    }
-    if ([animation respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
-        animation.preferredFrameRateRange = CAFrameRateRangeMake(80.0f, 120.0f, 120.0f);
-    }
-}
-
 static void AnimateShape(CALayer *layer, NSArray<NSValue *> *poses, NSArray<NSNumber *> *times,
                          CFTimeInterval duration) {
     CALayer *shown = layer.presentationLayer ?: layer;
@@ -215,7 +174,6 @@ static void AnimateShape(CALayer *layer, NSArray<NSValue *> *poses, NSArray<NSNu
     for (NSUInteger i = 0; i < poses.count; i++) [curves addObject:ease];
     animation.timingFunctions = curves;
     animation.duration = duration;
-    ConfigureHighRefreshAnimation(animation);
     [layer addAnimation:animation forKey:MovementKey];
 }
 
@@ -244,13 +202,6 @@ static void AnimateShape(CALayer *layer, NSArray<NSValue *> *poses, NSArray<NSNu
 - (void)finishMotion;
 @end
 
-static _Atomic uint32_t gNaloiaScaleDirty = 1;
-static CGFloat gCachedNaloiaScaleFactor = 1.0;
-
-static void InvalidateNaloiaScaleCache(void) {
-    atomic_store_explicit(&gNaloiaScaleDirty, 1u, memory_order_release);
-}
-
 static NSHashTable<UIView *> *Owners(void) {
     static NSHashTable<UIView *> *owners;
     static dispatch_once_t once;
@@ -267,10 +218,6 @@ static NSHashTable<UIView *> *Owners(void) {
             queue:NSOperationQueue.mainQueue usingBlock:finish];
         [center addObserverForName:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil
             queue:NSOperationQueue.mainQueue usingBlock:finish];
-        [center addObserverForName:NSUserDefaultsDidChangeNotification object:nil
-            queue:nil usingBlock:^(__unused NSNotification *note) {
-                InvalidateNaloiaScaleCache();
-            }];
     });
     return owners;
 }
@@ -358,10 +305,6 @@ static UIImage *ClearImageMatching(UIImage *source) {
 }
 
 static CGFloat CurrentNaloiaScaleFactor(void) {
-    Owners();
-    if (NSThread.isMainThread && atomic_load_explicit(&gNaloiaScaleDirty, memory_order_acquire) == 0u) {
-        return gCachedNaloiaScaleFactor;
-    }
     NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
     id diaPctObj = [ud objectForKey:@"FanqieX.DramaActionScalePercent.1"];
     double rawDia = (double)FQXDramaActionDiameterDefault;
@@ -382,12 +325,7 @@ static CGFloat CurrentNaloiaScaleFactor(void) {
     id propObj = [ud objectForKey:@"FanqieX.DramaActionProportionalScale.1"];
     int prop = [propObj respondsToSelector:@selector(boolValue)] ? ([propObj boolValue] ? 1 : 0) : 1;
     FQXDramaActionScalePlan plan = FQXComputeDramaActionScalePlan(rawDia, rawOut, prop);
-    CGFloat factor = (CGFloat)plan.naloiaCanvasScale;
-    if (NSThread.isMainThread) {
-        gCachedNaloiaScaleFactor = factor;
-        atomic_store_explicit(&gNaloiaScaleDirty, 0u, memory_order_release);
-    }
-    return factor;
+    return (CGFloat)plan.naloiaCanvasScale;
 }
 
 - (void)layoutArtwork {
@@ -434,7 +372,6 @@ static CGFloat CurrentNaloiaScaleFactor(void) {
             tint.toValue = (__bridge id)color.CGColor;
             tint.duration = duration;
             tint.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-            ConfigureHighRefreshAnimation(tint);
             [part addAnimation:tint forKey:ColorKey];
         } else {
             [part removeAnimationForKey:ColorKey];
@@ -461,8 +398,8 @@ static CGFloat CurrentNaloiaScaleFactor(void) {
     CFTimeInterval duration = selected ? 1.15 : .65;
     CAShapeLayer *visible = (CAShapeLayer *)self.cutout.presentationLayer;
     CGPathRef inFlight = [self.cutout animationForKey:ScanKey] ? visible.path : NULL;
-    const NSUInteger steps = SupportsHighRefresh() ? (selected ? 68 : 40) : (selected ? 42 : 24);
-    NSMutableArray *frames = [NSMutableArray arrayWithCapacity:steps + 1];
+    NSMutableArray *frames = [NSMutableArray arrayWithCapacity:43];
+    const NSUInteger steps = selected ? 42 : 24;
     for (NSUInteger i = 0; i <= steps; i++) {
         if (i == 0 && inFlight) {
             [frames addObject:(__bridge id)inFlight];
@@ -475,7 +412,6 @@ static CGFloat CurrentNaloiaScaleFactor(void) {
     scan.duration = duration;
     scan.values = frames;
     scan.calculationMode = kCAAnimationLinear;
-    ConfigureHighRefreshAnimation(scan);
     // During motion restrict the advancing cutout to the heart. Restore the
     // exact compound SVG silhouette at rest, including its central notch.
     NSUInteger generation = ++self.scanGeneration;
@@ -591,7 +527,6 @@ static CGFloat CurrentNaloiaScaleFactor(void) {
 }
 
 + (void)refreshArtworkScale {
-    InvalidateNaloiaScaleCache();
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (UIView *owner in Owners().allObjects) {
