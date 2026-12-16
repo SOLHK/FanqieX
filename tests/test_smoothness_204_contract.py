@@ -38,12 +38,12 @@ from merge_book_export import (
 )
 
 
-def _make_core_204_from_baseline() -> bytes:
+def _make_core_205_from_baseline() -> bytes:
     raw = bytearray((ROOT / "baseline" / "FanqieAdBlock-1.5.8.dylib").read_bytes())
-    struct.pack_into("<I", raw, 0x818, 0x20400)
+    struct.pack_into("<I", raw, 0x818, 0x20500)
     cmds = commands(raw)
     id_cmd = next(c for c in cmds if c["cmd"] == LC_ID_DYLIB)
-    enc = b"@rpath/FanqieX-2.0.4.dylib\0"
+    enc = b"@rpath/FanqieX-2.0.5.dylib\0"
     rc = bytearray(id_cmd["raw"])
     rc[24:] = enc.ljust(len(rc) - 24, b"\0")
     raw[id_cmd["offset"]:id_cmd["offset"] + len(rc)] = rc
@@ -64,7 +64,7 @@ def _make_synthetic_export(arch: str = "arm64", ptr_format: int | None = None,
     if ptr_format is None:
         ptr_format = 12 if is_arm64e else 6
     subtype = 0x80000002 if is_arm64e else 0
-    install = f"@rpath/FanqieX-2.0.4-{arch}.dylib"
+    install = f"@rpath/FanqieX-2.0.5-{arch}.dylib"
     img = bytearray(0x18000)
 
     struct.pack_into("<II", img, 0x2000, 0xD65F03C0, 0xD65F03C0)
@@ -210,9 +210,10 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.verify_yml = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
         self.xcode_yml = (ROOT / ".github" / "workflows" / "xcode27.yml").read_text(encoding="utf-8")
 
-    def test_release_204_identity_and_docs(self) -> None:
-        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.0.4")
+    def test_release_205_identity_and_docs(self) -> None:
+        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.0.5")
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.4.md").is_file())
+        self.assertTrue((ROOT / "docs" / "REPAIR_2.0.5.md").is_file())
         self.assertIn("--fast", self.verify_py)
         self.assertIn("fast_flag=(--fast)", self.verify_yml)
 
@@ -332,13 +333,54 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("--arch arm64e --arch-suffix", self.xcode_yml)
         self.assertNotIn("lipo", self.xcode_yml)
         self.assertNotIn("lipo", self.verify_yml)
-        self.assertIn("name: FanqieX-2.0.4-arm64", self.verify_yml)
-        self.assertIn("name: FanqieX-2.0.4-arm64e", self.verify_yml)
+        self.assertIn("name: FanqieX-2.0.5-arm64", self.verify_yml)
+        self.assertIn("name: FanqieX-2.0.5-arm64e", self.verify_yml)
         self.assertIn("--arch arm64", self.verify_yml)
         self.assertIn("--arch arm64e", self.verify_yml)
 
+    def test_v205_fanqie_749_ui_and_dock_touch_contracts(self) -> None:
+        for token in (
+            # Fig 1: Shelf top-right connected 76x36 dual-button Liquid Glass bar + 7.4.9 '筛选 v' capsule fit
+            "FQXStyleShelfTopRightButtonGroup",
+            "FQXEnsureConnectedPillDivider",
+            "FQXSuppressForeignGlassInControl",
+            "FQXStyleSingleShelfFilterActionButton",
+            "FQXStyleShelfFilterActionButtonsInHeader",
+            "FQReaderSaaSBaseButton",
+            "updateFilterShow:",
+            "configFullGenreSelectedModel:categoryOrder:",
+            "configOptionModel:filterOption:",
+            # Fig 2: History [短篇][漫画][话题] left-alignment with [书架]
+            "FQXDisableCategoryCenteringIfSupported",
+            "setAverageCellSpacingEnabled:",
+            "FQXInstallHistoryLeftCVHookIfNeeded",
+            # Fig 3: Favorites [全部][短剧][漫剧] Liquid Glass + AutoLayout-proof [编辑] alignment
+            "FQXInstallFavoritesStripCVHookIfNeeded",
+            "FQXCollectDirectFilterPillsInStrip",
+            # Fig 4: Reader '听' floating speech button optical ink-rect scaling & centering
+            "FQXMeasureImageNormalizedInkRect",
+            "FQXOpticallyPlaceButtonGlyph",
+            "FQXSyncReaderSpeechButtonGlassAndGlyph",
+            "FQXSyncReaderFloatingCommonButtonGlass",
+            "FQReaderSaaSReaderSpeechButton",
+            "SSReaderFloatingCommonButton",
+            "readerInsertedViewBackgroundConfigChange:",
+            # Fig 5: Bottom Dock '我的' tap passthrough prevention on iOS 27.4 / Fanqie 7.4.9
+            "FQXInteractiveDockRectInBar",
+        ):
+            with self.subTest(v205_token=token):
+                self.assertIn(token, self.motion)
+
+        # Ensure deprecated UIGraphicsPushContext is not used (Xcode 27 -Werror safety)
+        self.assertNotIn("UIGraphicsPushContext", self.motion)
+
+        # Ensure HookSSTabBarHitTest claims touches inside Dock capsule when UITabBar hitTest returns nil
+        hit_hook = self.motion[self.motion.index("HookSSTabBarHitTest("):]
+        hit_hook = hit_hook[:hit_hook.index("\n}\n")]
+        self.assertIn("hit = dock;", hit_hook)
+
     def test_separate_arm64_and_arm64e_macho_merge_pac_bridge_and_fat_rejection(self) -> None:
-        core = _make_core_204_from_baseline()
+        core = _make_core_205_from_baseline()
         exp_arm64 = _make_synthetic_export("arm64", ptr_format=6, include_settings_menu=True)
         exp_arm64e = _make_synthetic_export("arm64e", ptr_format=12, include_settings_menu=True)
 
@@ -371,26 +413,26 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertEqual(cf_isa_word & ~((0x7FF << 51) | 0xFFFFFF), CFSTRING_ISA_AUTH_BITS)
 
         with tempfile.TemporaryDirectory() as td:
-            p64 = Path(td) / "FanqieX-2.0.4-arm64.dylib"
-            p64e = Path(td) / "FanqieX-2.0.4-arm64e.dylib"
+            p64 = Path(td) / "FanqieX-2.0.5-arm64.dylib"
+            p64e = Path(td) / "FanqieX-2.0.5-arm64e.dylib"
             p64.write_bytes(merged_64)
             p64e.write_bytes(merged_64e)
-            v64 = validate_binary(p64, "@rpath/FanqieX-2.0.4-arm64.dylib", arch="arm64")
-            v64e = validate_binary(p64e, "@rpath/FanqieX-2.0.4-arm64e.dylib", arch="arm64e")
+            v64 = validate_binary(p64, "@rpath/FanqieX-2.0.5-arm64.dylib", arch="arm64")
+            v64e = validate_binary(p64e, "@rpath/FanqieX-2.0.5-arm64e.dylib", arch="arm64e")
             self.assertEqual(v64["arch"], "arm64")
             self.assertEqual(v64e["arch"], "arm64e")
             # Cross-architecture mismatch must be rejected
             with self.assertRaises(ValueError):
-                validate_binary(p64, "@rpath/FanqieX-2.0.4-arm64.dylib", arch="arm64e")
+                validate_binary(p64, "@rpath/FanqieX-2.0.5-arm64.dylib", arch="arm64e")
             with self.assertRaises(ValueError):
-                validate_binary(p64e, "@rpath/FanqieX-2.0.4-arm64e.dylib", arch="arm64")
+                validate_binary(p64e, "@rpath/FanqieX-2.0.5-arm64e.dylib", arch="arm64")
 
         # Fat / universal binary header must be rejected
         fat_fake = b"\xca\xfe\xba\xbe" + bytes(64)
         with self.assertRaises(ValueError):
             merge(core, fat_fake)
 
-        # Export missing FQXSettingsMenu must be rejected for 2.0.4
+        # Export missing FQXSettingsMenu must be rejected for 2.0.5
         exp_no_menu = _make_synthetic_export("arm64", ptr_format=6, include_settings_menu=False)
         with self.assertRaises(ValueError):
             merge(core, exp_no_menu)
