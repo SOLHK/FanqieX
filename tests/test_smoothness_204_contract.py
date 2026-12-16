@@ -456,6 +456,24 @@ class Smoothness204ContractTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertEqual(unused, [], f"Unused static functions in {name}: {unused}")
 
+            # Verify no static C function is invoked before its first static declaration/definition
+            first_decl: dict[str, int] = {}
+            lines = text.splitlines()
+            for idx, line in enumerate(lines, 1):
+                m = re.match(r"^static\s+(?:inline\s+)?[A-Za-z0-9_<>*\s]+?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", line)
+                if m and m.group(1) not in first_decl:
+                    first_decl[m.group(1)] = idx
+            undeclared_calls = []
+            for idx, line in enumerate(lines, 1):
+                if line.lstrip().startswith("//"):
+                    continue
+                for m in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", line):
+                    fn = m.group(1)
+                    if fn in first_decl and idx < first_decl[fn]:
+                        undeclared_calls.append((fn, idx, first_decl[fn]))
+            with self.subTest(file=f"{name}:decl_order"):
+                self.assertEqual(undeclared_calls, [], f"Static functions called before declaration in {name}: {undeclared_calls}")
+
 
 if __name__ == "__main__":
     unittest.main()

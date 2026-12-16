@@ -37581,6 +37581,8 @@ static void FQXResolveShelf525HorizontalAnchors(UIView *refView, CGFloat *outLef
 
 // ---------- 图一: Shelf Top-Right Connected Dual-Button Liquid Glass Bar + '筛选 v' Capsule ----------
 
+static UILabel *FQXPrimaryLabelInPillView(UIView *pill);
+
 static BOOL FQXViewHasVisibleIconImage(UIView *view, NSInteger depth) {
     if (!view || depth > 3 || view.hidden || view.alpha <= 0.01) return NO;
     if ([view isKindOfClass:UIButton.class] && [(UIButton *)view imageForState:UIControlStateNormal] != nil) {
