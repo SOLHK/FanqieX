@@ -22775,8 +22775,8 @@ static BOOL FQXBuildShelfCompactStripPlan(UICollectionView *cv,
     IMP sizeImp = FQXLookupDramaCompactOrig(gFQXDramaCompactOrigSize, cls);
 
     BOOL unifyHistoryGlass = (kind == FQXShelfStripKindHistoryFilter) && FQXGlassEnabled();
-    BOOL unifyRootTabsGlass = (kind == FQXShelfStripKindRootTabs) && FQXGlassEnabled();
-    BOOL unifyBookFilterGlass = (kind == FQXShelfStripKindBookFilter) && FQXGlassEnabled();
+    BOOL unifyRootTabsGlass = (kind == FQXShelfStripKindBookshelfRootTab) && FQXGlassEnabled();
+    BOOL unifyBookFilterGlass = (kind == FQXShelfStripKindBookshelfFilter) && FQXGlassEnabled();
     CGFloat cursorGlassX = unifyHistoryGlass ? 0.0 : -1.0;
     FQXCompactStripItem rawItems[FQXMaxCompactStripItems];
     int visibleFlags[FQXMaxCompactStripItems];
@@ -22891,9 +22891,9 @@ static BOOL FQXComputeShelfCompactedRects(UICollectionViewLayout *layout,
         return NO;
     }
     BOOL forceGlassCompact = FQXGlassEnabled() &&
-                             (kind == FQXShelfStripKindRootTabs ||
+                             (kind == FQXShelfStripKindBookshelfRootTab ||
                               kind == FQXShelfStripKindHistoryFilter ||
-                              kind == FQXShelfStripKindBookFilter);
+                              kind == FQXShelfStripKindBookshelfFilter);
     if (plan.hiddenCount == 0 && !forceGlassCompact) return NO;
     for (size_t i = 0; i < plan.count; ++i) {
         outCompacted[i] = CGRectMake(plan.items[i].x, plan.items[i].y, plan.items[i].width, plan.items[i].height);
@@ -22987,9 +22987,9 @@ static void FQXReflowShelfCollectionCellsLocked(UICollectionView *cv,
 
     BOOL wasReflowed = [objc_getAssociatedObject(cv, FQXShelfReflowAppliedKey) boolValue];
     BOOL forceGlassCompact = FQXGlassEnabled() &&
-                             (kind == FQXShelfStripKindRootTabs ||
+                             (kind == FQXShelfStripKindBookshelfRootTab ||
                               kind == FQXShelfStripKindHistoryFilter ||
-                              kind == FQXShelfStripKindBookFilter);
+                              kind == FQXShelfStripKindBookshelfFilter);
     if (plan.hiddenCount == 0 && !forceGlassCompact) {
         for (NSInteger i = 0; i < count; ++i) {
             UICollectionViewCell *cell = [cv cellForItemAtIndexPath:[NSIndexPath indexPathForItem:i inSection:0]];
