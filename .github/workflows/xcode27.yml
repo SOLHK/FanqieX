@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the test release identity
-        run: test "$(cat VERSION)" = '2.0.7'
+        run: test "$(cat VERSION)" = '2.0.8'
       - name: Preserve the exact source checkout for reproducible diagnosis
         shell: bash
         run: |
@@ -71,18 +71,18 @@ jobs:
           Path("native/AlignedGlass.s").write_text(text, encoding="utf-8")
           PY
       - name: Build actual plugin twice and type-check native APIs
-        run: python3 scripts/build_xcode27.py --repair-dir repair162 --version 2.0.7 --output build/xcode27/core-stage
+        run: python3 scripts/build_xcode27.py --repair-dir repair162 --version 2.0.8 --output build/xcode27/core-stage
       - name: Build separate FanqieX arm64 and arm64e dylibs with integrated export and FQXSettingsMenu
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/build_book_export.py --arch arm64 --arch-suffix --core build/xcode27/core-stage/FanqieX-2.0.7.dylib --output build/xcode27/integrated-arm64
-          python3 scripts/build_book_export.py --arch arm64e --arch-suffix --core build/xcode27/core-stage/FanqieX-2.0.7.dylib --output build/xcode27/integrated-arm64e
+          python3 scripts/build_book_export.py --arch arm64 --arch-suffix --core build/xcode27/core-stage/FanqieX-2.0.8.dylib --output build/xcode27/integrated-arm64
+          python3 scripts/build_book_export.py --arch arm64e --arch-suffix --core build/xcode27/core-stage/FanqieX-2.0.8.dylib --output build/xcode27/integrated-arm64e
           python3 - <<'PY'
           import struct
           from pathlib import Path
-          arm64 = Path("build/xcode27/integrated-arm64/FanqieX-2.0.7-arm64.dylib").read_bytes()
-          arm64e = Path("build/xcode27/integrated-arm64e/FanqieX-2.0.7-arm64e.dylib").read_bytes()
+          arm64 = Path("build/xcode27/integrated-arm64/FanqieX-2.0.8-arm64.dylib").read_bytes()
+          arm64e = Path("build/xcode27/integrated-arm64e/FanqieX-2.0.8-arm64e.dylib").read_bytes()
           m64, c64, s64, f64 = struct.unpack_from("<4I", arm64)
           m64e, c64e, s64e, f64e = struct.unpack_from("<4I", arm64e)
           assert (m64, c64, s64, f64) == (0xFEEDFACF, 0x100000C, 0, 6), f"Unexpected arm64 header: {(m64, c64, s64, f64)}"
@@ -91,10 +91,10 @@ jobs:
           assert arm64 != arm64e, "arm64 and arm64e builds must be distinct single-arch binaries"
           print(f"Verified standalone thin arm64 ({len(arm64)} B) and arm64e ({len(arm64e)} B, subtype={s64e:#x}) dylibs with FQXSettingsMenu")
           PY
-          xcrun otool -hv build/xcode27/integrated-arm64/FanqieX-2.0.7-arm64.dylib
-          xcrun otool -hv build/xcode27/integrated-arm64e/FanqieX-2.0.7-arm64e.dylib
-          codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64/FanqieX-2.0.7-arm64.dylib
-          codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64e/FanqieX-2.0.7-arm64e.dylib
+          xcrun otool -hv build/xcode27/integrated-arm64/FanqieX-2.0.8-arm64.dylib
+          xcrun otool -hv build/xcode27/integrated-arm64e/FanqieX-2.0.8-arm64e.dylib
+          codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64/FanqieX-2.0.8-arm64.dylib
+          codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64e/FanqieX-2.0.8-arm64e.dylib
       - name: Verify Naloia vector parity and heartbeat motion
         shell: bash
         run: |
@@ -137,9 +137,9 @@ jobs:
             build/xcode27/core-stage/*.preextend
             build/xcode27/core-stage/*.extension.bin
             build/xcode27/core-stage/SHA256SUMS.txt
-            build/xcode27/integrated-arm64/FanqieX-2.0.7-arm64.dylib
+            build/xcode27/integrated-arm64/FanqieX-2.0.8-arm64.dylib
             build/xcode27/integrated-arm64/*.json
-            build/xcode27/integrated-arm64e/FanqieX-2.0.7-arm64e.dylib
+            build/xcode27/integrated-arm64e/FanqieX-2.0.8-arm64e.dylib
             build/xcode27/integrated-arm64e/*.json
             native/AlignedGlass.s
             build/native-smoke/*.json

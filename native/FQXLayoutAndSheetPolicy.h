@@ -122,26 +122,31 @@ static inline int FQXSheetBlurAttachesInsideGlassContent(int gaussian) {
     return gaussian ? 0 : 1;
 }
 
-static inline FQXCompactStripPlan FQXPlanCompactHorizontalStrip(const FQXCompactStripItem *raw,
-                                                                const int *visibleFlags,
-                                                                size_t count,
-                                                                double fallbackGap,
-                                                                double stripBoundsWidth,
-                                                                double currentOffsetX) {
+static inline FQXCompactStripPlan FQXPlanCompactHorizontalStripEx(const FQXCompactStripItem *raw,
+                                                                  const int *visibleFlags,
+                                                                  size_t count,
+                                                                  double fallbackGap,
+                                                                  int forceExactGap,
+                                                                  double stripBoundsWidth,
+                                                                  double currentOffsetX) {
     FQXCompactStripPlan plan = {0};
     if (!raw || !visibleFlags || count == 0 || count > FQXMaxCompactStripItems) return plan;
 
     double gap = -1.0;
-    for (size_t i = 0; i + 1 < count; ++i) {
-        if (raw[i].width > 4.0 && raw[i + 1].width > 4.0) {
-            double cand = raw[i + 1].x - (raw[i].x + raw[i].width);
-            if (cand >= 4.0 && cand <= 36.0) {
-                gap = cand;
-                break;
+    if (forceExactGap && isfinite(fallbackGap) && fallbackGap >= 0.0 && fallbackGap <= 36.0) {
+        gap = fallbackGap;
+    } else {
+        for (size_t i = 0; i + 1 < count; ++i) {
+            if (raw[i].width > 4.0 && raw[i + 1].width > 4.0) {
+                double cand = raw[i + 1].x - (raw[i].x + raw[i].width);
+                if (cand >= 4.0 && cand <= 36.0) {
+                    gap = cand;
+                    break;
+                }
             }
         }
+        if (gap < 0.0) gap = (fallbackGap >= 2.0 && fallbackGap <= 36.0) ? fallbackGap : 8.0;
     }
-    if (gap < 0.0) gap = (fallbackGap >= 2.0 && fallbackGap <= 36.0) ? fallbackGap : 8.0;
 
     double lead = (isfinite(raw[0].x) && raw[0].x >= 0.0 && raw[0].x <= 24.0) ? raw[0].x : 0.0;
     double cursor = lead;
@@ -181,6 +186,15 @@ static inline FQXCompactStripPlan FQXPlanCompactHorizontalStrip(const FQXCompact
                                currentOffsetX > maxOffset + 0.5 ||
                                (!plan.allowStripScroll && fabs(currentOffsetX) > 0.5)) ? 1 : 0;
     return plan;
+}
+
+static inline FQXCompactStripPlan FQXPlanCompactHorizontalStrip(const FQXCompactStripItem *raw,
+                                                                const int *visibleFlags,
+                                                                size_t count,
+                                                                double fallbackGap,
+                                                                double stripBoundsWidth,
+                                                                double currentOffsetX) {
+    return FQXPlanCompactHorizontalStripEx(raw, visibleFlags, count, fallbackGap, 0, stripBoundsWidth, currentOffsetX);
 }
 
 static inline FQXVisiblePagerPolicy FQXEvaluateVisiblePagerPolicy(size_t totalCount,
@@ -1069,6 +1083,8 @@ static inline int FQXClassNameIsProtectedSystemOrSecurityDialog(const char *clsN
         "speed", "tone", "confirm", "delete", "logout", "unbind", "realname",
         "report", "complaint", "draft", "edit", "publish", "rank", "video",
         "player", "shortstory", "series", "detail", "episode", "danmaku",
+        "popover", "popmenu", "popupmenu", "dropdown", "moremenu", "floatmenu",
+        "actionmenu", "bubblemenu", "bookshelf", "import",
         "bookstorenewviewcontroller", "bookstoresubviewcontroller"
     };
     for (size_t i = 0; i < sizeof(kProtectedTokens) / sizeof(*kProtectedTokens); ++i) {

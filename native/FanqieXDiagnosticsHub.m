@@ -13,7 +13,7 @@ extern void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_bloc
 NSString *const FQXDiagCategoryFilterPrefKey = @"FanqieX.DiagCategoryFilter.1";
 
 #ifndef FQX_BUILD_VERSION
-#define FQX_BUILD_VERSION "2.0.7"
+#define FQX_BUILD_VERSION "2.0.8"
 #endif
 static NSString *const kFQXHubPluginVersion = @FQX_BUILD_VERSION;
 
@@ -1002,6 +1002,19 @@ static void FQXScheduleWatchedTasksPollOnQueue(void) {
     });
 }
 
+static BOOL FQXIsSecurityOrAuthEndpoint(NSString *domain, NSString *path) {
+    NSString *d = domain.lowercaseString ?: @"";
+    NSString *p = path.lowercaseString ?: @"";
+    return [d containsString:@"security."] ||
+           [d containsString:@"verifycenter"] ||
+           [d containsString:@"rmc.bytedance"] ||
+           [d containsString:@"bdturing"] ||
+           [p containsString:@"/passport/"] ||
+           [p containsString:@"/verifycenter/"] ||
+           [p containsString:@"captcha"] ||
+           [p containsString:@"bdturing"];
+}
+
 static void FQXObserveGenericHttpTaskStart(id task, NSString *transport) {
     if (!task || !FQXDiagnosticsHubIsEnabled()) return;
     if (objc_getAssociatedObject(task, kFQXTaskTrackKey)) return;
@@ -1019,6 +1032,8 @@ static void FQXObserveGenericHttpTaskStart(id task, NSString *transport) {
     NSArray<NSString *> *queryKeys = nil;
     FQXSanitizeURLInfo(urlObj, &domain, &path, &queryKeys);
     if (FQXIsStaticAssetRequest(domain, path)) return;
+    // Never enqueue security/passport/BDTuring tasks into off-thread background polling.
+    if (FQXIsSecurityOrAuthEndpoint(domain, path)) return;
     BOOL important = FQXPathLooksCritical(domain, path);
     if (!important && !FQXDiagnosticsHubIsEnhanced()) return;
 
@@ -1211,9 +1226,12 @@ static void InstallNetworkDiagnosticsHooks(void) {
                                 NO, "v16@0:8", "diag.net.bdrpc.complete", (IMP)FQXHookBDRpcComplete, (IMP *)&gOrigBDRpcComplete);
     }
 
-    // Hook TTNet task classes if present in host binary
+    // Only hook raw TTNet C++ Chromium task classes as a fallback when BDRpcAsyncOperation is absent.
+    // When BDRpcAsyncOperation is present, hooking TTHttpTaskChromium double-logs every RPC and
+    // polls live C++ task bridge getters (error/response/state) off-thread on FQXHubQueue every 120ms,
+    // contending with passport/token refresh and BDTuring risk-control checks during tab bursts.
     static const char *const kTTClasses[] = {"TTHttpTaskChromium", "TTHttpTask", NULL};
-    for (int i = 0; kTTClasses[i]; ++i) {
+    for (int i = 0; !rpcOp && kTTClasses[i]; ++i) {
         const char *clsCStr = kTTClasses[i];
         Class ttCls = objc_lookUpClass(clsCStr);
         if (!ttCls) continue;

@@ -38,12 +38,12 @@ from merge_book_export import (
 )
 
 
-def _make_core_207_from_baseline() -> bytes:
+def _make_core_208_from_baseline() -> bytes:
     raw = bytearray((ROOT / "baseline" / "FanqieAdBlock-1.5.8.dylib").read_bytes())
-    struct.pack_into("<I", raw, 0x818, 0x20700)
+    struct.pack_into("<I", raw, 0x818, 0x20800)
     cmds = commands(raw)
     id_cmd = next(c for c in cmds if c["cmd"] == LC_ID_DYLIB)
-    enc = b"@rpath/FanqieX-2.0.7.dylib\0"
+    enc = b"@rpath/FanqieX-2.0.8.dylib\0"
     rc = bytearray(id_cmd["raw"])
     rc[24:] = enc.ljust(len(rc) - 24, b"\0")
     raw[id_cmd["offset"]:id_cmd["offset"] + len(rc)] = rc
@@ -64,7 +64,7 @@ def _make_synthetic_export(arch: str = "arm64", ptr_format: int | None = None,
     if ptr_format is None:
         ptr_format = 12 if is_arm64e else 6
     subtype = 0x80000002 if is_arm64e else 0
-    install = f"@rpath/FanqieX-2.0.7-{arch}.dylib"
+    install = f"@rpath/FanqieX-2.0.8-{arch}.dylib"
     img = bytearray(0x18000)
 
     struct.pack_into("<II", img, 0x2000, 0xD65F03C0, 0xD65F03C0)
@@ -210,12 +210,13 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.verify_yml = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
         self.xcode_yml = (ROOT / ".github" / "workflows" / "xcode27.yml").read_text(encoding="utf-8")
 
-    def test_release_207_identity_and_docs(self) -> None:
-        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.0.7")
+    def test_release_208_identity_and_docs(self) -> None:
+        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.0.8")
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.4.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.5.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.6.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.7.md").is_file())
+        self.assertTrue((ROOT / "docs" / "REPAIR_2.0.8.md").is_file())
         self.assertIn("--fast", self.verify_py)
         self.assertIn("fast_flag=(--fast)", self.verify_yml)
 
@@ -335,18 +336,55 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("--arch arm64e --arch-suffix", self.xcode_yml)
         self.assertNotIn("lipo", self.xcode_yml)
         self.assertNotIn("lipo", self.verify_yml)
-        self.assertIn("name: FanqieX-2.0.7-arm64", self.verify_yml)
-        self.assertIn("name: FanqieX-2.0.7-arm64e", self.verify_yml)
+        self.assertIn("name: FanqieX-2.0.8-arm64", self.verify_yml)
+        self.assertIn("name: FanqieX-2.0.8-arm64e", self.verify_yml)
         self.assertIn("--arch arm64", self.verify_yml)
         self.assertIn("--arch arm64e", self.verify_yml)
 
+    def test_v208_capsule_width_popover_captcha_spacing_favorites_and_circle_fixes(self) -> None:
+        content_cleanup = (ROOT / "native" / "FQXContentCleanup.m").read_text(encoding="utf-8")
+        diag_hub = (ROOT / "native" / "FanqieXDiagnosticsHub.m").read_text(encoding="utf-8")
+        for token in (
+            # Fig 1a & 1b: Widened 92x30 / 88x30 dual capsule + 40x30 standalone + untouched Auto-Layout button frames
+            "CGFloat halfW = (rootW >= 400.0) ? 46.0 : 44.0;",
+            "const CGFloat singleW = 40.0;",
+            "searchBtn.translatesAutoresizingMaskIntoConstraints",
+            "moreBtn.translatesAutoresizingMaskIntoConstraints",
+            # Fig 2: Mine sidebar dimmer guarded by drawer visibility + non-messaging direct Ivar read
+            "FQXIsMineSidebarDrawerActiveInWindow",
+            "FQXDirectReadViewIvar",
+            # Fig 3-6: Unified 6.0pt capsule spacing across root tabs, book filters, history, and favorites
+            "kFQXUnifiedShelfPillGap = 6.0",
+            "kFQXUnifiedSubPillGap = 6.0",
+            "FQXPlanCompactHorizontalStripEx",
+            "FQXSyncShelfRootTabCategorySpacing",
+            # Fig 5: Favorites filter UILabel flat background clearing + dynamic sub-pill hook + VC hooks
+            "FQXClearPillFlatDescendantsDepth",
+            "FQXInstallSubPillDynamicLayoutHookIfNeeded",
+            "HookShelfFavoritesDidAppear",
+            "HookShelfFavoritesDidLayout",
+            "HookShelf525DidScrollSelectTab",
+            # Fig 6: FQXGlassBackground167 foreign UIButton glass suppression & press-target detachment
+            "FQXGlassBackground167",
+            "FQXIsForeignGlassBackgroundSubview",
+            "FQXCtrlForeignPressDetachedKey",
+        ):
+            with self.subTest(v208_token=token):
+                self.assertIn(token, self.motion)
+
+        # Bookshelf secondary '...' menu items protected from promo popup removal
+        self.assertIn('@"导入图书"', content_cleanup)
+        self.assertIn('@"书架管理"', content_cleanup)
+        # DiagnosticsHub skips background off-thread polling on TTHttpTaskChromium when BDRpcAsyncOperation exists
+        self.assertIn("FQXIsSecurityOrAuthEndpoint", diag_hub)
+        self.assertIn("for (int i = 0; !rpcOp && kTTClasses[i]; ++i)", diag_hub)
 
     def test_v207_shelf_centering_dock_touch_sidebar_and_comment_corners(self) -> None:
         for token in (
-            # Fix 1: 70x30pt harmonious top-right capsule mounted on coordRoot + dynamic 4-way slot centering
+            # Fix 1: 30pt-tall top-right capsule mounted on coordRoot + dynamic 4-way slot centering
             "const CGFloat pillH = kFQXUnifiedSubPillHeight;",
-            "CGFloat halfW = (rootW >= 400.0) ? 35.0 : 34.0;",
-            "const CGFloat singleW = 34.0;",
+            "CGFloat halfW = (rootW >= 400.0) ? 46.0 : 44.0;",
+            "const CGFloat singleW = 40.0;",
             "FQXOpticallyPlaceButtonGlyphInSurfaceSlot",
             "referenceSurface",
             "slotRectInSurface",
@@ -383,7 +421,7 @@ class Smoothness204ContractTests(unittest.TestCase):
             "FQXManagedGlyphSpec",
             "FQXApplyManagedGlyphSpecImmediate",
             "FQXLowestCommonHeaderContainer",
-            "CGFloat halfW = (rootW >= 400.0) ? 35.0 : 34.0;",
+            "CGFloat halfW = (rootW >= 400.0) ? 46.0 : 44.0;",
             "HookShelfHistoryDidSelectTab",
             # Fig 2: Frame-0 History left alignment immune to horizontal pager scroll offset & JXCategoryView centering
             "BOOL unifyHistoryGlass = (kind == FQXShelfStripKindHistoryFilter) && FQXGlassEnabled();",
@@ -440,7 +478,7 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("hit = dock;", hit_hook)
 
     def test_separate_arm64_and_arm64e_macho_merge_pac_bridge_and_fat_rejection(self) -> None:
-        core = _make_core_207_from_baseline()
+        core = _make_core_208_from_baseline()
         exp_arm64 = _make_synthetic_export("arm64", ptr_format=6, include_settings_menu=True)
         exp_arm64e = _make_synthetic_export("arm64e", ptr_format=12, include_settings_menu=True)
 
@@ -473,19 +511,19 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertEqual(cf_isa_word & ~((0x7FF << 51) | 0xFFFFFF), CFSTRING_ISA_AUTH_BITS)
 
         with tempfile.TemporaryDirectory() as td:
-            p64 = Path(td) / "FanqieX-2.0.7-arm64.dylib"
-            p64e = Path(td) / "FanqieX-2.0.7-arm64e.dylib"
+            p64 = Path(td) / "FanqieX-2.0.8-arm64.dylib"
+            p64e = Path(td) / "FanqieX-2.0.8-arm64e.dylib"
             p64.write_bytes(merged_64)
             p64e.write_bytes(merged_64e)
-            v64 = validate_binary(p64, "@rpath/FanqieX-2.0.7-arm64.dylib", arch="arm64")
-            v64e = validate_binary(p64e, "@rpath/FanqieX-2.0.7-arm64e.dylib", arch="arm64e")
+            v64 = validate_binary(p64, "@rpath/FanqieX-2.0.8-arm64.dylib", arch="arm64")
+            v64e = validate_binary(p64e, "@rpath/FanqieX-2.0.8-arm64e.dylib", arch="arm64e")
             self.assertEqual(v64["arch"], "arm64")
             self.assertEqual(v64e["arch"], "arm64e")
             # Cross-architecture mismatch must be rejected
             with self.assertRaises(ValueError):
-                validate_binary(p64, "@rpath/FanqieX-2.0.7-arm64.dylib", arch="arm64e")
+                validate_binary(p64, "@rpath/FanqieX-2.0.8-arm64.dylib", arch="arm64e")
             with self.assertRaises(ValueError):
-                validate_binary(p64e, "@rpath/FanqieX-2.0.7-arm64e.dylib", arch="arm64")
+                validate_binary(p64e, "@rpath/FanqieX-2.0.8-arm64e.dylib", arch="arm64")
 
         # Fat / universal binary header must be rejected
         fat_fake = b"\xca\xfe\xba\xbe" + bytes(64)
@@ -504,6 +542,8 @@ class Smoothness204ContractTests(unittest.TestCase):
             ("FanqieXNaloia.m", self.naloia),
             ("FanqieXSettingsMenu.m", self.settings_menu),
             ("FanqieXCleanup.m", self.cleanup),
+            ("FQXContentCleanup.m", (ROOT / "native" / "FQXContentCleanup.m").read_text(encoding="utf-8")),
+            ("FanqieXDiagnosticsHub.m", (ROOT / "native" / "FanqieXDiagnosticsHub.m").read_text(encoding="utf-8")),
             ("FanqieXNavigationPreferences.m", self.nav_prefs),
         ):
             counts = Counter(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", text))

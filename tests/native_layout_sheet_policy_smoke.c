@@ -580,6 +580,13 @@ static void test_bookstore_promo_popup_classification_policy(void) {
     assert(FQXClassNameIsBookstorePromoPopupClass("UIAlertController") == 0);
     assert(FQXClassNameIsBookstorePromoPopupClass("SSImcMessageService") == 0);
     assert(FQXClassNameIsBookstorePromoPopupClass("SSImcAdOperationMessage") == 0);
+    /* Bookshelf '...' secondary dropdown menus / popovers must NEVER be suppressed as promo popups */
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("DUXPopover") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("BDNovelPopupMenuView") == 1);
+    assert(FQXClassNameIsProtectedSystemOrSecurityDialog("SSBookShelfMorePopover") == 1);
+    assert(FQXClassNameIsBookstorePromoPopupClass("DUXPopover") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("BDNovelPopupMenuView") == 0);
+    assert(FQXClassNameIsBookstorePromoPopupClass("SSBookShelfMorePopover") == 0);
 }
 
 static void test_mine_reddots_drama_top_buttons_and_episode_sheet_policy(void) {
@@ -781,6 +788,21 @@ static void test_drama_right_rail_action_scale_policy(void) {
     assert(fabs(clampedHigh.naloiaCanvasScale - 1.60) < 1e-6);
     assert(fabs(clampedHigh.countLabelScale - 1.45) < 1e-6);
     assert(fabs(clampedHigh.railPitchCompactFactor - 1.0) < 1e-6);
+
+    /* 9. v2.0.8 forced 6.0pt unified strip gap even when all 4 shelf root tabs are visible */
+    FQXCompactStripItem rootRaw[4] = {
+        { 20.0, 2.0, 46.0, 30.0, 0 },
+        { 86.0, 2.0, 46.0, 30.0, 0 },
+        {152.0, 2.0, 46.0, 30.0, 0 },
+        {218.0, 2.0, 46.0, 30.0, 0 },
+    };
+    int allVis[4] = { 1, 1, 1, 1 };
+    FQXCompactStripPlan rootCompact = FQXPlanCompactHorizontalStripEx(rootRaw, allVis, 4, 6.0, 1, 320.0, 0.0);
+    assert(rootCompact.valid == 1 && rootCompact.visibleCount == 4 && rootCompact.hiddenCount == 0);
+    assert(fabs(rootCompact.items[0].x - 20.0) < 1e-6);
+    assert(fabs(rootCompact.items[1].x - 72.0) < 1e-6);
+    assert(fabs(rootCompact.items[2].x - 124.0) < 1e-6);
+    assert(fabs(rootCompact.items[3].x - 176.0) < 1e-6);
 }
 
 int main(void) {

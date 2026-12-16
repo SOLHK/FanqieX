@@ -548,6 +548,18 @@ static BOOL FQXTextContainsProtectedDialogKeyword(NSString *text) {
            [text containsString:@"确认删除"] ||
            [text containsString:@"退出登录"] ||
            [text containsString:@"注销"] ||
+           [text containsString:@"导入图书"] ||
+           [text containsString:@"本地导入"] ||
+           [text containsString:@"批量管理"] ||
+           [text containsString:@"书架管理"] ||
+           [text containsString:@"列表模式"] ||
+           [text containsString:@"宫格模式"] ||
+           [text containsString:@"图墙模式"] ||
+           [text containsString:@"分组管理"] ||
+           [text containsString:@"新建分组"] ||
+           [text containsString:@"更新提醒"] ||
+           [text containsString:@"WiFi传书"] ||
+           [text containsString:@"扫一扫"] ||
            [text containsString:@"FanqieX"];
 }
 
@@ -1865,8 +1877,10 @@ static void FQXEvaluateWindowBookstorePromoOverlay(UIView *subview) {
     FQXScanBookstorePromoModalDepth(subview, subview, CGRectGetWidth(sb), CGRectGetHeight(sb), &scan, 0);
     if (scan.hasProtected || scan.hasTextInput || scan.hasListSurface) return;
 
+    BOOL onBookstore = FQXWindowHasVisibleBookstore(win);
     BOOL match = isDirectClassMatch || scan.hasPromoClass ||
-                 (scan.hasPromoText && (scan.hasBottomCloseBtn || scan.hasLargePoster));
+                 (scan.hasPromoText && (onBookstore ? (scan.hasBottomCloseBtn || scan.hasLargePoster)
+                                                    : (scan.hasBottomCloseBtn && scan.hasLargePoster)));
     if (!match && scan.hasLargePoster && scan.hasBottomCloseBtn && FQXWindowHasVisibleBookstore(win)) {
         // Confirm centered poster modal with dimmed backdrop (classic Bookstore campaign card)
         CGFloat bgAlpha = 0.0;
