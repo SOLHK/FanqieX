@@ -40180,8 +40180,13 @@ void FQXRefreshActiveReaderBottomToolbarsOnMain(void) {
         floatCls = objc_lookUpClass("SSReaderFloatingCommonButton");
     });
     if (!toolbarCls && !speechCls && !floatCls) return;
-    for (UIWindow *win in FQXActiveApplicationWindows()) {
-        FQXRefreshReaderToolbarsRecursive(win, toolbarCls, speechCls, floatCls, 0);
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *win in ((UIWindowScene *)scene).windows) {
+            if (!win.hidden && win.alpha > 0.01) {
+                FQXRefreshReaderToolbarsRecursive(win, toolbarCls, speechCls, floatCls, 0);
+            }
+        }
     }
 }
 
