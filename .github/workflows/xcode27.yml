@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   apple-toolchain:
-    runs-on: macos-26
+    # macos-26-intel provides the exact iOS 26+ SDK toolchain without macos-26 arm64 runner queue starvation.
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

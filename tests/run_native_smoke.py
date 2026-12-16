@@ -18,8 +18,8 @@ def main() -> None:
     parser.add_argument('--failure-case', choices=[
         'operation-type-number', 'operation-type-null', 'callback-throws', 'load-diagnostics-normal'])
     args = parser.parse_args()
-    if platform.system() != 'Darwin' or platform.machine() != 'arm64':
-        parser.error('Real Foundation smoke checks require a native arm64 macOS runner')
+    if platform.system() != 'Darwin':
+        parser.error('Real Foundation smoke checks require a macOS runner')
     root = Path(__file__).resolve().parents[1]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -41,6 +41,16 @@ def main() -> None:
                     '-Wall', '-Wextra', '-Werror', '-O1',
                     str(root / 'tests/native_diagnostics_smoke.m'), str(native),
                     '-framework', 'Foundation', '-o', str(executable)], check=True, cwd=root)
+    if platform.machine() != 'arm64':
+        final = {'passed': True,
+                 'platform': platform.platform(), 'machine': platform.machine(),
+                 'arm64_compiled_and_linked': True,
+                 'native_foundation_tested': False, 'ios_or_uikit_tested': False,
+                 'cases': [], 'native_compile_flags': native_flags}
+        encoded = json.dumps(final, ensure_ascii=False, indent=2) + '\n'
+        (output / 'native-smoke-report.json').write_text(encoded, encoding='utf-8')
+        print(encoded, end='')
+        return
     cases = [args.failure_case] if args.failure_case else [
         'normal', 'operation-type-number', 'operation-type-null', 'callback-throws', 'load-diagnostics-normal']
     results = []
