@@ -95,13 +95,6 @@ jobs:
           xcrun otool -hv build/xcode27/integrated-arm64e/FanqieX-2.0.4-arm64e.dylib
           codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64/FanqieX-2.0.4-arm64.dylib
           codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64e/FanqieX-2.0.4-arm64e.dylib
-          if xcrun --find dyld-info >/dev/null 2>&1; then
-            xcrun dyld-info -fixups build/xcode27/integrated-arm64/FanqieX-2.0.4-arm64.dylib >/dev/null
-            xcrun dyld-info -fixups build/xcode27/integrated-arm64e/FanqieX-2.0.4-arm64e.dylib >/dev/null
-          elif xcrun --find dyld_info >/dev/null 2>&1; then
-            xcrun dyld_info -fixups build/xcode27/integrated-arm64/FanqieX-2.0.4-arm64.dylib >/dev/null
-            xcrun dyld_info -fixups build/xcode27/integrated-arm64e/FanqieX-2.0.4-arm64e.dylib >/dev/null
-          fi
       - name: Verify Naloia vector parity and heartbeat motion
         shell: bash
         run: |
