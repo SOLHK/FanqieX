@@ -1,4 +1,4 @@
-name: Verify FanqieX 2.0.6
+name: Verify FanqieX 2.0.7
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the test release identity
-        run: test "$(cat VERSION)" = '2.0.6'
+        run: test "$(cat VERSION)" = '2.0.7'
 
       - name: Check the runner's preinstalled LLVM and Clang
         shell: bash
@@ -70,15 +70,15 @@ jobs:
             run_id="$(gh run list --workflow xcode27.yml --branch "$GITHUB_REF_NAME" --limit 30 --json databaseId,headSha,status,conclusion | jq -r --arg sha "$GITHUB_SHA" '.[] | select(.headSha == $sha and .status == "completed" and .conclusion == "success") | .databaseId' | head -n 1)"
             if [ -n "$run_id" ]; then
               gh run download "$run_id" --name "xcode27-evidence-$GITHUB_SHA" --dir build/xcode27-artifact
-              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.6.dylib
-              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.6.validation.json
-              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.6.composed.s
-              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.6.preextend
-              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.6.extension.bin
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.7.dylib
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.7.validation.json
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.7.composed.s
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.7.preextend
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.7.extension.bin
               test -s build/xcode27-artifact/build/xcode27/core-stage/xcode-build-report.json
-              test -s build/xcode27-artifact/build/xcode27/integrated-arm64/FanqieX-2.0.6-arm64.dylib
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64/FanqieX-2.0.7-arm64.dylib
               test -s build/xcode27-artifact/build/xcode27/integrated-arm64/book-export-build-report.json
-              test -s build/xcode27-artifact/build/xcode27/integrated-arm64e/FanqieX-2.0.6-arm64e.dylib
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64e/FanqieX-2.0.7-arm64e.dylib
               test -s build/xcode27-artifact/build/xcode27/integrated-arm64e/book-export-build-report.json
               test -s build/xcode27-artifact/build/xcode27/book-export-smoke.json
               exit 0
@@ -99,7 +99,7 @@ jobs:
           if [ "${GITHUB_REF:-}" = "refs/heads/test" ] && [ "$FULL_VERIFY_INPUT" != "true" ] && [[ "$COMMIT_MSG" != *"[full-ci]"* ]]; then
             fast_flag=(--fast)
           fi
-          python3 scripts/verify162.py --version 2.0.6 --output build/ci206 --xcode-candidate build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.6.dylib "${fast_flag[@]}"
+          python3 scripts/verify162.py --version 2.0.7 --output build/ci207 --xcode-candidate build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.7.dylib "${fast_flag[@]}"
 
       - name: Upload verification reports and logs
         if: always()
@@ -107,8 +107,8 @@ jobs:
         with:
           name: verification-reports-${{ github.sha }}
           path: |
-            build/ci206/*.json
-            build/ci206/logs/
+            build/ci207/*.json
+            build/ci207/logs/
           if-no-files-found: warn
           retention-days: 30
 
@@ -117,20 +117,20 @@ jobs:
         run: |
           set -euo pipefail
           # Rebuild the separate single-architecture distributions (never merged into a fat binary).
-          rm -rf dist/2.0.6 verification/2.0.6
-          python3 scripts/package162.py --version 2.0.6 --arch arm64 --verification-dir build/ci206 --export-dir build/xcode27-artifact/build/xcode27
-          python3 scripts/package162.py --version 2.0.6 --arch arm64e --verification-dir build/ci206 --export-dir build/xcode27-artifact/build/xcode27
+          rm -rf dist/2.0.7 verification/2.0.7
+          python3 scripts/package162.py --version 2.0.7 --arch arm64 --verification-dir build/ci207 --export-dir build/xcode27-artifact/build/xcode27
+          python3 scripts/package162.py --version 2.0.7 --arch arm64e --verification-dir build/ci207 --export-dir build/xcode27-artifact/build/xcode27
 
       - name: Upload verified arm64 plugin package
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: FanqieX-2.0.6-arm64
+          name: FanqieX-2.0.7-arm64
           path: |
-            dist/2.0.6/arm64/FanqieX-2.0.6-arm64.dylib
-            dist/2.0.6/arm64/FanqieX-2.0.6-arm64.zip
-            dist/2.0.6/arm64/SHA256SUMS.txt
-            dist/2.0.6/arm64/VERIFICATION.json
+            dist/2.0.7/arm64/FanqieX-2.0.7-arm64.dylib
+            dist/2.0.7/arm64/FanqieX-2.0.7-arm64.zip
+            dist/2.0.7/arm64/SHA256SUMS.txt
+            dist/2.0.7/arm64/VERIFICATION.json
           if-no-files-found: error
           retention-days: 30
 
@@ -138,12 +138,12 @@ jobs:
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: FanqieX-2.0.6-arm64e
+          name: FanqieX-2.0.7-arm64e
           path: |
-            dist/2.0.6/arm64e/FanqieX-2.0.6-arm64e.dylib
-            dist/2.0.6/arm64e/FanqieX-2.0.6-arm64e.zip
-            dist/2.0.6/arm64e/SHA256SUMS.txt
-            dist/2.0.6/arm64e/VERIFICATION.json
+            dist/2.0.7/arm64e/FanqieX-2.0.7-arm64e.dylib
+            dist/2.0.7/arm64e/FanqieX-2.0.7-arm64e.zip
+            dist/2.0.7/arm64e/SHA256SUMS.txt
+            dist/2.0.7/arm64e/VERIFICATION.json
           if-no-files-found: error
           retention-days: 30
 
