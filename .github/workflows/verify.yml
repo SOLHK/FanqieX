@@ -12,7 +12,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 concurrency:
@@ -69,7 +69,7 @@ jobs:
           for attempt in $(seq 1 180); do
             run_id="$(gh run list --workflow xcode27.yml --branch "$GITHUB_REF_NAME" --limit 30 --json databaseId,headSha,status,conclusion | jq -r --arg sha "$GITHUB_SHA" '.[] | select(.headSha == $sha and .status == "completed" and .conclusion == "success") | .databaseId' | head -n 1)"
             if [ -n "$run_id" ]; then
-              gh run download "$run_id" --name "xcode27-build-$GITHUB_SHA" --dir build/xcode27-artifact
+              gh run download "$run_id" --name "xcode27-evidence-$GITHUB_SHA" --dir build/xcode27-artifact
               test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.dylib
               test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.validation.json
               test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.0.4.composed.s
@@ -146,3 +146,48 @@ jobs:
             dist/2.0.4/arm64e/VERIFICATION.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish test pre-release (.dylib)
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/test'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          tag="v${version}-test"
+          stage="build/release-stage"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp "dist/${version}/arm64/FanqieX-${version}-arm64.dylib" "$stage/"
+          cp "dist/${version}/arm64e/FanqieX-${version}-arm64e.dylib" "$stage/"
+          (cd "$stage" && sha256sum "FanqieX-${version}-arm64.dylib" "FanqieX-${version}-arm64e.dylib" > SHA256SUMS.txt)
+          python3 - "$version" "$stage/release-notes.md" <<'PY'
+          import re, sys
+          from pathlib import Path
+          version, out_path = sys.argv[1], Path(sys.argv[2])
+          text = Path("native/FanqieXReleaseNotes.h").read_text(encoding="utf-8")
+          m = re.search(r'\{@"' + re.escape(version) + r'",\s*@"((?:[^"\\]|\\.)*)"\}', text)
+          if m:
+              body = m.group(1).replace("\\n", "\n").replace('\\"', '"')
+          else:
+              body = f"FanqieX {version} test 分支双架构独立构建（arm64 / arm64e）。"
+          body += (
+              f"\n\n---\n"
+              f"· 仅包含独立单架构动态库：`FanqieX-{version}-arm64.dylib`（自签 / 巨魔 / 无根）与 `FanqieX-{version}-arm64e.dylib`（arm64e / 隐根），未合并为 fat 二进制。\n"
+              f"· 注入时请按设备架构二选一，不要同时注入两个动态库。"
+          )
+          out_path.write_text(body + "\n", encoding="utf-8")
+          PY
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
+          gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" >/dev/null 2>&1 || true
+          gh release create "$tag" \
+            "$stage/FanqieX-${version}-arm64.dylib" \
+            "$stage/FanqieX-${version}-arm64e.dylib" \
+            "$stage/SHA256SUMS.txt" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "FanqieX ${version} (test)" \
+            --notes-file "$stage/release-notes.md"
