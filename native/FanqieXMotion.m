@@ -2745,17 +2745,15 @@ static UIVisualEffectView *FQXFindDockBackgroundEffect(UITabBar *tabBar) {
     return best;
 }
 
-static UIView *FQXFindDockPlatter(UITabBar *tabBar) {
-    static Class platterCls = Nil;
-    if (!tabBar) return nil;
-    // UIKit may load its floating provider only after the bar first becomes visible.
-    if (!platterCls) platterCls = NSClassFromString(@"UIKit._UITabBarPlatterView");
-    UIView *first = FQXFindViewOfClassRecursive(tabBar, platterCls);
-    if (!first) return FQXFindDockBackgroundEffect(tabBar);
+static UIView *FQXFindBestPlatterOfClass(UITabBar *tabBar, Class cls) {
+    if (!tabBar || !cls) return nil;
+    UIView *first = FQXFindViewOfClassRecursive(tabBar, cls);
+    if (!first) return nil;
     UIView *best = nil;
     CGFloat bestW = 0.0;
-    for (UIView *sib in first.superview.subviews) {
-        if (![sib isKindOfClass:platterCls] || sib.hidden) continue;
+    NSArray<UIView *> *siblings = first.superview ? first.superview.subviews : @[first];
+    for (UIView *sib in siblings) {
+        if (![sib isKindOfClass:cls] || sib.hidden) continue;
         CGFloat w = CGRectGetWidth(sib.bounds);
         CGFloat h = CGRectGetHeight(sib.bounds);
         if (h > 10.0 && w > h + 1.0 && w > bestW) {
@@ -2763,8 +2761,102 @@ static UIView *FQXFindDockPlatter(UITabBar *tabBar) {
             bestW = w;
         }
     }
-    return best ?: FQXFindDockBackgroundEffect(tabBar);
+    return best;
 }
+
+static UIView *FQXFindDockPlatter(UITabBar *tabBar) {
+    static Class platterCls = Nil;
+    static Class itemPlatterCls = Nil;
+    if (!tabBar) return nil;
+    // UIKit may load its floating provider only after the bar first becomes visible.
+    if (!platterCls) platterCls = NSClassFromString(@"UIKit._UITabBarPlatterView");
+    if (!itemPlatterCls) itemPlatterCls = NSClassFromString(@"UIKit._UITabBarItemPlatterView");
+    UIView *floating = FQXFindBestPlatterOfClass(tabBar, platterCls);
+    if (floating) return floating;
+    UIView *itemPlatter = FQXFindBestPlatterOfClass(tabBar, itemPlatterCls);
+    if (itemPlatter) return itemPlatter;
+    return FQXFindDockBackgroundEffect(tabBar);
+}
+
+static void FQXCollectTabBarButtonsOutsidePlatter(UIView *root,
+                                                  UIView *platter,
+                                                  Class compatCls,
+                                                  Class floatCls,
+                                                  NSMutableArray<UIView *> *out,
+                                                  NSInteger depth) {
+    if (!root || root == platter || depth > 4) return;
+    for (UIView *sub in root.subviews) {
+        if (sub == platter || sub.hidden) continue;
+        if ((compatCls && [sub isKindOfClass:compatCls]) ||
+            (floatCls && [sub isKindOfClass:floatCls])) {
+            [out addObject:sub];
+            continue;
+        }
+        FQXCollectTabBarButtonsOutsidePlatter(sub, platter, compatCls, floatCls, out, depth + 1);
+    }
+}
+
+static void FQXAlignCompatTabBarButtonsToPlatter(UITabBar *tabBar) {
+    if (!tabBar || tabBar.items.count < 2) return;
+    UIView *platter = FQXFindDockPlatter(tabBar);
+    if (!platter || CGRectGetWidth(platter.bounds) < 40.0 || CGRectGetHeight(platter.bounds) <= 10.0) return;
+    CGRect pf = [platter convertRect:platter.bounds toView:tabBar];
+    if (CGRectGetWidth(pf) < 40.0 || CGRectGetHeight(pf) <= 10.0) return;
+
+    static Class compatCls = Nil;
+    static Class floatCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        compatCls = NSClassFromString(@"UITabBarButton");
+        floatCls = NSClassFromString(@"_UITabButton");
+    });
+    if (!compatCls && !floatCls) return;
+
+    NSMutableArray<UIView *> *outsideBtns = [NSMutableArray arrayWithCapacity:tabBar.items.count];
+    FQXCollectTabBarButtonsOutsidePlatter(tabBar, platter, compatCls, floatCls, outsideBtns, 0);
+    if (outsideBtns.count != tabBar.items.count) return;
+
+    [outsideBtns sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
+        CGFloat ax = [tabBar convertPoint:CGPointMake(CGRectGetMidX(a.bounds), CGRectGetMidY(a.bounds)) fromView:a].x;
+        CGFloat bx = [tabBar convertPoint:CGPointMake(CGRectGetMidX(b.bounds), CGRectGetMidY(b.bounds)) fromView:b].x;
+        return (ax < bx) ? NSOrderedAscending : ((ax > bx) ? NSOrderedDescending : NSOrderedSame);
+    }];
+
+    CGRect firstInBar = [outsideBtns.firstObject convertRect:outsideBtns.firstObject.bounds toView:tabBar];
+    CGRect lastInBar = [outsideBtns.lastObject convertRect:outsideBtns.lastObject.bounds toView:tabBar];
+    BOOL overflowsPlatter = (CGRectGetMinX(firstInBar) < CGRectGetMinX(pf) - 0.5) ||
+                            (CGRectGetMaxX(lastInBar) > CGRectGetMaxX(pf) + 0.5);
+    if (!overflowsPlatter) return;
+
+    CGRect track = CGRectInset(pf, 4.0, 0.0);
+    CGFloat slotW = CGRectGetWidth(track) / (CGFloat)outsideBtns.count;
+    for (NSUInteger i = 0; i < outsideBtns.count; ++i) {
+        UIView *btn = outsideBtns[i];
+        UIView *parent = btn.superview ?: tabBar;
+        CGFloat btnH = MIN(MAX(28.0, CGRectGetHeight(btn.frame)), CGRectGetHeight(pf));
+        CGRect desiredInBar = CGRectMake(CGRectGetMinX(track) + slotW * (CGFloat)i,
+                                         CGRectGetMidY(pf) - btnH * 0.5,
+                                         slotW,
+                                         btnH);
+        CGRect desired = (parent == tabBar) ? desiredInBar : [tabBar convertRect:desiredInBar toView:parent];
+        if (fabs(CGRectGetMinX(btn.frame) - CGRectGetMinX(desired)) > 0.25 ||
+            fabs(CGRectGetMinY(btn.frame) - CGRectGetMinY(desired)) > 0.25 ||
+            fabs(CGRectGetWidth(btn.frame) - CGRectGetWidth(desired)) > 0.25 ||
+            fabs(CGRectGetHeight(btn.frame) - CGRectGetHeight(desired)) > 0.25) {
+            btn.frame = desired;
+        }
+    }
+}
+
+@interface FQXOwnedDockTabBar : UITabBar
+@end
+
+@implementation FQXOwnedDockTabBar
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    FQXAlignCompatTabBarButtonsToPlatter(self);
+}
+@end
 
 // Swap only the platter material. UIKit still drives selection and the interactive lens.
 static BOOL FQXGlassEffectNeedsStyleReapply(id effectObj, id appliedEffect, BOOL expectsEmptyEffect) {
@@ -2941,6 +3033,12 @@ static void FQXApplyNativeDockMaterial(UITabBar *tabBar, UIView *platter, BOOL d
         tabBar.barTintColor = nil;
     }
     FQXDockMaterialMode mode = FQXCurrentDockMaterialMode();
+    UIUserInterfaceStyle desiredUIStyle = FQXDockMaterialUsesVideoLightBase((int)mode)
+        ? UIUserInterfaceStyleLight
+        : (dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight);
+    if (tabBar.overrideUserInterfaceStyle != desiredUIStyle) {
+        tabBar.overrideUserInterfaceStyle = desiredUIStyle;
+    }
     BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
     NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
     static char originalAppearanceKey, selectionStyleKey;
@@ -2972,10 +3070,25 @@ static void FQXApplyNativeDockMaterial(UITabBar *tabBar, UIView *platter, BOOL d
             objc_setAssociatedObject(platter, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
-    if (platter && platter.backgroundColor && ![platter.backgroundColor isEqual:UIColor.clearColor]) {
-        platter.backgroundColor = UIColor.clearColor;
+    if (platter) {
+        if (platter.overrideUserInterfaceStyle != desiredUIStyle) {
+            platter.overrideUserInterfaceStyle = desiredUIStyle;
+        }
+        if (platter.backgroundColor && ![platter.backgroundColor isEqual:UIColor.clearColor]) {
+            platter.backgroundColor = UIColor.clearColor;
+        }
     }
     FQXApplyDockPlatterGlass(platter, dark, mode);
+    UIVisualEffectView *bgEffect = FQXFindDockBackgroundEffect(tabBar);
+    if (bgEffect && bgEffect != platter) {
+        if (bgEffect.overrideUserInterfaceStyle != desiredUIStyle) {
+            bgEffect.overrideUserInterfaceStyle = desiredUIStyle;
+        }
+        if (bgEffect.backgroundColor && ![bgEffect.backgroundColor isEqual:UIColor.clearColor]) {
+            bgEffect.backgroundColor = UIColor.clearColor;
+        }
+        FQXApplyDockPlatterGlass(bgEffect, dark, mode);
+    }
     static Class platterCls = Nil;
     static Class itemPlatterCls = Nil;
     static dispatch_once_t pOnce;
@@ -2989,6 +3102,9 @@ static void FQXApplyNativeDockMaterial(UITabBar *tabBar, UIView *platter, BOOL d
             BOOL isSiblingPlatter = (platterCls && [sib isKindOfClass:platterCls]) ||
                 (itemPlatterCls && [sib isKindOfClass:itemPlatterCls]);
             if (isSiblingPlatter) {
+                if (sib.overrideUserInterfaceStyle != desiredUIStyle) {
+                    sib.overrideUserInterfaceStyle = desiredUIStyle;
+                }
                 if (sib.backgroundColor && ![sib.backgroundColor isEqual:UIColor.clearColor]) {
                     sib.backgroundColor = UIColor.clearColor;
                 }
@@ -4116,6 +4232,7 @@ static BOOL FQXFeedMotionSupported(void) {
 - (void)syncSelectionExclusivityAnimated:(BOOL)animated;
 - (void)layoutNativeDockInBar:(UIView *)bar proxy:(UIVisualEffectView *)proxy forceMeasure:(BOOL)forceMeasure;
 - (void)setNativeDockVisible:(BOOL)visible restoreProxy:(BOOL)restoreProxy;
+- (void)syncLiveDockStyleAndMaterialImmediate;
 - (BOOL)usesFeedMotion;
 - (BOOL)feedReady;
 - (BOOL)feedCompact;
@@ -6038,6 +6155,14 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     CGRect fallbackTrack = CGRectInset(self->_feedCapsuleAtRest, 4.0 * MAX(0.75, self->_feedBaseScaleX), 0.0);
     CGFloat fallbackSlotW = CGRectGetWidth(fallbackTrack) / (CGFloat)count;
     BOOL useMeasured = (colCenters.count == count);
+    if (useMeasured && count > 0) {
+        CGFloat firstLeft = colCenters.firstObject.doubleValue - colWidths.firstObject.doubleValue * 0.5;
+        CGFloat lastRight = colCenters.lastObject.doubleValue + colWidths.lastObject.doubleValue * 0.5;
+        if (firstLeft < CGRectGetMinX(self->_feedCapsuleAtRest) - 2.0 ||
+            lastRight > CGRectGetMaxX(self->_feedCapsuleAtRest) + 2.0) {
+            useMeasured = NO;
+        }
+    }
 
     CGFloat capW = CGRectGetWidth(self->_feedCapsuleAtRest);
     CGFloat capMinX = CGRectGetMinX(self->_feedCapsuleAtRest);
@@ -6864,11 +6989,151 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
            !self->_nativeControl.hidden;
 }
 
+static BOOL FQXColorGetOpaqueLuminance(UIColor *color, UITraitCollection *traits, CGFloat *outLum) {
+    if (![color isKindOfClass:UIColor.class]) return NO;
+    UIColor *resolved = (traits && [color respondsToSelector:@selector(resolvedColorWithTraitCollection:)])
+        ? [color resolvedColorWithTraitCollection:traits]
+        : color;
+    CGFloat r = 0.0, g = 0.0, b = 0.0, a = 0.0, w = 0.0;
+    if ([resolved getRed:&r green:&g blue:&b alpha:&a]) {
+        if (a < 0.5) return NO;
+        if (outLum) *outLum = (r + g * 2.0 + b) * 0.25;
+        return YES;
+    }
+    if ([resolved getWhite:&w alpha:&a]) {
+        if (a < 0.5) return NO;
+        if (outLum) *outLum = w;
+        return YES;
+    }
+    return NO;
+}
+
+static BOOL FQXSampleViewSubtreeDarkPolarity(UIView *root, UITraitCollection *traits, NSInteger depth, BOOL *outIsDark) {
+    if (![root isKindOfClass:UIView.class] || root.hidden || root.alpha < 0.05 || depth > 2) return NO;
+    CGFloat lum = 0.0;
+    if (FQXColorGetOpaqueLuminance(root.backgroundColor, traits, &lum)) {
+        if (outIsDark) *outIsDark = (lum < 0.45);
+        return YES;
+    }
+    NSUInteger checked = 0;
+    for (UIView *sub in root.subviews) {
+        if (sub.hidden || sub.alpha < 0.05) continue;
+        if (CGRectGetWidth(sub.bounds) < 180.0 || CGRectGetHeight(sub.bounds) < 180.0) continue;
+        if (FQXSampleViewSubtreeDarkPolarity(sub, traits, depth + 1, outIsDark)) return YES;
+        if (++checked >= 4) break;
+    }
+    return NO;
+}
+
+static BOOL FQXResolveActiveTabPageDarkPolarity(UIView *bar,
+                                                UIVisualEffectView *proxy,
+                                                NSArray<UIButton *> *buttons,
+                                                NSUInteger selectedIdx) {
+    UITraitCollection *winTraits = bar.window ? bar.window.traitCollection : UIScreen.mainScreen.traitCollection;
+    BOOL systemDark = (winTraits.userInterfaceStyle == UIUserInterfaceStyleDark);
+
+    NSString *selTitle = @"";
+    if (selectedIdx < buttons.count && [buttons[selectedIdx] isKindOfClass:UIButton.class]) {
+        selTitle = FQXDockButtonTitle(buttons[selectedIdx], bar, selectedIdx) ?: @"";
+    }
+    if ([selTitle isEqualToString:@"短剧"] || [selTitle isEqualToString:@"视频"]) {
+        return YES;
+    }
+
+    UITabBarController *tbc = nil;
+    id barDel = bar ? FQXObjGet(bar, "delegate") : nil;
+    if ([barDel isKindOfClass:UITabBarController.class]) {
+        tbc = (UITabBarController *)barDel;
+    } else if (bar) {
+        UIResponder *resp = bar.nextResponder;
+        for (NSInteger hop = 0; resp && hop < 10; ++hop, resp = resp.nextResponder) {
+            if ([resp isKindOfClass:UITabBarController.class]) {
+                tbc = (UITabBarController *)resp;
+                break;
+            }
+        }
+    }
+
+    UIViewController *selVC = tbc ? FQXObjGet(tbc, "selectedViewController") : nil;
+    UIViewController *leafVC = selVC;
+    for (NSInteger d = 0; d < 2 && [leafVC isKindOfClass:UINavigationController.class]; ++d) {
+        UIViewController *top = ((UINavigationController *)leafVC).topViewController;
+        if (!top) break;
+        leafVC = top;
+    }
+    NSString *leafCls = leafVC ? (NSStringFromClass(leafVC.class) ?: @"") : @"";
+    if ([leafCls containsString:@"ShortVideo"] ||
+        [leafCls containsString:@"VideoSeries"] ||
+        [leafCls containsString:@"VideoFeed"] ||
+        [leafCls containsString:@"Playlet"]) {
+        return YES;
+    }
+
+    BOOL isNonDramaStandardTab =
+        [selTitle isEqualToString:@"书架"] ||
+        [selTitle isEqualToString:@"我的"] ||
+        [selTitle isEqualToString:@"商城"] ||
+        [selTitle isEqualToString:@"短句"] ||
+        [leafCls containsString:@"BookShelf"] ||
+        [leafCls containsString:@"MyUser"];
+    if (isNonDramaStandardTab) {
+        BOOL sampledDark = NO;
+        if (leafVC && leafVC.isViewLoaded && FQXSampleViewSubtreeDarkPolarity(leafVC.view, winTraits, 0, &sampledDark)) {
+            return sampledDark;
+        }
+        if (selVC && selVC != leafVC && selVC.isViewLoaded &&
+            FQXSampleViewSubtreeDarkPolarity(selVC.view, winTraits, 0, &sampledDark)) {
+            return sampledDark;
+        }
+        return systemDark;
+    }
+
+    // Bookstore ("书城") and other tabs can host dark video subtabs: query SSTabBarController's
+    // background resolver on both selVC and unwrapped leafVC using clean window traits (never a
+    // stale dark override left on SSTabBar after leaving 短剧).
+    SEL bgSel = sel_registerName("bottomTabBackgroundColorWithTabModel:");
+    if (tbc && [tbc respondsToSelector:bgSel]) {
+        Method m = class_getInstanceMethod(object_getClass(tbc), bgSel);
+        if (m && strcmp(method_getTypeEncoding(m), "@24@0:8@16") == 0) {
+            id model = FQXObjGet(selVC, "currentTabModel") ?: FQXObjGet(leafVC, "currentTabModel");
+            if (!model) {
+                id ctx = FQXObjGet(selVC, "bookStoreTabContext") ?: FQXObjGet(leafVC, "bookStoreTabContext");
+                id prov = FQXObjGet(ctx, "containerProvider");
+                model = FQXObjGet(prov, "currentCategoryTabModel");
+            }
+            if (model) {
+                id bgColor = ((id (*)(id, SEL, id))objc_msgSend)(tbc, bgSel, model);
+                CGFloat lum = 0.0;
+                if (FQXColorGetOpaqueLuminance(bgColor, winTraits, &lum)) {
+                    return (lum < 0.5);
+                }
+            }
+        }
+    }
+
+    BOOL sampledDark = NO;
+    if (leafVC && leafVC.isViewLoaded && FQXSampleViewSubtreeDarkPolarity(leafVC.view, winTraits, 0, &sampledDark)) {
+        return sampledDark;
+    }
+
+    UIUserInterfaceStyle dockStyle = proxy ? proxy.overrideUserInterfaceStyle : UIUserInterfaceStyleUnspecified;
+    if (dockStyle == UIUserInterfaceStyleDark) return YES;
+    if (dockStyle == UIUserInterfaceStyleLight) return NO;
+    return systemDark;
+}
+
 - (BOOL)isDarkDock {
+    if (self->_bar || self->_buttons.count) {
+        return FQXResolveActiveTabPageDarkPolarity(self->_bar,
+                                                   self->_proxy,
+                                                   self->_buttons,
+                                                   [self currentSelectedIndex]);
+    }
     UIUserInterfaceStyle dockStyle = self->_proxy ? self->_proxy.overrideUserInterfaceStyle : UIUserInterfaceStyleUnspecified;
     if (dockStyle == UIUserInterfaceStyleDark) return YES;
     if (dockStyle == UIUserInterfaceStyleLight) return NO;
-    return self->_proxy.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UITraitCollection *winTraits = self->_proxy.window ? self->_proxy.window.traitCollection : self->_proxy.traitCollection;
+    return winTraits.userInterfaceStyle == UIUserInterfaceStyleDark;
 }
 
 - (UIUserInterfaceStyle)desiredDockGlassStyle {
@@ -6880,6 +7145,107 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     // UIGlassEffectStyleClear render Light-mode's milky-white luminosity veil, whereas Dark
     // override with tintColor == nil renders pure colorless refractive glass with zero tint.
     return [self isDarkDock] ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+}
+
+static void FQXInvalidatePlatterStyleCacheOnBar(UITabBar *tabBar, UIView *curPlatter) {
+    if (!tabBar) return;
+    UIVisualEffectView *bgEff = FQXFindDockBackgroundEffect(tabBar);
+    if (bgEff) {
+        objc_setAssociatedObject(bgEff, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(bgEff, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!curPlatter) return;
+    objc_setAssociatedObject(curPlatter, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(curPlatter, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    static Class platterCls = Nil;
+    static Class itemPlatterCls = Nil;
+    static dispatch_once_t spOnce;
+    dispatch_once(&spOnce, ^{
+        platterCls = NSClassFromString(@"UIKit._UITabBarPlatterView");
+        itemPlatterCls = NSClassFromString(@"UIKit._UITabBarItemPlatterView");
+    });
+    if ((platterCls || itemPlatterCls) && curPlatter.superview) {
+        for (UIView *sib in curPlatter.superview.subviews) {
+            if ((platterCls && [sib isKindOfClass:platterCls]) ||
+                (itemPlatterCls && [sib isKindOfClass:itemPlatterCls])) {
+                objc_setAssociatedObject(sib, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(sib, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+}
+
+- (void)syncLiveDockStyleAndMaterialImmediate {
+    if (!FQXGlassEnabled() || (!self->_bar && !self->_proxy && !self->_nativeDockBar)) return;
+    BOOL darkPage = [self isDarkDock];
+    UIUserInterfaceStyle desiredStyle = [self desiredDockGlassStyle];
+
+    // Clear stale UIUserInterfaceStyleDark left on SSTabBar by the Short Drama tab when returning
+    // to Light pages ("我的" / "书架" / "书城").
+    if (!darkPage && self->_bar && self->_bar.overrideUserInterfaceStyle == UIUserInterfaceStyleDark) {
+        self->_bar.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+    }
+    if (self->_proxy && self->_proxy.overrideUserInterfaceStyle != desiredStyle) {
+        self->_proxy.overrideUserInterfaceStyle = desiredStyle;
+        objc_setAssociatedObject(self->_proxy, FQXUnifiedClearDockKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (self->_overlay && self->_overlay.overrideUserInterfaceStyle != desiredStyle) {
+        self->_overlay.overrideUserInterfaceStyle = desiredStyle;
+    }
+    if (self->_restingLens && self->_restingLens.overrideUserInterfaceStyle != desiredStyle) {
+        self->_restingLens.overrideUserInterfaceStyle = desiredStyle;
+    }
+    for (UIButton *btn in self->_buttons) {
+        if (![btn isKindOfClass:UIButton.class]) continue;
+        UIView *parent = btn.superview;
+        UIUserInterfaceStyle btnStyle = (parent == self->_proxy || parent == self->_proxy.contentView)
+            ? UIUserInterfaceStyleUnspecified
+            : desiredStyle;
+        if (btn.overrideUserInterfaceStyle != btnStyle) {
+            btn.overrideUserInterfaceStyle = btnStyle;
+        }
+    }
+
+    if (!self->_nativeDockBar) {
+        if (self->_proxy && FQXGetDockMaterialOwner(self->_proxy) != FQXDockMaterialOwnerNative) {
+            FQXApplyDockProxyMaterial(self->_bar, self->_proxy, self->_restingLens);
+        }
+        return;
+    }
+
+    UITabBar *tabBar = self->_nativeDockBar;
+    BOOL styleChanged = (self->_dockAppliedStyle != desiredStyle) ||
+                        (tabBar.overrideUserInterfaceStyle != desiredStyle);
+    if (styleChanged) {
+        self->_dockAppliedStyle = desiredStyle;
+        if (tabBar.overrideUserInterfaceStyle != desiredStyle) {
+            tabBar.overrideUserInterfaceStyle = desiredStyle;
+        }
+    }
+
+    FQXDockMaterialMode curDockMode = FQXCurrentDockMaterialMode();
+    NSInteger curDockSel = FQXEffectiveDockSelectionTintStyle();
+    NSInteger curDockIcon = FQXCurrentDockIconStyle();
+    NSInteger desiredInk = (darkPage ? 1 : 0) | ((NSInteger)curDockMode << 1) | (curDockSel << 5) | (curDockIcon << 8);
+    BOOL inkChanged = (self->_dockAppliedInkState != desiredInk);
+    if (!styleChanged && !inkChanged) return;
+
+    UIView *curPlatter = [self cachedDockPlatter] ?: FQXFindDockPlatter(tabBar);
+    if (styleChanged) {
+        self->_dockAppliedMaterialStamp = 0;
+        FQXInvalidatePlatterStyleCacheOnBar(tabBar, curPlatter);
+        FQXApplyNativeDockMaterial(tabBar, curPlatter, (desiredStyle == UIUserInterfaceStyleDark));
+        if (self->_detachedHostIndex != NSNotFound && self->_detachedButton) {
+            [self syncDetachedDockMaterial:(desiredStyle == UIUserInterfaceStyleDark)];
+        }
+    }
+    if (inkChanged && tabBar.items.count) {
+        [self applyDockItemImagesToItems:tabBar.items];
+    }
+    if (self->_nativeDockActive && [self usesFeedMotion] && ![self feedPhysicsActive]) {
+        self->_siriaiAppliedPalette = -1;
+        [self applyFeedMotionExact:self->_feedProgress exact:YES];
+    }
 }
 
 - (NSUInteger)currentSelectedIndex {
@@ -7191,9 +7557,19 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
     }
 
     if (self->_nativeDockActive) {
+        [self syncLiveDockStyleAndMaterialImmediate];
         [self syncSelectionExclusivityAnimated:YES];
         [self ensureDockZOrderInBar:self->_bar];
         FQXScheduleCYLGlassResample(self->_bar, self->_proxy);
+        __weak FQXTabBarInteraction *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            FQXTabBarInteraction *s = weakSelf;
+            if (s && s->_nativeDockActive) {
+                [s syncLiveDockStyleAndMaterialImmediate];
+            }
+        });
+    } else {
+        [self syncLiveDockStyleAndMaterialImmediate];
     }
 }
 
@@ -7611,7 +7987,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         // image views. A settings transition can otherwise capture empty items.
         [self applyDockItemImagesToItems:items];
         [UIView performWithoutAnimation:^{
-            UITabBarItemPositioning positioning = displayMode == 2 ? UITabBarItemPositioningFill : UITabBarItemPositioningAutomatic;
+            UITabBarItemPositioning positioning = UITabBarItemPositioningFill;
             if (tabBar.itemPositioning != positioning) tabBar.itemPositioning = positioning;
             [tabBar setItems:items animated:NO];
             [self syncSelectionExclusivityAnimated:NO];
@@ -7771,6 +8147,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
         [tabBar layoutIfNeeded];
         platter = FQXFindDockPlatter(tabBar);
         if (platter) [platter layoutIfNeeded];
+        FQXAlignCompatTabBarButtonsToPlatter(tabBar);
         self->_dockCachedPlatter = platter;
         if (!platter || CGRectGetHeight(platter.bounds) <= 10.0) break;
 
@@ -8034,7 +8411,7 @@ static BOOL FQXIsBarHiddenByComment(UIView *bar);
     if (visible && wasVisible && !restoreProxy && showDetached == self->_dockLastShownDetached &&
         self->_nativeDockBar && !self->_nativeDockBar.hidden &&
         (!showDetached || (self->_detachedButton && !self->_detachedButton.hidden)) &&
-        (!self->_overlay || !self->_overlay.userInteractionEnabled)) {
+        (!self->_overlay || (!self->_overlay.userInteractionEnabled && self->_overlay.layer.opacity == 0.0f))) {
         if (!self->_feedCompact && self->_feedProgress <= 0.005 &&
             (self->_feedControlsHidden || !self->_nativeDockBar.userInteractionEnabled ||
              (self->_bar && !FQXIsBarHiddenByComment(self->_bar) && !self->_bar.userInteractionEnabled))) {
@@ -8290,6 +8667,7 @@ static const char FQXDockTouchBeganKey = 0;
             return;
         }
         [self setNativeDockVisible:NO restoreProxy:YES];
+        [self syncLiveDockStyleAndMaterialImmediate];
         FQXApplyDockProxyMaterial(bar, proxy, lens);
         if ([native isKindOfClass:UISegmentedControl.class]) {
             UIControl *seg = (UIControl *)native;
@@ -8363,7 +8741,7 @@ static const char FQXDockTouchBeganKey = 0;
     }
 
     if (!self->_nativeDockBar) {
-        UITabBar *tabBar = [[UITabBar alloc] initWithFrame:bar.bounds];
+        UITabBar *tabBar = [[FQXOwnedDockTabBar alloc] initWithFrame:bar.bounds];
         tabBar.hidden = YES;
         tabBar.delegate = self;
         tabBar.clipsToBounds = NO;
@@ -8386,7 +8764,17 @@ static const char FQXDockTouchBeganKey = 0;
     }
     [self ensureDockZOrderInBar:bar];
 
+    BOOL darkPage = [self isDarkDock];
     UIUserInterfaceStyle desiredStyle = [self desiredDockGlassStyle];
+    if (!darkPage && bar && bar.overrideUserInterfaceStyle == UIUserInterfaceStyleDark) {
+        bar.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
+    }
+    if (proxy && proxy.overrideUserInterfaceStyle != desiredStyle) {
+        proxy.overrideUserInterfaceStyle = desiredStyle;
+    }
+    if (self->_overlay && self->_overlay.overrideUserInterfaceStyle != desiredStyle) {
+        self->_overlay.overrideUserInterfaceStyle = desiredStyle;
+    }
     BOOL styleChanged = (self->_dockAppliedStyle != desiredStyle) ||
                         (self->_nativeDockBar.overrideUserInterfaceStyle != desiredStyle);
     if (styleChanged) {
@@ -8399,7 +8787,7 @@ static const char FQXDockTouchBeganKey = 0;
     FQXDockMaterialMode curDockMode = FQXCurrentDockMaterialMode();
     NSInteger curDockSel = FQXEffectiveDockSelectionTintStyle();
     NSInteger curDockIcon = FQXCurrentDockIconStyle();
-    NSInteger desiredInk = ([self isDarkDock] ? 1 : 0) | ((NSInteger)curDockMode << 1) | (curDockSel << 5) | (curDockIcon << 8);
+    NSInteger desiredInk = (darkPage ? 1 : 0) | ((NSInteger)curDockMode << 1) | (curDockSel << 5) | (curDockIcon << 8);
     BOOL inkChanged = (self->_dockAppliedInkState != desiredInk);
     BOOL itemsRebuilt = [self syncDockItems];
     if (inkChanged && !itemsRebuilt) {
@@ -8408,26 +8796,7 @@ static const char FQXDockTouchBeganKey = 0;
     if (styleChanged || itemsRebuilt) {
         self->_dockAppliedMaterialStamp = 0;
         UIView *curPlatter = [self cachedDockPlatter];
-        if (curPlatter) {
-            objc_setAssociatedObject(curPlatter, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(curPlatter, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            static Class platterCls = Nil;
-            static Class itemPlatterCls = Nil;
-            static dispatch_once_t spOnce;
-            dispatch_once(&spOnce, ^{
-                platterCls = NSClassFromString(@"UIKit._UITabBarPlatterView");
-                itemPlatterCls = NSClassFromString(@"UIKit._UITabBarItemPlatterView");
-            });
-            if ((platterCls || itemPlatterCls) && curPlatter.superview) {
-                for (UIView *sib in curPlatter.superview.subviews) {
-                    if ((platterCls && [sib isKindOfClass:platterCls]) ||
-                        (itemPlatterCls && [sib isKindOfClass:itemPlatterCls])) {
-                        objc_setAssociatedObject(sib, FQXPlatterAppliedStyleKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                        objc_setAssociatedObject(sib, FQXPlatterAppliedEffectKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                    }
-                }
-            }
-        }
+        FQXInvalidatePlatterStyleCacheOnBar(self->_nativeDockBar, curPlatter);
     }
 
     // Keep the same material and navigation controls mounted in both feed sizes.
@@ -11465,6 +11834,35 @@ static void FQXRefreshAllDockAppearances(void) {
         }
         [inter->_bar setNeedsLayout];
     }
+}
+
+static void FQXSyncAllTrackedDockStylesOnTabSwitch(void) {
+    for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
+        [inter syncLiveDockStyleAndMaterialImmediate];
+        if (inter->_bar) [inter->_bar setNeedsLayout];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (FQXTabBarInteraction *inter in FQXTrackedDockInteractions().allObjects) {
+            [inter syncLiveDockStyleAndMaterialImmediate];
+            if (inter->_bar) [inter->_bar setNeedsLayout];
+        }
+    });
+}
+
+static void (*OrigSSTabBarControllerSetSelectedIndex)(id, SEL, NSUInteger);
+static void HookSSTabBarControllerSetSelectedIndex(id self, SEL _cmd, NSUInteger idx) {
+    if (OrigSSTabBarControllerSetSelectedIndex) {
+        OrigSSTabBarControllerSetSelectedIndex(self, _cmd, idx);
+    }
+    FQXSyncAllTrackedDockStylesOnTabSwitch();
+}
+
+static void (*OrigSSTabBarControllerSetSelectedVC)(id, SEL, id);
+static void HookSSTabBarControllerSetSelectedVC(id self, SEL _cmd, id vc) {
+    if (OrigSSTabBarControllerSetSelectedVC) {
+        OrigSSTabBarControllerSetSelectedVC(self, _cmd, vc);
+    }
+    FQXSyncAllTrackedDockStylesOnTabSwitch();
 }
 
 static void FQXRefreshAllAudioGlass(void);
@@ -37055,6 +37453,10 @@ void FQXInstallMotionAndAudioHooks(void) {
         FQXHookInstValidated("SSTabBar", "setFrame:", 3, "v", NULL,
                              (IMP)HookSSTabBarSetFrame, (IMP *)&OrigSSTabBarSetFrame);
         HOOK_INST("SSTabBarController", "impactFeedback", "v16@0:8", OrigBottomImpactFeedback, HookBottomImpactFeedback);
+        FQXHookInstValidated("SSTabBarController", "setSelectedIndex:", 3, "v", NULL,
+                             (IMP)HookSSTabBarControllerSetSelectedIndex, (IMP *)&OrigSSTabBarControllerSetSelectedIndex);
+        FQXHookInstValidated("SSTabBarController", "setSelectedViewController:", 3, "v", NULL,
+                             (IMP)HookSSTabBarControllerSetSelectedVC, (IMP *)&OrigSSTabBarControllerSetSelectedVC);
         FQXInstallDockHapticSuppressionHooks();
         HOOK_INST("SSTabBarController", "preferredScreenEdgesDeferringSystemGestures", "Q16@0:8", OrigTabBarControllerDeferEdges, HookTabBarControllerDeferEdges);
         HOOK_INST("SSVideoSeriesFeedViewController", "categoryView:scrollingFromLeftItem:atLeftIndex:toRightItem:atRightIndex:ratio:",
@@ -39340,6 +39742,31 @@ static void FQXExpandControlHitTestForDisc(UIView *ctrl, CGRect discFrame) {
     FQXSetControlHitTestEdgeInsetsIfSupported(ctrl, hit);
 }
 
+static BOOL FQXIsViewInsideReaderBottomToolbar(UIView *view) {
+    if (![view isKindOfClass:UIView.class]) return NO;
+    static Class bottomToolCls = Nil;
+    static Class bottomContainerCls = Nil;
+    static Class toolItemCls = Nil;
+    static Class divertCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        bottomToolCls = objc_lookUpClass("FQReaderSaaSBottomToolView");
+        bottomContainerCls = objc_lookUpClass("BDReaderBottomViewContainer");
+        toolItemCls = objc_lookUpClass("FQReaderSaaSBottomToolItemView");
+        divertCls = objc_lookUpClass("SSReaderBottomToolDivertView");
+    });
+    UIView *cur = view;
+    for (NSInteger depth = 0; cur && depth < 7; ++depth, cur = cur.superview) {
+        if ((bottomToolCls && [cur isKindOfClass:bottomToolCls]) ||
+            (bottomContainerCls && [cur isKindOfClass:bottomContainerCls]) ||
+            (toolItemCls && [cur isKindOfClass:toolItemCls]) ||
+            (divertCls && [cur isKindOfClass:divertCls])) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 static void FQXSyncReaderSpeechButtonGlassAndGlyph(UIView *speechView) {
     if (![speechView isKindOfClass:UIView.class]) return;
     UIView *btn = FQXObjGet(speechView, "speechBtn");
@@ -39353,9 +39780,11 @@ static void FQXSyncReaderSpeechButtonGlassAndGlyph(UIView *speechView) {
     }
     if (![btn isKindOfClass:UIView.class]) return;
 
-    BOOL enabled = FQXGlassEnabled();
-    if (!enabled || speechView.hidden || btn.hidden || CGRectGetWidth(btn.bounds) < 16.0) {
-        FQXOpticallyPlaceButtonGlyph(btn, CGRectZero, 22.5, NO, NO);
+    BOOL inBottomToolbar = FQXIsViewInsideReaderBottomToolbar(speechView);
+    BOOL enabled = FQXGlassEnabled() && !inBottomToolbar;
+    if (!enabled || speechView.hidden || btn.hidden ||
+        CGRectGetWidth(btn.bounds) < 28.0 || CGRectGetHeight(btn.bounds) < 28.0) {
+        FQXOpticallyPlaceButtonGlyph(btn, CGRectZero, 16.5, NO, NO);
         FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
         FQXSetControlHitTestEdgeInsetsIfSupported(btn, UIEdgeInsetsZero);
         FQXSetControlHitTestEdgeInsetsIfSupported(speechView, UIEdgeInsetsZero);
@@ -39394,14 +39823,25 @@ static void FQXSyncReaderSpeechButtonGlassAndGlyph(UIView *speechView) {
         FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, discFrame, nil, YES);
     }
 
-    // Harmonious 52pt circular Liquid Glass button with 22.5pt (~43%) "听" glyph, matching the 50pt "下一章"
-    // capsule width directly beneath it and balancing with the 76x44pt bottom reader tool capsules.
-    CGFloat targetInk = round((discD * 0.433) * 2.0) / 2.0;
+    // Harmonious 52pt circular Liquid Glass button with refined ~16.5pt "听" glyph (capped to <=46pt
+    // artwork canvas so transparent-padded bdn_novelReaderListenButton never blows up after closing TTS).
+    CGFloat targetInk = 16.5;
     FQXOpticallyPlaceButtonGlyph(btn, discFrame, targetInk, NO, YES);
+    UIImageView *speechIV = [btn isKindOfClass:UIButton.class] ? ((UIButton *)btn).imageView : nil;
+    if (speechIV && (CGRectGetWidth(speechIV.frame) > 46.0 || CGRectGetHeight(speechIV.frame) > 46.0)) {
+        CGPoint ivCenter = CGPointMake(CGRectGetMidX(discFrame), CGRectGetMidY(discFrame));
+        CGRect cappedInBtn = CGRectMake(round((ivCenter.x - 23.0) * 2.0) / 2.0,
+                                        round((ivCenter.y - 23.0) * 2.0) / 2.0,
+                                        46.0,
+                                        46.0);
+        speechIV.frame = (speechIV.superview && speechIV.superview != btn)
+            ? [btn convertRect:cappedInBtn toView:speechIV.superview]
+            : cappedInBtn;
+    }
 
     UILabel *lbl = ([btn isKindOfClass:UIButton.class]) ? ((UIButton *)btn).titleLabel : FQXPrimaryLabelInPillView(btn);
     if ([lbl isKindOfClass:UILabel.class] && !lbl.hidden && [lbl.text containsString:@"听"]) {
-        CGFloat desiredFont = round((discD * 0.43) * 2.0) / 2.0;
+        CGFloat desiredFont = 16.5;
         if (fabs(lbl.font.pointSize - desiredFont) > 0.5) {
             lbl.font = [UIFont systemFontOfSize:desiredFont weight:UIFontWeightMedium];
         }
@@ -39427,7 +39867,10 @@ static void FQXSyncReaderFloatingCommonButtonGlass(UIView *floatingBtn) {
         if (listenLbl) break;
     }
     if (!listenLbl) return;
-    if (!FQXGlassEnabled() || floatingBtn.hidden || CGRectGetWidth(floatingBtn.bounds) < 16.0) {
+    if (!FQXGlassEnabled() || FQXIsViewInsideReaderBottomToolbar(floatingBtn) ||
+        floatingBtn.hidden || CGRectGetWidth(floatingBtn.bounds) < 28.0 ||
+        CGRectGetHeight(floatingBtn.bounds) < 28.0) {
+        FQXEnsureControlGlassSurface(floatingBtn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
         FQXSetControlHitTestEdgeInsetsIfSupported(floatingBtn, UIEdgeInsetsZero);
         return;
     }
@@ -39465,13 +39908,213 @@ static void FQXSyncReaderFloatingCommonButtonGlass(UIView *floatingBtn) {
     CGRect target = surface
         ? [surface convertRect:surface.bounds toView:listenLbl.superview]
         : [floatingBtn convertRect:discInBtn toView:listenLbl.superview];
-    CGFloat desiredPt = round((discD * 0.43) * 2.0) / 2.0; // 22.5pt
+    CGFloat desiredPt = 16.5;
     if (fabs(listenLbl.font.pointSize - desiredPt) > 0.5) {
         listenLbl.font = [UIFont systemFontOfSize:desiredPt weight:UIFontWeightMedium];
     }
     listenLbl.textAlignment = NSTextAlignmentCenter;
     if (!CGRectEqualToRect(listenLbl.frame, target)) {
         listenLbl.frame = target;
+    }
+}
+
+static void FQXCollectReaderToolDescendants(UIView *root,
+                                            NSMutableArray<UILabel *> *outLabels,
+                                            NSMutableArray<UIImageView *> *outImages,
+                                            NSInteger depth) {
+    if (!root || root.hidden || depth > 3 || [root isKindOfClass:UIVisualEffectView.class]) return;
+    for (UIView *sub in root.subviews) {
+        if (sub.hidden || [sub isKindOfClass:UIVisualEffectView.class]) continue;
+        if ([sub isKindOfClass:UILabel.class]) {
+            [outLabels addObject:(UILabel *)sub];
+        } else if ([sub isKindOfClass:UIImageView.class]) {
+            [outImages addObject:(UIImageView *)sub];
+        } else {
+            FQXCollectReaderToolDescendants(sub, outLabels, outImages, depth + 1);
+        }
+    }
+}
+
+static void FQXNormalizeReaderBottomToolItemOptics(UIView *itemView, CGFloat capsuleWidth) {
+    if (![itemView isKindOfClass:UIView.class]) return;
+    CGRect ib = itemView.bounds;
+    if (!FQXGlassEnabled() || itemView.hidden || CGRectGetWidth(ib) < 12.0 || CGRectGetHeight(ib) < 20.0) {
+        FQXEnsureControlGlassSurface(itemView, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
+
+    // Ensure every visible 4-column item in FQReaderSaaSBottomToolView (including non-1..3 listen/TTS
+    // items restored after closing the 40x40 play indicator) owns a single 44pt Liquid Glass capsule.
+    UIVisualEffectView *ownedSurface = objc_getAssociatedObject(itemView, FQXCtrlGlassSurfaceKey);
+    UIVisualEffectView *coreSurface = nil;
+    for (UIView *sub in itemView.subviews) {
+        if ([sub isKindOfClass:UIVisualEffectView.class] && sub != ownedSurface &&
+            !sub.hidden && ((UIVisualEffectView *)sub).effect != nil &&
+            CGRectGetHeight(sub.bounds) >= 36.0) {
+            coreSurface = (UIVisualEffectView *)sub;
+            break;
+        }
+    }
+    if (coreSurface || capsuleWidth < 44.0) {
+        if (ownedSurface) {
+            FQXEnsureControlGlassSurface(itemView, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+        }
+    } else {
+        FQXSetViewUnclippedTracked(itemView, YES);
+        FQXSetViewClearFillTracked(itemView, YES);
+        CGRect glassRect = CGRectMake(ib.origin.x + (ib.size.width - capsuleWidth) * 0.5,
+                                      ib.origin.y + (ib.size.height - 44.0) * 0.5,
+                                      capsuleWidth,
+                                      44.0);
+        FQXEnsureControlGlassSurface(itemView, FQXCtrlGlassSurfaceKey, glassRect, nil, YES);
+        FQXExpandControlHitTestForDisc(itemView, glassRect);
+    }
+
+    // Normalize nested labels and icons when FQReaderSaaSBottomToolView transitions from the 40x40
+    // audio play indicator state back to the 4-column 24x40 normal state so the right-side "听"
+    // glyph/caption never stays enlarged at 14-22.5pt or 24-40pt.
+    BOOL isNormalColumn = (CGRectGetWidth(ib) <= 36.0);
+    NSMutableArray<UILabel *> *labels = [NSMutableArray arrayWithCapacity:4];
+    NSMutableArray<UIImageView *> *images = [NSMutableArray arrayWithCapacity:4];
+    FQXCollectReaderToolDescendants(itemView, labels, images, 0);
+
+    BOOL isListenItem = NO;
+    for (UILabel *lbl in labels) {
+        NSString *txt = [lbl.text ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if ([txt containsString:@"听"]) isListenItem = YES;
+        CGRect lf = [lbl convertRect:lbl.bounds toView:itemView];
+        BOOL isIconSlotChar = ([txt isEqualToString:@"听"] &&
+                               images.count == 0 &&
+                               CGRectGetMidY(lf) < CGRectGetHeight(ib) * 0.56);
+        if (isIconSlotChar) {
+            CGFloat maxGlyphPt = 14.5;
+            if (lbl.font.pointSize > maxGlyphPt + 0.2) {
+                lbl.font = [UIFont systemFontOfSize:maxGlyphPt weight:UIFontWeightMedium];
+            }
+            lbl.textAlignment = NSTextAlignmentCenter;
+            CGRect slotInItem = CGRectMake(CGRectGetMidX(ib) - 9.0, 2.0, 18.0, 18.0);
+            CGRect slotInParent = (lbl.superview && lbl.superview != itemView)
+                ? [itemView convertRect:slotInItem toView:lbl.superview]
+                : slotInItem;
+            if (fabs(CGRectGetWidth(lbl.frame) - 18.0) > 0.5 ||
+                fabs(CGRectGetHeight(lbl.frame) - 18.0) > 0.5 ||
+                fabs(CGRectGetMidX(lbl.frame) - CGRectGetMidX(slotInParent)) > 0.5) {
+                lbl.frame = slotInParent;
+            }
+        } else if ((isNormalColumn || [txt containsString:@"听"]) && lbl.font.pointSize > 11.2) {
+            UIFont *shrunk = [lbl.font fontWithSize:11.0];
+            if (shrunk) lbl.font = shrunk;
+        }
+    }
+    if (!isListenItem && [itemView.accessibilityLabel containsString:@"听"]) {
+        isListenItem = YES;
+    }
+
+    if (!isNormalColumn && !isListenItem) return;
+
+    for (UIImageView *iv in images) {
+        if (!CGAffineTransformIsIdentity(iv.transform)) {
+            iv.transform = CGAffineTransformIdentity;
+        }
+        CGRect curInItem = [iv convertRect:iv.bounds toView:itemView];
+        CGFloat maxDim = 18.0;
+        UIImage *img = iv.image;
+        if (isListenItem && [img isKindOfClass:UIImage.class] && img.size.width > 1.0 && img.size.height > 1.0) {
+            CGRect norm = FQXMeasureImageNormalizedInkRect(img);
+            CGFloat normMax = MAX(0.25, MAX(norm.size.width, norm.size.height));
+            // Match the ~14.0pt optical ink span of the 18x18 padded "目录 / 夜间 / 设置" toolbar icons.
+            maxDim = MIN(18.0, round((14.0 / normMax) * 2.0) / 2.0);
+        }
+        CGFloat curW = CGRectGetWidth(curInItem);
+        CGFloat curH = CGRectGetHeight(curInItem);
+        CGFloat longest = MAX(curW, curH);
+        if (longest > maxDim + 0.25 && longest > 1.0) {
+            CGFloat scale = maxDim / longest;
+            CGFloat newW = round(curW * scale * 2.0) / 2.0;
+            CGFloat newH = round(curH * scale * 2.0) / 2.0;
+            CGFloat midY = (curH > 26.0 && CGRectGetHeight(ib) >= 36.0) ? 12.0 : CGRectGetMidY(curInItem);
+            CGRect targetInItem = CGRectMake(round((CGRectGetMidX(ib) - newW * 0.5) * 2.0) / 2.0,
+                                             round((midY - newH * 0.5) * 2.0) / 2.0,
+                                             newW,
+                                             newH);
+            CGRect targetInParent = (iv.superview && iv.superview != itemView)
+                ? [itemView convertRect:targetInItem toView:iv.superview]
+                : targetInItem;
+            iv.frame = targetInParent;
+        }
+    }
+}
+
+static void FQXSyncReaderBottomToolViewOptics(UIView *toolbar) {
+    if (![toolbar isKindOfClass:UIView.class]) return;
+    static Class itemCls = Nil;
+    static Class divertCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        itemCls = objc_lookUpClass("FQReaderSaaSBottomToolItemView");
+        divertCls = objc_lookUpClass("SSReaderBottomToolDivertView");
+    });
+    if (!itemCls && !divertCls) return;
+
+    NSMutableArray<UIView *> *visibleTools = [NSMutableArray arrayWithCapacity:6];
+    CGFloat measuredCapsuleW = 0.0;
+    for (UIView *sub in toolbar.subviews) {
+        BOOL isTool = (itemCls && [sub isKindOfClass:itemCls]) ||
+                      (divertCls && [sub isKindOfClass:divertCls]);
+        if (!isTool) continue;
+        if (sub.hidden || CGRectGetWidth(sub.frame) <= 1.0 || CGRectGetHeight(sub.frame) <= 1.0) {
+            FQXEnsureControlGlassSurface(sub, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+            continue;
+        }
+        [visibleTools addObject:sub];
+        UIVisualEffectView *owned = objc_getAssociatedObject(sub, FQXCtrlGlassSurfaceKey);
+        for (UIView *child in sub.subviews) {
+            if ([child isKindOfClass:UIVisualEffectView.class] && child != owned &&
+                !child.hidden && ((UIVisualEffectView *)child).effect != nil &&
+                CGRectGetHeight(child.bounds) >= 36.0) {
+                measuredCapsuleW = CGRectGetWidth(child.bounds);
+                break;
+            }
+        }
+    }
+    if (!visibleTools.count) return;
+
+    if (measuredCapsuleW < 44.0 && FQXGlassEnabled()) {
+        CGRect tb = toolbar.bounds;
+        CGFloat width = 76.0;
+        for (NSUInteger i = 0; i < visibleTools.count; ++i) {
+            CGRect slot = visibleTools[i].frame;
+            CGFloat center = CGRectGetMidX(slot);
+            CGFloat edge = MIN(center - CGRectGetMinX(tb), CGRectGetMaxX(tb) - center);
+            width = MIN(width, 2.0 * (edge - 8.0));
+            for (NSUInteger j = i + 1; j < visibleTools.count; ++j) {
+                CGFloat otherCenter = CGRectGetMidX(visibleTools[j].frame);
+                width = MIN(width, fabs(center - otherCenter) - 8.0);
+            }
+        }
+        measuredCapsuleW = width;
+    }
+
+    for (UIView *tool in visibleTools) {
+        FQXNormalizeReaderBottomToolItemOptics(tool, measuredCapsuleW);
+    }
+}
+
+static void (*OrigReaderBottomToolViewPostLayout)(id, SEL);
+static void HookReaderBottomToolViewPostLayout(UIView *self, SEL _cmd) {
+    if (OrigReaderBottomToolViewPostLayout) OrigReaderBottomToolViewPostLayout(self, _cmd);
+    FQXSyncReaderBottomToolViewOptics(self);
+}
+
+static void (*OrigReaderBottomDivertPostLayout)(id, SEL);
+static void HookReaderBottomDivertPostLayout(UIView *self, SEL _cmd) {
+    if (OrigReaderBottomDivertPostLayout) OrigReaderBottomDivertPostLayout(self, _cmd);
+    UIView *parent = self.superview;
+    static Class toolbarCls = Nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ toolbarCls = objc_lookUpClass("FQReaderSaaSBottomToolView"); });
+    if (toolbarCls && [parent isKindOfClass:toolbarCls]) {
+        FQXSyncReaderBottomToolViewOptics(parent);
     }
 }
 
@@ -40616,6 +41259,8 @@ static void FQXInstallUniversalPageGlassHooks(void) {
         POST_HOOK("FQReaderSaaSReaderSpeechButton", "layoutSubviews", "v16@0:8", OrigReaderSpeechBtnLayout, HookReaderSpeechBtnLayout);
         POST_HOOK("FQReaderSaaSReaderSpeechButton", "readerInsertedViewBackgroundConfigChange:", "v24@0:8@16", OrigReaderSpeechBtnTheme, HookReaderSpeechBtnTheme);
         POST_HOOK("SSReaderFloatingCommonButton", "layoutSubviews", "v16@0:8", OrigReaderFloatingCommonBtnLayout, HookReaderFloatingCommonBtnLayout);
+        POST_HOOK("FQReaderSaaSBottomToolView", "layoutSubviews", "v16@0:8", OrigReaderBottomToolViewPostLayout, HookReaderBottomToolViewPostLayout);
+        POST_HOOK("SSReaderBottomToolDivertView", "layoutSubviews", "v16@0:8", OrigReaderBottomDivertPostLayout, HookReaderBottomDivertPostLayout);
 
 #undef POST_HOOK
     });
