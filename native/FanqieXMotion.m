@@ -5475,6 +5475,7 @@ static void FQXSetViewGeometry(UIView *view, CGAffineTransform transform, CGPoin
 }
 
 - (void)deformSelectionLensWithCapsule:(CGRect)capsule scaleY:(CGFloat)sy {
+    UITabBar *tabBar = self->_nativeDockBar;
     UIView *platter = [self cachedDockPlatter];
     if (!platter) {
         [self applyLensLagTransform:nil delta:CATransform3DIdentity];
