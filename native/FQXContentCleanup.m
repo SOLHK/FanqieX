@@ -1046,6 +1046,7 @@ static id FQXFindParaManagerForReader(id readerMgr){
  }
  return all.lastObject;
 }
+extern void FQXRefreshActiveReaderBottomToolbarsOnMain(void);
 static void FQXCleanStaleReaderAudioUIOnMain(void){
  // IMPORTANT: Never hide SSReaderTTSParagraphEntranceView or reset SSReaderTTSParaEntranceManager here!
  // SSReaderTTSParagraphEntranceView is the idle per-paragraph play-from-here arrow; hiding it on
@@ -1066,10 +1067,14 @@ static void FQXCleanStaleReaderAudioUIOnMain(void){
    },NO);
   }
  }
+ FQXRefreshActiveReaderBottomToolbarsOnMain();
 }
 static void FQXScheduleStaleReaderAudioUIClean(void){
  if([NSThread isMainThread])FQXCleanStaleReaderAudioUIOnMain();
  dispatch_async(dispatch_get_main_queue(),^{FQXCleanStaleReaderAudioUIOnMain();});
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.08*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+  FQXRefreshActiveReaderBottomToolbarsOnMain();
+ });
 }
 static void FQXEnsurePlaybackSessionActive(void){
  AVAudioSession *session=[AVAudioSession sharedInstance];

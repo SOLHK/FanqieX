@@ -2,6 +2,13 @@
 
 番茄小说 7.4.3–7.4.9 液态玻璃与精准广告移除插件修补工程。
 
+## FanqieX 2.1.0
+
+2.1.0 正式版云端 CI 工具链升级与底栏/听书阅读交互加固更新：解除 CI 对 `xcode-27` / iOS 27 SDK 的硬编码锁死，全面支持在标准 `macos-26` 节点上使用任意 `Xcode 26+` 与 `iOS 26+` SDK 完成构建与契约验证；进一步加固 `RegularGlassDragSelection` 模式下 `_UITabBarItemPlatterView` 首尾按钮对齐、「短剧」切回「我的 / 书架 / 书城」浅色页液态玻璃极性重置，以及边听边读在阅读页关闭听书后 `FQReaderSaaSBottomToolView` 右侧「听」字光学尺寸归一化。
+
+- [安装与更新说明](docs/REPAIR_2.1.0.md)
+- [2.1.0 真机验收](TESTING.md#210-真机验收)
+
 ## FanqieX 2.0.9
 
 2.0.9 正式版底栏几何对齐、跨页深浅外观同步与听书阅读工具栏修复更新：修复 `RegularGlassDragSelection` 模式下原生 `UITabBar` 的 `UIKit._UITabBarItemPlatterView`（`308.22pt`）与 4 个按钮容器宽度不一致导致首尾「书城」「我的」溢出玻璃胶囊的问题；修复切换到「短剧」深色页再切回「我的」「书架」浅色页时底栏液态玻璃胶囊依然残留深色外观（`overrideUserInterfaceStyle` 未同步重置）的问题；修复听读时「重进 App -> 继续听书 -> 边听边读 -> 在阅读页关闭听书」后，`FQReaderSaaSBottomToolView` 从 `40×40` 播放指示态切回 4 列 `24×40` 常规态及右侧悬浮朗读按钮恢复时右侧「听」字异常变大的问题。

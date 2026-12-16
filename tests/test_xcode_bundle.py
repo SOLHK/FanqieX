@@ -183,5 +183,56 @@ class XcodeR15ArtifactTests(XcodeArtifactTests):
         self.assertFalse(matches_apple_toolchain('Xcode 27.3', '27.3', '1.78R10'))
 
 
+class Xcode210FlexibleSDKTests(XcodeR15ArtifactTests):
+    VERSION = '2.1.0'
+
+    def test_foreign_or_failed_reports_are_rejected(self):
+        mutations = {
+            'commit': {'github_sha': 'b' * 40},
+            'version': {'plugin_version': '1.76'},
+            'toolchain': {'xcode': 'Xcode 16.4'},
+            'sdk': {'sdk_version': '18.5'},
+            'failed': {'passed': False},
+            'not reproducible': {'two_builds_identical': False},
+            'source': {'native_source_sha256': {}},
+            'candidate': {'candidate_sha256': '0' * 64},
+        }
+        for name, mutation in mutations.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as folder:
+                candidate, _, report = self.fixture(folder)
+                report.update(mutation)
+                (candidate.parent / 'xcode-build-report.json').write_text(json.dumps(report))
+                with self.assertRaises(RuntimeError):
+                    validated_xcode_bundle(candidate, self.VERSION, 'a' * 40)
+
+    def test_matching_27_3_and_patch_reported_27_2_are_accepted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            candidate, _, report = self.fixture(folder)
+            for xcode, sdk in (
+                ('26.0', '26.0'),
+                ('26.2', '26.2'),
+                ('26.4 Release Candidate', '26.4'),
+                ('26.4.1', '26.2'),
+                ('27.2', '27.2'),
+                ('27.3 beta', '27.4'),
+            ):
+                with self.subTest(xcode=xcode, sdk=sdk):
+                    self.write_toolchain_report(candidate, report, xcode, sdk)
+                    validated_xcode_bundle(candidate, self.VERSION, 'a' * 40)
+
+    def test_crossed_toolchains_and_wrong_typecheck_target_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            candidate, _, report = self.fixture(folder)
+            for xcode, sdk, target in (
+                ('16.4', '18.5', None),
+                ('25.2', '26.0', None),
+                ('26.2', '18.5', None),
+                ('26.4', '26.4', 'arm64-apple-ios26.2'),
+            ):
+                with self.subTest(xcode=xcode, sdk=sdk, target=target), self.assertRaises(RuntimeError):
+                    self.write_toolchain_report(candidate, report, xcode, sdk, target)
+                    validated_xcode_bundle(candidate, self.VERSION, 'a' * 40)
+
+
 if __name__ == '__main__':
     unittest.main()
