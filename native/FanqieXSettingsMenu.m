@@ -1327,7 +1327,7 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
                @"FanqieX.DramaHideTitleEntry.1", @"FanqieX.DramaHideSeriesTag.1",
                @"FanqieX.DramaHideTitleBadge.1", @"FanqieX.DramaHideGenreTags.1",
                @"FanqieX.DramaHideEpisodeAdaptations.1", @"FanqieX.DramaHideEpisodeSameSeries.1", @"FanqieX.DramaHideEpisodeRecommend.1",
-               @"FanqieX.DramaShowDanmakuButton.1", @"FanqieX.DramaShowProgressDot.1"] containsObject:option[@"key"]])
+               @"FanqieX.DramaShowCommentArrow.1", @"FanqieX.DramaShowDanmakuButton.1", @"FanqieX.DramaShowProgressDot.1"] containsObject:option[@"key"]])
             row.path = @"短剧/页面内容";
         if ([option[@"key"] isEqualToString:@"FanqieX.GlassDarkTint.1"])
             row.path = @"外观/玻璃与尺寸";
@@ -1366,6 +1366,7 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             @"FanqieX.DramaAutoplay.1":@"短剧 自动播放 进入播放 暂停 视频",
             @"FanqieX.DramaUnlockDanmaku.1":@"短剧 漫剧 动态漫 弹幕 弹幕开关 弹幕设置 弹幕按钮 解锁 开启 显示 长按倍速面板",
             @"FanqieX.DramaShowDanmakuButton.1":@"短剧 漫剧 动态漫 左下角 弹幕 弹幕按钮 弹 按钮 显示 隐藏 关闭 开关",
+            @"FanqieX.DramaShowCommentArrow.1":@"评论面板 左上角 下箭头 关闭 收起 短剧 漫剧",
             @"FanqieX.DramaShowProgressDot.1":@"短剧 漫剧 进度条 小白点 白点 圆点 进度点 滑块 拖拽点 隐藏 显示 关闭 开关",
             @"FanqieX.AudioLiquidGlass.1":@"听书 液态玻璃 听书液态玻璃 液态玻璃听书 听书按钮 朗读液态玻璃 听书界面 朗读界面 原版默认 玻璃 外观",
             @"FanqieX.AudioRecommendations.1":@"听书 智能朗读 朗读页 听书页 底部推荐 推荐内容 猜你喜欢 瀑布流 移除",
@@ -1510,8 +1511,10 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             FQXSettingRow *row = [FQXSettingRow new];
             row.title = swTitle;
             row.path = @"诊断与其他";
-            row.keywords = row.title;
-            UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 350, 52)];
+            BOOL diagnosticSwitch = [swTitle isEqualToString:@"开启诊断"];
+            row.keywords = diagnosticSwitch ? @"开启诊断 日志 记录 抓取 排查 bug" : row.title;
+            row.height = diagnosticSwitch ? 82 : 52;
+            UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 350, row.height)];
             UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(20, 12, 240, 28)];
             label.font = [UIFont systemFontOfSize:16];
             label.text = row.title;
@@ -1520,8 +1523,17 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             view.center = CGPointMake(300, 26);
             view.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
             [container addSubview:view];
+            if (diagnosticSwitch) {
+                UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(20, 43, 310, 35)];
+                hint.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+                hint.font = [UIFont systemFontOfSize:13];
+                hint.textColor = UIColor.secondaryLabelColor;
+                hint.numberOfLines = 2;
+                hint.text = @"复现问题前开启，不排查问题时建议关闭日志记录。";
+                view.accessibilityHint = hint.text;
+                [container addSubview:hint];
+            }
             row.content = container;
-            row.height = 52;
             [menu.catalog addObject:row];
         }
     }

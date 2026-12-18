@@ -2998,6 +2998,20 @@ void FQXInstallContentCleanupHooks(void){
   Bool0("BDADStoryAdManager","canRequestStoryAd",NO,story);
   Bool0("SSShortStoryAdConfig","enable_short_story_ad",NO,story);
   Object1("SSBizStoryAdInsertManager","getAdModelWithPageInfo:",story);
+  // The incentive card has its own model and cell, independent of inserted feed ads.
+  // Leave the post's content and access state entirely to the host.
+  Class cardModel = objc_lookUpClass("SSStoryPostInspireAdCellModel");
+  SEL pageHeight = Sel("pageHeight");
+  __block IMP nativeHeight = NULL;
+  FQX_DIAG_INSTALL_BLOCK_HOOK(cardModel, "SSStoryPostInspireAdCellModel", pageHeight, NO,
+                              "d16@0:8", "FanqieX.StoryAds.1", nativeHeight, ^CGFloat(id model) {
+      BOOL blockCard = On(story);
+      CGFloat height = blockCard ? 0 : ((CGFloat (*)(id,SEL))nativeHeight)(model, pageHeight);
+      FQXDiagRecordHook("SSStoryPostInspireAdCellModel", "pageHeight", "FanqieX.StoryAds.1",
+                        "story_incentive_card", blockCard ? "blocked" : "allowed", 0);
+      return height;
+  });
+  Void1("SSStoryPostInspireAdCell","setViewModel:",NO,story,"inspireAdView");
   Bool0("SSStoryPostFeedViewController","isInterceptAdShowAndStopScroll",NO,story);
 
   InstallHotLaunchHooks();

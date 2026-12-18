@@ -229,7 +229,7 @@ class Runtime:
         state = self.objects[receiver].state
         return (name in state or name in ('respondsToSelector:','isKindOfClass:','window',
                 'convertRect:toView:','convertRect:fromView:','layer','setHidden:',
-                'setCornerRadius:','setMasksToBounds:','setShadowOpacity:','setShadowRadius:',
+                'setCornerCurve:','setCornerRadius:','setMasksToBounds:','setShadowOpacity:','setShadowRadius:',
                 'setBackgroundColor:','setTranslatesAutoresizingMaskIntoConstraints:','safeAreaInsets','isHidden','alpha','superview','subviews',
                 'frame','bounds','setFrame:','count','objectAtIndex:','lastObject',
                 'bringSubviewToFront:','retain','release','autorelease','setNeedsLayout')
@@ -367,6 +367,8 @@ class Runtime:
                     self.event('overrideUserInterfaceStyle', receiver, value=a[2])
                 elif name == 'layer':
                     result = self.layer(receiver)
+                elif name == 'setCornerCurve:':
+                    state['cornerCurve'] = a[2]
                 elif name == 'setCornerRadius:':
                     state['cornerRadius'] = cpu.fp(0)
                     self.event('cornerRadius',receiver,value=cpu.fp(0),owner_bounds=list(self.objects[state['owner']].state['bounds']))

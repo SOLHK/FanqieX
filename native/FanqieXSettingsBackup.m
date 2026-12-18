@@ -110,6 +110,7 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.DramaDetailTopButtonsKeepTap.1": @NO,
         @"FanqieX.DramaUnlockDanmaku.1": @YES,
         @"FanqieX.DramaShowDanmakuButton.1": @YES,
+        @"FanqieX.DramaShowCommentArrow.1": @YES,
         @"FanqieX.DramaShowProgressDot.1": @YES,
         CommentMaterialStyle: @0,
         @"FanqieX.CommentAppearanceMode.1": @0,

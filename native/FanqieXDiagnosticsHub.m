@@ -13,7 +13,7 @@ extern void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_bloc
 NSString *const FQXDiagCategoryFilterPrefKey = @"FanqieX.DiagCategoryFilter.1";
 
 #ifndef FQX_BUILD_VERSION
-#define FQX_BUILD_VERSION "2.1.0"
+#define FQX_BUILD_VERSION "2.1.1"
 #endif
 static NSString *const kFQXHubPluginVersion = @FQX_BUILD_VERSION;
 
@@ -1325,7 +1325,8 @@ void FQXDiagRecordHook(const char *hostClass,
     BOOL isFailure = (outcome != NULL && strcmp(outcome, "failed") == 0);
     uint64_t count = FQXIncrementHookCounter(ruleName, selector, outcome);
     uint64_t sampleMask = FQXDiagnosticsHubIsEnhanced() ? 15ULL : 63ULL;
-    if (!isFailure && count > 2ULL && ((count & sampleMask) != 0ULL)) {
+    BOOL storyDecision = hostClass && strcmp(hostClass, "SSStoryPostInspireAdCell") == 0;
+    if (!storyDecision && !isFailure && count > 2ULL && ((count & sampleMask) != 0ULL)) {
         return;
     }
 
@@ -1343,7 +1344,7 @@ void FQXDiagRecordHook(const char *hostClass,
         @"result": outStr, // blocked | allowed | skipped | failed
         @"callCount": @(count),
         @"durationMs": @(round(durationMs * 1000.0) / 1000.0),
-    }, isFailure);
+    }, isFailure || storyDecision);
 }
 
 BOOL FQXDiagInstallOwnedHook(Class target,
@@ -2237,7 +2238,7 @@ void FQXDiagnosticsHubFinalizeExport(NSURL *coreExportURL,
         NSDictionary *lastSession = FQXReadLastSessionOnHubQueue();
         NSArray *lastEntries = lastSession[@"entries"];
         if ([lastEntries isKindOfClass:NSArray.class]) {
-            for (id entry in lastEntries) FQXAddHubEntry(entry, hubItems, seen, 0);
+            for (id entry in lastEntries) FQXAddHubEntry(entry, hubItems, seen, windowStart);
         }
         FQXReadJSONLinesFileInto(FQXHubPreviousFileURL(), hubItems, seen, windowStart);
         FQXReadJSONLinesFileInto(FQXHubActiveFileURL(), hubItems, seen, windowStart);
@@ -2298,6 +2299,13 @@ void FQXDiagnosticsHubFinalizeExport(NSURL *coreExportURL,
         root[@"categoryFilterDisplayName"] = FQXDiagCategoryDisplayName(clampedFilter);
         NSMutableDictionary *hubSummary = [@{
             @"hubVersion": kFQXHubPluginVersion,
+            @"recordingEnabledAtExport": @(FQXDiagnosticsHubIsEnabled()),
+            @"currentSessionId": gFQXHubSessionId ?: @"",
+            @"currentSessionRecordCount": @([combined indexesOfObjectsPassingTest:^BOOL(NSDictionary *item, NSUInteger idx, BOOL *stop) {
+                (void)idx; (void)stop;
+                NSString *session = item[@"sessionId"];
+                return [session isEqual:gFQXHubSessionId] || [session isEqual:root[@"sessionId"]];
+            }].count),
             @"enhancedMode": @(FQXDiagnosticsHubIsEnhanced()),
             @"categoryFilter": desiredCatKey,
             @"categoryCountsBeforeFilter": categoryCounts,

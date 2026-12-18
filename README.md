@@ -2,6 +2,10 @@
 
 番茄小说 7.4.3–7.4.9 液态玻璃与精准广告移除插件修补工程。
 
+## FanqieX 2.1.1（test）
+
+[本版变更](docs/REPAIR_2.1.1.md) · [真机验收](TESTING.md#211-真机验收)
+
 ## FanqieX 2.1.0
 
 2.1.0 正式版云端 CI 工具链升级与底栏/听书阅读交互加固更新：解除 CI 对 `xcode-27` / iOS 27 SDK 的硬编码锁死，全面支持在标准 `macos-26` 节点上使用任意 `Xcode 26+` 与 `iOS 26+` SDK 完成构建与契约验证；进一步加固 `RegularGlassDragSelection` 模式下 `_UITabBarItemPlatterView` 首尾按钮对齐、「短剧」切回「我的 / 书架 / 书城」浅色页液态玻璃极性重置，以及边听边读在阅读页关闭听书后 `FQReaderSaaSBottomToolView` 右侧「听」字光学尺寸归一化。

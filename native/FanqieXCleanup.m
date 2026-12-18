@@ -203,6 +203,7 @@ void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t blo
     X(DramaAutoplay, "DramaAutoplay", "关闭短剧进入自动播放", "drama", NO) \
     X(DramaUnlockDanmaku, "DramaUnlockDanmaku", "解锁短剧与漫剧弹幕功能", "drama", YES) \
     X(DramaShowDanmakuButton, "DramaShowDanmakuButton", "显示左下角弹幕按钮", "drama", YES) \
+    X(DramaShowCommentArrow, "DramaShowCommentArrow", "显示评论区收起箭头", "drama", YES) \
     X(DramaShowProgressDot, "DramaShowProgressDot", "显示短剧进度条小白点", "drama", YES) \
     X(ReaderRatingInvite, "ReaderRatingInvite", "关闭阅读评价邀请", "readerFeatures", NO) \
     X(ExcerptWidgetGuide, "ExcerptWidgetGuide", "隐藏书摘小组件提醒", "readerFeatures", NO) \
@@ -2798,6 +2799,7 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
                [key isEqualToString:CommentAppearanceModeKey] ||
                [key isEqualToString:CommentComposerStyleKey] ||
                [key isEqualToString:CommentActivityBannerKey] ||
+               [key isEqualToString:DramaShowCommentArrowKey] ||
                [key isEqualToString:CommentSearchEntranceKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refreshCommentSel = sel_registerName("refreshCommentGlass");

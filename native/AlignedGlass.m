@@ -314,15 +314,28 @@ static void ApplySurface(Obj view,Rect material,B preserveOwner) {
     if (transaction) V0(transaction,"commit");
     objc_setAssociatedObject(view,BusyKey,0,0);
 }
+static void ShelfContinuousCorners(Obj view) {
+    Obj surface=FQHSurface(view);
+    if (!surface || Radius(surface)==10) return;
+    Obj cls=Lookup("UICornerConfiguration");
+    if (Responds(cls,"capsuleConfigurationWithMaximumRadius:")) {
+        Obj config=((Obj(*)(Obj,Sel,double))Message)(cls,sel_registerName("capsuleConfigurationWithMaximumRadius:"),10);
+        if (config) V1(surface,"setCornerConfiguration:",config);
+    }
+    V1(Get(surface,"layer"),"setCornerCurve:",Text("continuous"));
+    SetRadius(surface,10);
+}
 void FQHApply(Obj view) {
     if (!Kind(view,"UIView")) return;
     Rect material=((Rect(*)(Obj,Sel))Message)(view,sel_registerName("bounds"));
-    if (FQHIsDuration(view)) {
+    B duration=FQHIsDuration(view);
+    if (duration) {
         double height=__builtin_fmin(material.height,32);
         material.y+=(material.height-height)*0.5;
         material.height=height;
     }
     ApplySurface(view,material,0);
+    if (duration) ShelfContinuousCorners(view);
 }
 void FQHHeader(Obj view) {
     if (!Kind(view,"UIView")) return;
@@ -1569,6 +1582,7 @@ static void ShelfTopHit(Obj holder,Obj search,Obj more,Obj edit) {
 }
 void FQHShelf(Obj self) {
     if (objc_getAssociatedObject(self,OwnerBusyKey)) return;
+    if (Get(Get(Get(self,"menuHandler"),"moreMenuView"),"superview")) return;
     objc_setAssociatedObject(self,OwnerBusyKey,self,0);
     Obj search=Get(self,"searchButton"),more=Get(self,"moreButton"),parent=Get(self,"searchAndMoreView");
     Obj searchRole=objc_getAssociatedObject(search,ShelfRoleKey),moreRole=objc_getAssociatedObject(more,ShelfRoleKey);
@@ -5008,13 +5022,13 @@ void FQHDramaSpacing178R2(Obj root) {
     const char *status="inactive";
     B eligible=Enabled() && window && DramaSpacingVisible178R2(root) &&
         screen.height>screen.width && b.height>b.width && b.width>=screen.width-4;
+    Rect placed={0};
     if (eligible) {
-        Rect placed=Convert(root,b,window);
-        // Attached feed cells can move vertically onscreen without laying out
-        // their children again. Keep their installed constraint while paging
-        // and across UINavigationController push/pop parallax (-0.3 * width).
+        placed=Convert(root,b,window);
+        // A detail player moves right during interactive pop. Its insert and
+        // rail still share local coordinates until the player leaves the window.
         eligible=VisibleRect(placed) &&
-            placed.x>screen.x-screen.width*0.5 && placed.x<screen.x+2 &&
+            placed.x>screen.x-screen.width*0.5 && placed.x<screen.x+(outer ? 2 : screen.width) &&
             __builtin_fabs(placed.width-b.width)<0.5 &&
             __builtin_fabs(placed.height-b.height)<0.5;
     }
@@ -5199,6 +5213,8 @@ void FQHDramaSpacing178R2(Obj root) {
         Obj record=O0(Lookup("NSMutableDictionary"),"dictionary");
         Put(record,"status",Text(status)); Put(record,"shiftY",Number(shift));
         Put(record,"revision",Text(outer ? "outer-episode-glass" : "episode-glass-178R8"));
+        Put(record,"playerOffsetX",Number(placed.x-screen.x));
+        Put(record,"originalNovel",BoolBox(Kind(entry,"SSShortVideoOriginalNovelEntranceView")));
         Put(record,"spacingReference",Text("episodeGlassToTrack")); Put(record,"gap",Number(12));
         if (glass) {
             Rect actualGlass=Convert(glass,Bounds(glass),root);
@@ -5483,6 +5499,7 @@ static void ShelfTabStyle(Obj view,Obj model,B selected) {
     material.x+=(bounds.width-material.width)*0.5;
     material.y+=(bounds.height-material.height)*0.5;
     ApplySurface(view,material,0);
+    ShelfContinuousCorners(view);
     Obj surface=FQHSurface(view);
     if (surface && objc_getAssociatedObject(model,ShelfTabModelStockKey)) {
         // UIKit commits the constraints rebuilt by the host on the inner title
@@ -5567,6 +5584,7 @@ static void ShelfFilterStyle(Obj view) {
     material.x+=(material.width-width)*0.5; material.width=width;
     material.y+=(material.height-height)*0.5; material.height=height;
     ApplySurface(view,material,0);
+    ShelfContinuousCorners(view);
     Obj arrow=Get(view,"arrowView");
     B plain=!arrow || Flag(arrow,"isHidden");
     Obj caption=Get(view,"textLabel"),text=Get(caption,"text");
@@ -5606,6 +5624,7 @@ static void ShelfActionGlass(Obj button,B filter) {
     material.x+=(material.width-width)*0.5; material.width=width;
     material.y+=(material.height-height)*0.5; material.height=height;
     ApplySurface(button,material,0);
+    ShelfContinuousCorners(button);
     if (filter) {
         ShelfRightEdge(button,FQHSurface(button),Enabled());
         if (FQHSurface(button) && !Get(button,"currentImage")) {

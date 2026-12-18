@@ -26069,9 +26069,87 @@ static const char FQXK_FQXShelf525LayoutStampKey = 0;
 @implementation FQXShelf525LayoutStamp
 @end
 
+static char FQXShelfMenuWindowSizeKey, FQXShelfMenuStartedKey;
+
+static BOOL FQXShelfMenuAttached(id tab) {
+    id handler = FQXRawIvarObj(tab, "_menuHandler");
+    UIView *menu = FQXRawIvarObj(handler, "_moreMenuView");
+    return [menu isKindOfClass:UIView.class] && menu.superview != nil;
+}
+
+static void (*OrigShelfMoreTap)(UIViewController *, SEL, id);
+static void HookShelfMoreTap(UIViewController *tab, SEL cmd, id sender) {
+    UIWindow *window = tab.viewIfLoaded.window;
+    if (window) {
+        objc_setAssociatedObject(tab, &FQXShelfMenuWindowSizeKey, [NSValue valueWithCGSize:window.bounds.size],
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (FQXDiagnosticsHubIsEnabled()) {
+        objc_setAssociatedObject(tab, &FQXShelfMenuStartedKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UIView *button = FQXObjGet(tab, "moreButton");
+        CGRect frame = [button isKindOfClass:UIView.class] ? [button convertRect:button.bounds toView:window] : CGRectZero;
+        FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_tap",
+                           @{@"anchor": NSStringFromCGRect(frame), @"alreadyAttached": @(FQXShelfMenuAttached(tab))}, YES);
+    }
+    OrigShelfMoreTap(tab, cmd, sender);
+    if (FQXDiagnosticsHubIsEnabled()) {
+        FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_presented", @{@"attached": @(FQXShelfMenuAttached(tab))}, YES);
+    }
+}
+
+static void (*OrigShelfRequestDismiss)(id, SEL);
+static void HookShelfRequestDismiss(id handler, SEL cmd) {
+    if (FQXDiagnosticsHubIsEnabled()) {
+        UIView *menu = FQXRawIvarObj(handler, "_moreMenuView");
+        FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_dismiss_request",
+                          @{@"attached": @(menu.superview != nil)}, YES);
+    }
+    OrigShelfRequestDismiss(handler, cmd);
+}
+
+static BOOL (*OrigShelfMenuRotation)(UIViewController *, SEL, id, id);
+static BOOL HookShelfMenuRotation(UIViewController *tab, SEL cmd, id handler, id menu) {
+    BOOL requested = OrigShelfMenuRotation(tab, cmd, handler, menu);
+    NSValue *opened = objc_getAssociatedObject(tab, &FQXShelfMenuWindowSizeKey);
+    UIWindow *window = tab.viewIfLoaded.window;
+    // Trait changes while mounting glass are not a window resize.
+    BOOL unchanged = opened && window && CGSizeEqualToSize(opened.CGSizeValue, window.bounds.size);
+    if (FQXDiagnosticsHubIsEnabled()) {
+        FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_rotation",
+                           @{@"requestedDismiss": @(requested), @"sameWindowSize": @(unchanged)}, YES);
+    }
+    return requested && !unchanged;
+}
+
+static void (*OrigShelfMenuDismissed)(UIViewController *, SEL, id, id);
+static void HookShelfMenuDismissed(UIViewController *tab, SEL cmd, id handler, id menu) {
+    NSNumber *started = objc_getAssociatedObject(tab, &FQXShelfMenuStartedKey);
+    if (started && FQXDiagnosticsHubIsEnabled()) {
+        FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_dismissed",
+                           @{@"elapsedMs": @(llround((CACurrentMediaTime() - started.doubleValue) * 1000))}, YES);
+    }
+    objc_setAssociatedObject(tab, &FQXShelfMenuWindowSizeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(tab, &FQXShelfMenuStartedKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    OrigShelfMenuDismissed(tab, cmd, handler, menu);
+}
+
 static void (*OrigShelf525DidLayoutSubviews)(id, SEL);
 static void HookShelf525DidLayoutSubviews(UIViewController *self, SEL _cmd) {
     if (OrigShelf525DidLayoutSubviews) OrigShelf525DidLayoutSubviews(self, _cmd);
+    UIViewController *current = FQXObjGet(self, "currentTabVC");
+    if (FQXShelfMenuAttached(current)) {
+        if (FQXDiagnosticsHubIsEnabled()) {
+            static char lastLayout;
+            UIView *button = FQXObjGet(current, "moreButton");
+            CGRect anchor = [button isKindOfClass:UIView.class] ? [button convertRect:button.bounds toView:nil] : CGRectZero;
+            NSValue *last = objc_getAssociatedObject(current, &lastLayout);
+            if (!last || !CGRectEqualToRect(last.CGRectValue, anchor)) {
+                objc_setAssociatedObject(current, &lastLayout, [NSValue valueWithCGRect:anchor], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_layout", @{@"anchor": NSStringFromCGRect(anchor)}, YES);
+            }
+        }
+        return;
+    }
     NSArray *models = FQXObjGet(self, "bookshelfTabModelArray");
     // The startup tab may have built its pages before the deferred hooks were installed.
     if (FQXShelfVisibleRootTabModels(models) != models) FQXUpdateShelfRootControllerTabs(self);
@@ -29448,6 +29526,19 @@ static void FQXScheduleDelayedBannerScan(UIViewController *controller);
 static void FQXStyleDramaPanel(UIViewController *controller) {
     if (!controller) return;
     [FQXTrackedCommentPanels() addObject:controller];
+    UIView *arrow = FQXObjGet(controller, "backBtn");
+    if ([arrow isKindOfClass:UIView.class]) {
+        id pref = [NSUserDefaults.standardUserDefaults objectForKey:@"FanqieX.DramaShowCommentArrow.1"];
+        BOOL hide = pref && ![pref boolValue];
+        // Only own the close control in the bottom sheet. Keep the full-screen exit.
+        BOOL fullscreen = FQXBoolGet(controller, "isCommentPanelFullscreen", NO);
+        BOOL before = arrow.hidden;
+        FQXAudioSetHiddenTracked(arrow, hide && !fullscreen);
+        if (before != arrow.hidden && FQXDiagnosticsHubIsEnabled()) {
+            FQXDiagRecordEvent(FQXDiagCategoryUI, @"drama_comment_arrow",
+                               @{@"hidden": @(arrow.hidden), @"fullscreen": @(fullscreen)}, NO);
+        }
+    }
     BOOL glass = FQXStyleCommentSheet(controller.viewIfLoaded, NO);
     FQXClearCommentSurface(FQXObjGet(controller, "fqc_headerView"), glass);
     UIView *titles = FQXObjGet(controller, "categoryTitleView");
@@ -33560,7 +33651,7 @@ static void FQXEnsureShareSheetClassHooked(UIView *target, UIView *card) {
 }
 
 static BOOL FQXShouldSkipShareCandidateClass(NSString *clsName) {
-    if (!clsName.length) return YES;
+    if (!clsName.length || [clsName isEqualToString:@"SSPopoverMenuView"]) return YES;
     if ([clsName hasPrefix:@"FQX"] || [clsName hasPrefix:@"FanqieX"]) return YES;
     if ([clsName hasPrefix:@"_UI"]) {
         if ([clsName containsString:@"Sheet"] || [clsName containsString:@"Transition"] ||
@@ -38186,15 +38277,21 @@ static void FQXApplyManagedGlyphSpecImmediate(UIView *ctrl, FQXManagedGlyphSpec 
         CGRect cb = ctrl.bounds;
         // Exact signed hit-test edge insets so each slot in a dual connected capsule claims strictly
         // its own [0, halfW] or [halfW, 2*halfW] region with zero overlap and zero dead zone.
-        UIEdgeInsets hitInsets = UIEdgeInsetsMake(CGRectGetMinY(targetRect),
-                                                  CGRectGetMinX(targetRect),
-                                                  CGRectGetHeight(cb) - CGRectGetMaxY(targetRect),
-                                                  CGRectGetWidth(cb) - CGRectGetMaxX(targetRect));
+        CGRect hit = targetRect;
+        if (CGRectEqualToRect(spec.slotRectInSurface, refSurface.bounds)) {
+            // A circular search disc is visual only. Retain a 44pt tap target.
+            hit = CGRectInset(hit, MIN(0, (hit.size.width - 44) * 0.5), MIN(0, (hit.size.height - 44) * 0.5));
+        }
+        UIEdgeInsets hitInsets = UIEdgeInsetsMake(CGRectGetMinY(hit),
+                                                  CGRectGetMinX(hit),
+                                                  CGRectGetHeight(cb) - CGRectGetMaxY(hit),
+                                                  CGRectGetWidth(cb) - CGRectGetMaxX(hit));
         FQXSetControlHitTestEdgeInsetsIfSupported(ctrl, hitInsets);
         for (UIView *anc = ctrl.superview; anc && anc != refSurface.superview; anc = anc.superview) {
             FQXSetViewUnclippedTracked(anc, YES);
             CGRect surfInAnc = [refSurface convertRect:refSurface.bounds toView:anc];
             CGRect expanded = CGRectUnion(anc.bounds, CGRectInset(surfInAnc, -4.0, -4.0));
+            expanded = CGRectUnion(expanded, [ctrl convertRect:hit toView:anc]);
             CGRect ab = anc.bounds;
             UIEdgeInsets ancInsets = UIEdgeInsetsMake(MIN(0.0, CGRectGetMinY(expanded)),
                                                       MIN(0.0, CGRectGetMinX(expanded)),
@@ -38443,11 +38540,18 @@ static void FQXSetViewClearFillTracked(UIView *view, BOOL clearFill) {
     }
 }
 
-static UIVisualEffectView *FQXEnsureControlGlassSurface(UIView *host,
+static void FQXStyleShelfCorners(UIVisualEffectView *surface) {
+    if (!surface) return;
+    FQXApplyCornerConfiguration(surface, 10.0, YES);
+    surface.layer.cornerCurve = kCACornerCurveContinuous;
+    if (surface.layer.cornerRadius != 10.0) surface.layer.cornerRadius = 10.0;
+}
+
+static UIVisualEffectView *FQXEnsureControlGlassSurfaceWithShape(UIView *host,
                                                         const void *key,
                                                         CGRect frameInHost,
                                                         UIView *belowView,
-                                                        BOOL enabled) {
+                                                        BOOL enabled, BOOL shelfCorners) {
     if (![host isKindOfClass:UIView.class]) return nil;
     UIVisualEffectView *surface = objc_getAssociatedObject(host, key);
     if (!enabled || CGRectGetWidth(frameInHost) < 4.0 || CGRectGetHeight(frameInHost) < 4.0) {
@@ -38478,9 +38582,11 @@ static UIVisualEffectView *FQXEnsureControlGlassSurface(UIView *host,
         surface.frame = frameInHost;
     }
     CGFloat r = MIN(CGRectGetWidth(frameInHost), CGRectGetHeight(frameInHost)) * 0.5;
-    FQXApplyCornerConfiguration(surface, 0.0, NO);
-    if (fabs(surface.layer.cornerRadius - r) > 0.25) {
-        surface.layer.cornerRadius = r;
+    if (shelfCorners) {
+        FQXStyleShelfCorners(surface);
+    } else {
+        FQXApplyCornerConfiguration(surface, 0.0, NO);
+        if (fabs(surface.layer.cornerRadius - r) > 0.25) surface.layer.cornerRadius = r;
     }
     if (belowView && belowView.superview == host && belowView != surface) {
         if (surface.superview != host) {
@@ -38496,6 +38602,11 @@ static UIVisualEffectView *FQXEnsureControlGlassSurface(UIView *host,
         [host insertSubview:surface atIndex:0];
     }
     return surface;
+}
+
+static UIVisualEffectView *FQXEnsureControlGlassSurface(UIView *host, const void *key,
+                                                        CGRect frame, UIView *below, BOOL enabled) {
+    return FQXEnsureControlGlassSurfaceWithShape(host, key, frame, below, enabled, NO);
 }
 
 static BOOL FQXHasExistingAnyGlassSurfaceChild(UIView *view) {
@@ -38818,6 +38929,51 @@ static void FQXFixSearchInputCapsuleEdges(UIView *searchBg, UIView *bar, BOOL en
     }
 }
 
+static void FQXAlignSearchAI(UIView *bar, UIView *background, BOOL enabled) {
+    UIView *icon = FQXObjGet(bar, "aiSearchIcon");
+    if (![icon isKindOfClass:UIView.class] || ![icon isDescendantOfView:bar]) return;
+    UIView *line = FQXObjGet(bar, "beforeVerLine");
+    UITextField *field = FQXObjGet(bar, "searchTextField");
+    CGRect box = [background convertRect:background.bounds toView:bar];
+    BOOL active = enabled && !icon.hidden && icon.alpha > 0.01 && CGRectGetWidth(box) >= 120;
+    CGFloat midY = CGRectGetMidY(box);
+    CGFloat midX = CGRectGetMaxX(box) - MAX(18.0, CGRectGetWidth(icon.bounds) / 2.0 + 2.0);
+    FQXAudioPlaceView(icon, [bar convertPoint:CGPointMake(midX, midY) toView:icon.superview], active);
+    CGFloat dividerX = midX - MAX(18.0, CGRectGetWidth(icon.bounds) / 2.0);
+    if ([line isKindOfClass:UIView.class] && [line isDescendantOfView:bar]) {
+        FQXAudioPlaceView(line, [bar convertPoint:CGPointMake(dividerX, midY) toView:line.superview],
+                          active && !line.hidden);
+    }
+    // Keep native editing, selection, and the clear button inside the available text area.
+    if ([field isKindOfClass:UITextField.class] && [field isDescendantOfView:bar] &&
+        ![icon isDescendantOfView:field]) {
+        static char stockKey, appliedKey;
+        NSValue *applied = objc_getAssociatedObject(field, &appliedKey);
+        CGRect stock = applied && CGRectEqualToRect(field.frame, applied.CGRectValue)
+            ? [objc_getAssociatedObject(field, &stockKey) CGRectValue] : field.frame;
+        CGRect wanted = stock;
+        CGFloat edge = [bar convertPoint:CGPointMake(dividerX - 6, midY) toView:field.superview].x;
+        if (active && edge > CGRectGetMinX(stock) + 36) {
+            wanted.size.width = MIN(CGRectGetWidth(stock), edge - CGRectGetMinX(stock));
+        }
+        if (!CGRectEqualToRect(wanted, field.frame)) {
+            field.frame = wanted;
+            objc_setAssociatedObject(field, &stockKey, [NSValue valueWithCGRect:stock], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(field, &appliedKey, [NSValue valueWithCGRect:wanted], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    if (active && FQXDiagnosticsHubIsEnabled()) {
+        static char lastBox;
+        NSValue *previous = objc_getAssociatedObject(icon, &lastBox);
+        if (!previous || !CGRectEqualToRect(previous.CGRectValue, box)) {
+            objc_setAssociatedObject(icon, &lastBox, [NSValue valueWithCGRect:box], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            FQXDiagRecordEvent(FQXDiagCategoryUI, @"search_ai_layout",
+                               @{@"inputWidth": @(box.size.width), @"rightInset": @(CGRectGetMaxX(box)-midX),
+                                 @"dividerX": @(dividerX), @"iconWidth": @(icon.bounds.size.width)}, NO);
+        }
+    }
+}
+
 static void FQXSyncSearchNavigationBarGlass(UIView *bar) {
     if (![bar isKindOfClass:UIView.class]) return;
     CGFloat barW = CGRectGetWidth(bar.bounds);
@@ -38866,6 +39022,7 @@ static void FQXSyncSearchNavigationBarGlass(UIView *bar) {
     }
 
     if (!enabled) {
+        FQXAlignSearchAI(bar, searchBg, NO);
         FQXFixSearchInputCapsuleEdges(searchBg, bar, NO);
         FQXEnsureControlGlassSurface(bar, FQXCtrlGlassLeftSurfaceKey, CGRectZero, nil, NO);
         FQXEnsureControlGlassSurface(bar, FQXCtrlGlassRightSurfaceKey, CGRectZero, nil, NO);
@@ -38929,6 +39086,7 @@ static void FQXSyncSearchNavigationBarGlass(UIView *bar) {
         }
     }
     FQXFixSearchInputCapsuleEdges(searchBg, bar, YES);
+    FQXAlignSearchAI(bar, searchBg, YES);
 
     UIView *rootView = FQXRootViewForChildView(bar);
     if (rootView) {
@@ -39181,7 +39339,7 @@ static void FQXEnsureConnectedPillDivider(UIVisualEffectView *surface, CGFloat s
 static BOOL gFQXShelfTopRightStylingInFlight = NO;
 
 static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewController *curTab) {
-    if (gFQXShelfTopRightStylingInFlight) return;
+    if (gFQXShelfTopRightStylingInFlight || FQXShelfMenuAttached(curTab)) return;
     UIViewController *primaryVC = curTab ?: shelf525;
     if (!primaryVC) return;
 
@@ -39373,12 +39531,12 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
     if (rowCenterYInRoot < 12.0) rowCenterYInRoot = 78.0;
 
     // Anti-mistouch 30pt-tall dual-button Liquid Glass capsule (92x30pt on >=400pt widths,
-    // 88x30pt on compact widths; 40x30pt standalone search capsule) matching the 46x30pt left tabs,
+    // 88x30pt on compact widths; circular standalone search) matching the 46x30pt left tabs,
     // with 16.5pt/16.0pt glyphs dynamically locked to the exact 4-way center of each slot and
     // native Auto-Layout button frames left untouched so secondary popovers never flash or close.
     const CGFloat pillH = kFQXUnifiedSubPillHeight;
     CGFloat halfW = (rootW >= 400.0) ? 46.0 : 44.0;
-    const CGFloat singleW = 40.0;
+    const CGFloat singleW = pillH;
     BOOL dualConnected = (searchVis && moreVis);
     if (dualConnected && (rightEdgeInRoot - minAllowedPillX) < halfW * 2.0) {
         halfW = MAX(32.0, floor(((rightEdgeInRoot - minAllowedPillX) * 0.5) * 2.0) / 2.0);
@@ -39397,7 +39555,7 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
         FQXSetControlHitTestEdgeInsetsIfSupported(holder, UIEdgeInsetsMake(-12.0, -12.0, -12.0, -12.0));
     }
 
-    if (holder != coordRoot && holder.superview &&
+    if (dualConnected && holder != coordRoot && holder.superview &&
         searchBtn.superview == holder && (!moreVis || moreBtn.superview == holder)) {
         CGFloat editExtra = (editVis && relocatedEdit.superview == holder) ? (CGRectGetWidth(relocatedEdit.bounds) + 8.0) : 0.0;
         CGRect holderInRoot = CGRectMake(CGRectGetMinX(pillInRoot) - editExtra,
@@ -39451,11 +39609,11 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
     if (shelf525) {
         objc_setAssociatedObject(shelf525, FQXLastRightSurfaceHolderKey, coordRoot, OBJC_ASSOCIATION_ASSIGN);
     }
-    UIVisualEffectView *groupSurface = FQXEnsureControlGlassSurface(coordRoot,
+    UIVisualEffectView *groupSurface = FQXEnsureControlGlassSurfaceWithShape(coordRoot,
                                                                     FQXCtrlGlassRightSurfaceKey,
                                                                     pillInRoot,
                                                                     firstBranchInRoot,
-                                                                    YES);
+                                                                    YES, dualConnected);
     FQXEnsureConnectedPillDivider(groupSurface, halfW, dualConnected);
 
     if (dualConnected) {
@@ -39500,9 +39658,10 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
 
         CGRect fullSlotInSurface = CGRectMake(0.0, 0.0, pillW, pillH);
         if (!CGAffineTransformIsIdentity(onlyBtn.transform)) onlyBtn.transform = CGAffineTransformIdentity;
+        // Size the glass independently of the original button's hit area.
         if (onlyBtn.translatesAutoresizingMaskIntoConstraints && onlyBtn.superview && groupSurface && onlyBtn != holder) {
-            CGRect slotInSuper = [groupSurface convertRect:fullSlotInSurface toView:onlyBtn.superview];
-            if (!CGRectEqualToRect(onlyBtn.frame, slotInSuper)) onlyBtn.frame = slotInSuper;
+            CGPoint center = [groupSurface convertPoint:CGPointMake(pillW * 0.5, pillH * 0.5) toView:onlyBtn.superview];
+            if (!CGPointEqualToPoint(onlyBtn.center, center)) onlyBtn.center = center;
         }
         FQXOpticallyPlaceButtonGlyphInSurfaceSlot(onlyBtn, groupSurface, fullSlotInSurface, 16.5, YES, YES);
     }
@@ -39598,11 +39757,10 @@ static void FQXStyleSingleShelfFilterActionButton(UIView *btn, UIView *header, C
         if (!CGRectEqualToRect(existingCoreGlass.frame, capsuleInBtn)) {
             existingCoreGlass.frame = capsuleInBtn;
         }
-        FQXApplyCornerConfiguration(existingCoreGlass, 0.0, NO);
-        existingCoreGlass.layer.cornerRadius = capsuleH * 0.5;
+        FQXStyleShelfCorners(existingCoreGlass);
         activeGlass = existingCoreGlass;
     } else {
-        activeGlass = FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, capsuleInBtn, nil, YES);
+        activeGlass = FQXEnsureControlGlassSurfaceWithShape(btn, FQXCtrlGlassSurfaceKey, capsuleInBtn, nil, YES, YES);
     }
 
     if (activeGlass && rightMaxXInHeader > 80.0) {
@@ -40374,7 +40532,7 @@ static void FQXApplyUnifiedGlassToSubPill(UIView *pill, BOOL enabled) {
                                    round(((CGRectGetHeight(b) - h) * 0.5) * 2.0) / 2.0,
                                    desiredW,
                                    h);
-    FQXEnsureControlGlassSurface(pill, FQXCtrlGlassSurfaceKey, glassFrame, nil, YES);
+    FQXEnsureControlGlassSurfaceWithShape(pill, FQXCtrlGlassSurfaceKey, glassFrame, nil, YES, YES);
     if (desiredW > CGRectGetWidth(b) + 1.0 || h > CGRectGetHeight(b) + 1.0) {
         UIEdgeInsets hitInsets = UIEdgeInsetsMake(MIN(0.0, CGRectGetMinY(glassFrame) - 3.0),
                                                   MIN(0.0, CGRectGetMinX(glassFrame) - 3.0),
@@ -41393,6 +41551,10 @@ static void FQXInstallShelfPostGlassHooks(void) {
                                             4, "v", NULL, (IMP)HookShelf525DidScrollSelectTab, (IMP *)&OrigShelf525DidScrollSelectTab);
             }
         }
+        POST_HOOK("SSBookShelfMoreMenuHandler", "dismissMenu", "v16@0:8", OrigShelfRequestDismiss, HookShelfRequestDismiss);
+        POST_HOOK("SSBookShelfSubViewController", "headerViewDidClickMore:", "v24@0:8@16", OrigShelfMoreTap, HookShelfMoreTap);
+        POST_HOOK("SSBookShelfSubViewController", "moreMenuHandler:shouldDismissMenuOnOrientationChange:", "B32@0:8@16@24", OrigShelfMenuRotation, HookShelfMenuRotation);
+        POST_HOOK("SSBookShelfSubViewController", "moreMenuHandler:menuDidDismiss:", "v32@0:8@16@24", OrigShelfMenuDismissed, HookShelfMenuDismissed);
         POST_HOOK("SSBookShelfSubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfSubVCDidLayout, HookShelfSubVCDidLayout);
         {
             Class _cSub = objc_lookUpClass("SSBookShelfSubViewController");
