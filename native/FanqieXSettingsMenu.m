@@ -1357,6 +1357,7 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             @"FanqieX.DramaHideEpisodeRecommend.1":@"短剧 漫剧 选集 底部推荐 推荐视频 猜你喜欢 双列推荐 更多推荐 隐藏 关闭",
             @"FanqieX.CommentActivityBanner.1":@"评论区 公告 活动 社区公约 文明发言 活动横幅 激励 创作者计划 段评 顶部 隐藏 关闭",
             @"FanqieX.CommentSearchEntrance.1":@"评论区 大家都在搜 大家在搜 热搜 搜索 推荐 顶部 隐藏 关闭",
+            @"FanqieX.CommentSameSeries.1":@"评论区 同系列 同系列作品 续集 相关作品 系列 顶部 横幅 搜索 隐藏 关闭 开关 短剧 漫剧",
             @"FanqieX.DramaOutlineActions.1":@"侧栏 点赞 评论 收藏 分享 线条 空心 轮廓 图标",
             @"FanqieX.DramaShowCollect.1":@"短剧 右侧 收藏 星星 互动按钮 隐藏",
             @"FanqieX.DramaShowComment.1":@"短剧 右侧 评论 气泡 互动按钮 隐藏",
@@ -1366,7 +1367,7 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             @"FanqieX.DramaAutoplay.1":@"短剧 自动播放 进入播放 暂停 视频",
             @"FanqieX.DramaUnlockDanmaku.1":@"短剧 漫剧 动态漫 弹幕 弹幕开关 弹幕设置 弹幕按钮 解锁 开启 显示 长按倍速面板",
             @"FanqieX.DramaShowDanmakuButton.1":@"短剧 漫剧 动态漫 左下角 弹幕 弹幕按钮 弹 按钮 显示 隐藏 关闭 开关",
-            @"FanqieX.DramaShowCommentArrow.1":@"评论面板 左上角 下箭头 关闭 收起 短剧 漫剧",
+            @"FanqieX.DramaShowCommentArrow.1":@"评论区 评论面板 左上角 下箭头 收起箭头 箭头 关闭 收起 隐藏 开关 短剧 漫剧",
             @"FanqieX.DramaShowProgressDot.1":@"短剧 漫剧 进度条 小白点 白点 圆点 进度点 滑块 拖拽点 隐藏 显示 关闭 开关",
             @"FanqieX.AudioLiquidGlass.1":@"听书 液态玻璃 听书液态玻璃 液态玻璃听书 听书按钮 朗读液态玻璃 听书界面 朗读界面 原版默认 玻璃 外观",
             @"FanqieX.AudioRecommendations.1":@"听书 智能朗读 朗读页 听书页 底部推荐 推荐内容 猜你喜欢 瀑布流 移除",
@@ -1445,6 +1446,16 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             } else {
                 [menu.catalog addObject:row];
             }
+        }
+        if ([option[@"key"] isEqualToString:@"FanqieX.DramaShowCommentArrow.1"]) {
+            FQXSettingRow *arrowMirror = [FQXSettingRow new];
+            arrowMirror.inverted = YES;
+            arrowMirror.title = @"隐藏评论区收起箭头";
+            arrowMirror.path = @"评论区净化";
+            arrowMirror.hiddenFromSearch = YES;
+            arrowMirror.option = option;
+            arrowMirror.height = 52;
+            [menu.catalog addObject:arrowMirror];
         }
         if ([option[@"key"] isEqualToString:@"FanqieX.GlassDarkTint.1"]) {
             for (NSString *mirrorPath in @[@"短剧"]) {

@@ -314,28 +314,15 @@ static void ApplySurface(Obj view,Rect material,B preserveOwner) {
     if (transaction) V0(transaction,"commit");
     objc_setAssociatedObject(view,BusyKey,0,0);
 }
-static void ShelfContinuousCorners(Obj view) {
-    Obj surface=FQHSurface(view);
-    if (!surface || Radius(surface)==10) return;
-    Obj cls=Lookup("UICornerConfiguration");
-    if (Responds(cls,"capsuleConfigurationWithMaximumRadius:")) {
-        Obj config=((Obj(*)(Obj,Sel,double))Message)(cls,sel_registerName("capsuleConfigurationWithMaximumRadius:"),10);
-        if (config) V1(surface,"setCornerConfiguration:",config);
-    }
-    V1(Get(surface,"layer"),"setCornerCurve:",Text("continuous"));
-    SetRadius(surface,10);
-}
 void FQHApply(Obj view) {
     if (!Kind(view,"UIView")) return;
     Rect material=((Rect(*)(Obj,Sel))Message)(view,sel_registerName("bounds"));
-    B duration=FQHIsDuration(view);
-    if (duration) {
+    if (FQHIsDuration(view)) {
         double height=__builtin_fmin(material.height,32);
         material.y+=(material.height-height)*0.5;
         material.height=height;
     }
     ApplySurface(view,material,0);
-    if (duration) ShelfContinuousCorners(view);
 }
 void FQHHeader(Obj view) {
     if (!Kind(view,"UIView")) return;
@@ -1580,9 +1567,14 @@ static void ShelfTopHit(Obj holder,Obj search,Obj more,Obj edit) {
     IncludeMaterial(edit,holder,&area);
     if (searchGlass || moreGlass || edit) EnsureHit(holder,area); else RestoreHit(holder);
 }
+static B ShelfMenuOpen(Obj self) {
+    if (Get(Get(Get(self,"menuHandler"),"moreMenuView"),"superview")) return 1;
+    Obj motion=Lookup("FQXDockMotion");
+    return motion && Responds(motion,"isShelfMoreMenuAttached") && Flag(motion,"isShelfMoreMenuAttached");
+}
 void FQHShelf(Obj self) {
     if (objc_getAssociatedObject(self,OwnerBusyKey)) return;
-    if (Get(Get(Get(self,"menuHandler"),"moreMenuView"),"superview")) return;
+    if (ShelfMenuOpen(self)) return;
     objc_setAssociatedObject(self,OwnerBusyKey,self,0);
     Obj search=Get(self,"searchButton"),more=Get(self,"moreButton"),parent=Get(self,"searchAndMoreView");
     Obj searchRole=objc_getAssociatedObject(search,ShelfRoleKey),moreRole=objc_getAssociatedObject(more,ShelfRoleKey);
@@ -1671,7 +1663,7 @@ static void ShelfLayout(Obj self,Sel cmd) {
 static void ShelfButtonLayout(Obj self,Sel cmd) {
     ((void(*)(Obj,Sel))Original("FQReaderSaaSBaseButton","fqx170_originalLayout"))(self,cmd);
     Obj role=objc_getAssociatedObject(self,ShelfRoleKey);
-    if (role) Icon(self,Double(role)==2 ? IconShelfStandaloneSearch :
+    if (role && !ShelfMenuOpen(0)) Icon(self,Double(role)==2 ? IconShelfStandaloneSearch :
         Flag(role,"boolValue") ? IconShelfSearch : IconShelfMore);
 }
 static void ListenLabelKey(void) {}
@@ -5499,7 +5491,6 @@ static void ShelfTabStyle(Obj view,Obj model,B selected) {
     material.x+=(bounds.width-material.width)*0.5;
     material.y+=(bounds.height-material.height)*0.5;
     ApplySurface(view,material,0);
-    ShelfContinuousCorners(view);
     Obj surface=FQHSurface(view);
     if (surface && objc_getAssociatedObject(model,ShelfTabModelStockKey)) {
         // UIKit commits the constraints rebuilt by the host on the inner title
@@ -5584,7 +5575,6 @@ static void ShelfFilterStyle(Obj view) {
     material.x+=(material.width-width)*0.5; material.width=width;
     material.y+=(material.height-height)*0.5; material.height=height;
     ApplySurface(view,material,0);
-    ShelfContinuousCorners(view);
     Obj arrow=Get(view,"arrowView");
     B plain=!arrow || Flag(arrow,"isHidden");
     Obj caption=Get(view,"textLabel"),text=Get(caption,"text");
@@ -5624,7 +5614,6 @@ static void ShelfActionGlass(Obj button,B filter) {
     material.x+=(material.width-width)*0.5; material.width=width;
     material.y+=(material.height-height)*0.5; material.height=height;
     ApplySurface(button,material,0);
-    ShelfContinuousCorners(button);
     if (filter) {
         ShelfRightEdge(button,FQHSurface(button),Enabled());
         if (FQHSurface(button) && !Get(button,"currentImage")) {

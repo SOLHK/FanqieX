@@ -2,6 +2,10 @@
 
 番茄小说 7.4.3–7.4.9 液态玻璃与精准广告移除插件修补工程。
 
+## FanqieX 2.1.2（test）
+
+[本版变更](docs/REPAIR_2.1.2.md) · [真机验收](TESTING.md#212-真机验收)
+
 ## FanqieX 2.1.1（test）
 
 [本版变更](docs/REPAIR_2.1.1.md) · [真机验收](TESTING.md#211-真机验收)

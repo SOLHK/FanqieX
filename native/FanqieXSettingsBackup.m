@@ -118,6 +118,7 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.AudioLiquidGlass.1": @NO,
         @"FanqieX.CommentActivityBanner.1": @YES,
         @"FanqieX.CommentSearchEntrance.1": @YES,
+        @"FanqieX.CommentSameSeries.1": @YES,
         @"FanqieX.DramaFollowBottomWidth.1": @NO,
         @"FanqieX.FullscreenFill.1": @NO,
         @"FanqieX.MineBenefitsCard.1": @YES,

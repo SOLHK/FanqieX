@@ -38,12 +38,12 @@ from merge_book_export import (
 )
 
 
-def _make_core_211_from_baseline() -> bytes:
+def _make_core_212_from_baseline() -> bytes:
     raw = bytearray((ROOT / "baseline" / "FanqieAdBlock-1.5.8.dylib").read_bytes())
-    struct.pack_into("<I", raw, 0x818, 0x21100)
+    struct.pack_into("<I", raw, 0x818, 0x21200)
     cmds = commands(raw)
     id_cmd = next(c for c in cmds if c["cmd"] == LC_ID_DYLIB)
-    enc = b"@rpath/FanqieX-2.1.1.dylib\0"
+    enc = b"@rpath/FanqieX-2.1.2.dylib\0"
     rc = bytearray(id_cmd["raw"])
     rc[24:] = enc.ljust(len(rc) - 24, b"\0")
     raw[id_cmd["offset"]:id_cmd["offset"] + len(rc)] = rc
@@ -64,7 +64,7 @@ def _make_synthetic_export(arch: str = "arm64", ptr_format: int | None = None,
     if ptr_format is None:
         ptr_format = 12 if is_arm64e else 6
     subtype = 0x80000002 if is_arm64e else 0
-    install = f"@rpath/FanqieX-2.1.1-{arch}.dylib"
+    install = f"@rpath/FanqieX-2.1.2-{arch}.dylib"
     img = bytearray(0x18000)
 
     struct.pack_into("<II", img, 0x2000, 0xD65F03C0, 0xD65F03C0)
@@ -210,8 +210,8 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.verify_yml = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
         self.xcode_yml = (ROOT / ".github" / "workflows" / "xcode27.yml").read_text(encoding="utf-8")
 
-    def test_release_211_identity_and_docs(self) -> None:
-        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.1.1")
+    def test_release_212_identity_and_docs(self) -> None:
+        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.1.2")
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.4.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.5.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.6.md").is_file())
@@ -220,6 +220,7 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.9.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.0.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.1.md").is_file())
+        self.assertTrue((ROOT / "docs" / "REPAIR_2.1.2.md").is_file())
         self.assertIn("--fast", self.verify_py)
         self.assertIn("fast_flag=(--fast)", self.verify_yml)
         self.assertIn("runs-on: macos-26", self.xcode_yml)
@@ -341,8 +342,8 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("--arch arm64e --arch-suffix", self.xcode_yml)
         self.assertNotIn("lipo", self.xcode_yml)
         self.assertNotIn("lipo", self.verify_yml)
-        self.assertIn("name: FanqieX-2.1.1-arm64", self.verify_yml)
-        self.assertIn("name: FanqieX-2.1.1-arm64e", self.verify_yml)
+        self.assertIn("name: FanqieX-2.1.2-arm64", self.verify_yml)
+        self.assertIn("name: FanqieX-2.1.2-arm64e", self.verify_yml)
         self.assertIn("--arch arm64", self.verify_yml)
         self.assertIn("--arch arm64e", self.verify_yml)
 
@@ -501,7 +502,7 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("hit = dock;", hit_hook)
 
     def test_separate_arm64_and_arm64e_macho_merge_pac_bridge_and_fat_rejection(self) -> None:
-        core = _make_core_211_from_baseline()
+        core = _make_core_212_from_baseline()
         exp_arm64 = _make_synthetic_export("arm64", ptr_format=6, include_settings_menu=True)
         exp_arm64e = _make_synthetic_export("arm64e", ptr_format=12, include_settings_menu=True)
 
@@ -534,19 +535,19 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertEqual(cf_isa_word & ~((0x7FF << 51) | 0xFFFFFF), CFSTRING_ISA_AUTH_BITS)
 
         with tempfile.TemporaryDirectory() as td:
-            p64 = Path(td) / "FanqieX-2.1.1-arm64.dylib"
-            p64e = Path(td) / "FanqieX-2.1.1-arm64e.dylib"
+            p64 = Path(td) / "FanqieX-2.1.2-arm64.dylib"
+            p64e = Path(td) / "FanqieX-2.1.2-arm64e.dylib"
             p64.write_bytes(merged_64)
             p64e.write_bytes(merged_64e)
-            v64 = validate_binary(p64, "@rpath/FanqieX-2.1.1-arm64.dylib", arch="arm64")
-            v64e = validate_binary(p64e, "@rpath/FanqieX-2.1.1-arm64e.dylib", arch="arm64e")
+            v64 = validate_binary(p64, "@rpath/FanqieX-2.1.2-arm64.dylib", arch="arm64")
+            v64e = validate_binary(p64e, "@rpath/FanqieX-2.1.2-arm64e.dylib", arch="arm64e")
             self.assertEqual(v64["arch"], "arm64")
             self.assertEqual(v64e["arch"], "arm64e")
             # Cross-architecture mismatch must be rejected
             with self.assertRaises(ValueError):
-                validate_binary(p64, "@rpath/FanqieX-2.1.1-arm64.dylib", arch="arm64e")
+                validate_binary(p64, "@rpath/FanqieX-2.1.2-arm64.dylib", arch="arm64e")
             with self.assertRaises(ValueError):
-                validate_binary(p64e, "@rpath/FanqieX-2.1.1-arm64e.dylib", arch="arm64")
+                validate_binary(p64e, "@rpath/FanqieX-2.1.2-arm64e.dylib", arch="arm64")
 
         # Fat / universal binary header must be rejected
         fat_fake = b"\xca\xfe\xba\xbe" + bytes(64)
@@ -557,6 +558,52 @@ class Smoothness204ContractTests(unittest.TestCase):
         exp_no_menu = _make_synthetic_export("arm64", ptr_format=6, include_settings_menu=False)
         with self.assertRaises(ValueError):
             merge(core, exp_no_menu)
+
+    def test_212_shelf_capsules_comment_switches_and_more_menu_guard(self) -> None:
+        aligned = (ROOT / "native" / "AlignedGlass.m").read_text(encoding="utf-8")
+        backup = (ROOT / "native" / "FanqieXSettingsBackup.m").read_text(encoding="utf-8")
+
+        # 1. Bookshelf / History / Favorites buttons restored to full capsule corners (no 10pt squircle override)
+        self.assertNotIn("ShelfContinuousCorners", aligned)
+        self.assertNotIn("FQXStyleShelfCorners", self.motion)
+        self.assertNotIn("FQXEnsureControlGlassSurfaceWithShape", self.motion)
+
+        # 2. Comment chevron + same-series switches wired across Cleanup, Backup, SettingsMenu, and Motion
+        self.assertIn('X(CommentSameSeries, "CommentSameSeries", "显示评论区同系列作品", "comment", YES)', self.cleanup)
+        self.assertIn('[key isEqualToString:CommentSameSeriesKey]', self.cleanup)
+        self.assertIn('@"FanqieX.CommentSameSeries.1": @YES', backup)
+        self.assertIn('@"FanqieX.CommentSameSeries.1":', self.settings_menu)
+        self.assertIn('arrowMirror.title = @"隐藏评论区收起箭头";', self.settings_menu)
+        for token in (
+            "CommentSameSeriesPrefKey",
+            "DramaShowCommentArrowPrefKey",
+            "FQXCommentSameSeriesEnabled",
+            "FQXDramaShowCommentArrowEnabled",
+            "FQXApplyDramaCommentArrowState",
+            "FQXTrackedCommentArrowButtons",
+            "FQXTrackedDynamicSameSeriesBanners",
+            "FQXCommentSearchEntranceShouldHide",
+            "FQXCommentBannerKindSameSeries",
+            'containsString:@"同系列作品"',
+        ):
+            with self.subTest(comment_token=token):
+                self.assertIn(token, self.motion)
+
+        # 3. Bookshelf more-menu flash-dismiss guard across AlignedGlass and FanqieXMotion
+        self.assertIn("ShelfMenuOpen(", aligned)
+        self.assertIn("isShelfMoreMenuAttached", aligned)
+        for token in (
+            "+ (BOOL)isShelfMoreMenuAttached",
+            "gFQXLastWindowTouchBeganSeq",
+            "FQXShelfMenuGuardStamp",
+            "FQXShelfStampMenuHandler",
+            "shelf_more_dismiss_blocked",
+            "FQXShelfAnyMoreMenuAttached()",
+            "HookShelf525WillDisappear",
+            "HookShelfSubWillDisappearGuard",
+        ):
+            with self.subTest(shelf_token=token):
+                self.assertIn(token, self.motion)
 
     def test_no_unused_static_functions_in_modified_native_sources(self) -> None:
         for name, text in (

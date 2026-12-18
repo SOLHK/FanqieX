@@ -112,6 +112,7 @@ void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t blo
     X(ReaderComments, "ReaderComments", "显示章末开启评论", "reader", YES) \
     X(CommentActivityBanner, "CommentActivityBanner", "显示评论区公告与活动", "comment", YES) \
     X(CommentSearchEntrance, "CommentSearchEntrance", "显示评论区大家都在搜", "comment", YES) \
+    X(CommentSameSeries, "CommentSameSeries", "显示评论区同系列作品", "comment", YES) \
     X(ReaderEarnMore, "ReaderEarnMore", "显示阅读页去赚更多", "reader", YES) \
     X(SpeechFloat, "ReaderSpeechFloat", "显示阅读页听书悬浮按钮", "reader", YES) \
     X(ReaderHotCommentBadge, "ReaderHotCommentBadge", "显示阅读顶部热评", "readerFeatures", YES) \
@@ -2800,7 +2801,8 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
                [key isEqualToString:CommentComposerStyleKey] ||
                [key isEqualToString:CommentActivityBannerKey] ||
                [key isEqualToString:DramaShowCommentArrowKey] ||
-               [key isEqualToString:CommentSearchEntranceKey]) {
+               [key isEqualToString:CommentSearchEntranceKey] ||
+               [key isEqualToString:CommentSameSeriesKey]) {
         Class dockMotion = objc_lookUpClass("FQXDockMotion");
         SEL refreshCommentSel = sel_registerName("refreshCommentGlass");
         if ([dockMotion respondsToSelector:refreshCommentSel]) {
