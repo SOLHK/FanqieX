@@ -1114,7 +1114,9 @@ LSglass_class: .asciz "UIGlassEffect"
 LStint: .asciz "tintColor"
 LSinteractive: .asciz "isInteractive"
 LSversion:
-    .if FQ_VERSION == 0x21200
+    .if FQ_VERSION == 0x21300
+    .asciz "2.1.3"
+    .elseif FQ_VERSION == 0x21200
     .asciz "2.1.2"
     .elseif FQ_VERSION == 0x21100
     .asciz "2.1.1"

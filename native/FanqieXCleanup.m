@@ -12,6 +12,8 @@
 extern void FQXInstallContentCleanupHooks(void);
 extern void FQXInstallMotionAndAudioHooks(void);
 extern void FQXRefreshReaderAndAudioPendants(void);
+extern void FQXSyncReaderSpeechButtonOnMain(UIView *speechView);
+extern void FQXShelfClearDisappearingFlag(UIViewController *vc);
 void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t block);
 
 static os_unfair_lock gFQXPostLaunchLock = OS_UNFAIR_LOCK_INIT;
@@ -807,6 +809,9 @@ static void ShelfSyncColdStartVisibility(id controller, id collectionViewObj) {
 static void (*NativeShelfWillAppear)(id, SEL, BOOL);
 static void ShelfWillAppear(id owner, SEL cmd, BOOL animated) {
     LastShelf = owner;
+    if ([owner isKindOfClass:UIViewController.class]) {
+        FQXShelfClearDisappearingFlag((UIViewController *)owner);
+    }
     if (NativeShelfWillAppear) NativeShelfWillAppear(owner, cmd, animated);
     ShelfSyncColdStartVisibility(owner, nil);
 }
@@ -814,6 +819,9 @@ static void ShelfWillAppear(id owner, SEL cmd, BOOL animated) {
 static void (*NativeShelfAppeared)(id, SEL, BOOL);
 static void ShelfAppeared(id owner, SEL cmd, BOOL animated) {
     LastShelf = owner;
+    if ([owner isKindOfClass:UIViewController.class]) {
+        FQXShelfClearDisappearingFlag((UIViewController *)owner);
+    }
     if (NativeShelfAppeared) NativeShelfAppeared(owner, cmd, animated);
     ShelfSyncColdStartVisibility(owner, nil);
 }
@@ -1588,7 +1596,11 @@ static void (*NativeSpeechHidden)(id, SEL, BOOL);
 static void SpeechHidden(id owner, SEL cmd, BOOL hidden) {
     objc_setAssociatedObject(owner, &SpeechRequestedHidden, @(hidden), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     LastSpeechButton = owner;
-    NativeSpeechHidden(owner, cmd, hidden || !Option(SpeechFloatKey, YES));
+    BOOL effectiveHidden = hidden || !Option(SpeechFloatKey, YES);
+    NativeSpeechHidden(owner, cmd, effectiveHidden);
+    if ([owner isKindOfClass:UIView.class]) {
+        FQXSyncReaderSpeechButtonOnMain((UIView *)owner);
+    }
 }
 
 typedef void (^PresentationCompletion)(NSUInteger);

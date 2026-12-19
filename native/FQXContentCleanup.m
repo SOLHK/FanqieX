@@ -1075,6 +1075,9 @@ static void FQXScheduleStaleReaderAudioUIClean(void){
  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.08*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
   FQXRefreshActiveReaderBottomToolbarsOnMain();
  });
+ dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.32*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+  FQXRefreshActiveReaderBottomToolbarsOnMain();
+ });
 }
 static void FQXEnsurePlaybackSessionActive(void){
  AVAudioSession *session=[AVAudioSession sharedInstance];

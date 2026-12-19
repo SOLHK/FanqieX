@@ -26226,14 +26226,32 @@ static BOOL FQXShelfAnyMoreMenuAttached(void) {
     return FQXShelfActiveMoreMenuView(NULL, NULL, NULL) != nil;
 }
 
+static UIViewController *FQXShelfParent525ForTab(UIViewController *tab) {
+    if (![tab isKindOfClass:UIViewController.class]) return nil;
+    Class shelf525Cls = objc_lookUpClass("SSBookShelf525ViewController");
+    if (!shelf525Cls) return nil;
+    if ([tab isKindOfClass:shelf525Cls]) return tab;
+    id del = FQXObjGet(tab, "delegate");
+    if ([del isKindOfClass:shelf525Cls]) return (UIViewController *)del;
+    for (UIViewController *p = tab.parentViewController; p; p = p.parentViewController) {
+        if ([p isKindOfClass:shelf525Cls]) return p;
+    }
+    return nil;
+}
+
 static void FQXShelfStampMenuHandler(id handler,
                                      UIView *menu,
                                      UIViewController *shelf,
                                      UIViewController *tab,
                                      UIWindow *win) {
     if (!handler || !menu || !menu.superview) return;
+    if (!shelf && tab) shelf = FQXShelfParent525ForTab(tab);
     FQXShelfMenuGuardStamp *existing = objc_getAssociatedObject(handler, &FQXShelfMenuGuardStampKey);
-    if (existing && existing.menu == menu) return;
+    if (existing && existing.menu == menu) {
+        if (!existing.openedShelf && shelf) existing.openedShelf = shelf;
+        if (!existing.openedTab && tab) existing.openedTab = tab;
+        return;
+    }
     UIWindow *effWin = menu.window ?: win ?: shelf.viewIfLoaded.window ?: tab.viewIfLoaded.window;
     FQXShelfMenuGuardStamp *stamp = [FQXShelfMenuGuardStamp new];
     stamp.menu = menu;
@@ -26285,10 +26303,26 @@ static CGRect FQXShelfResolveMoreButtonAnchor(UIViewController *shelf525, UIView
     return [button convertRect:button.bounds toView:button.window];
 }
 
-static BOOL FQXShelfViewControllerIsDisappearing(UIViewController *vc) {
+void FQXShelfClearDisappearingFlag(UIViewController *vc);
+void FQXShelfClearDisappearingFlag(UIViewController *vc) {
+    if (![vc isKindOfClass:UIViewController.class]) return;
+    objc_setAssociatedObject(vc, &FQXShelfDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    id curTab = FQXObjGet(vc, "currentTabVC");
+    if ([curTab isKindOfClass:UIViewController.class] && curTab != vc) {
+        objc_setAssociatedObject(curTab, &FQXShelfDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    for (UIViewController *child in vc.childViewControllers) {
+        if (child != vc) {
+            objc_setAssociatedObject(child, &FQXShelfDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+}
+
+static BOOL FQXShelfViewControllerDisappearedSince(UIViewController *vc, CFTimeInterval sinceTime) {
     if (!vc) return NO;
-    return [objc_getAssociatedObject(vc, &FQXShelfDisappearingKey) boolValue] ||
-           vc.isBeingDismissed || vc.isMovingFromParentViewController;
+    if (vc.isBeingDismissed || vc.isMovingFromParentViewController) return YES;
+    NSNumber *disappearedAt = objc_getAssociatedObject(vc, &FQXShelfDisappearingKey);
+    return [disappearedAt isKindOfClass:NSNumber.class] && disappearedAt.doubleValue >= sinceTime;
 }
 
 static BOOL FQXShelfTabScrollIsTracking(UIViewController *tab) {
@@ -26303,6 +26337,9 @@ static BOOL FQXShelfTabScrollIsTracking(UIViewController *tab) {
 
 static void (*OrigShelfMoreTap)(UIViewController *, SEL, id);
 static void HookShelfMoreTap(UIViewController *tab, SEL cmd, id sender) {
+    UIViewController *shelf = FQXShelfParent525ForTab(tab);
+    FQXShelfClearDisappearingFlag(tab);
+    if (shelf && shelf != tab) FQXShelfClearDisappearingFlag(shelf);
     UIWindow *window = tab.viewIfLoaded.window;
     if (window) {
         objc_setAssociatedObject(tab, &FQXShelfMenuWindowSizeKey, [NSValue valueWithCGSize:window.bounds.size],
@@ -26310,7 +26347,7 @@ static void HookShelfMoreTap(UIViewController *tab, SEL cmd, id sender) {
     }
     if (FQXDiagnosticsHubIsEnabled()) {
         objc_setAssociatedObject(tab, &FQXShelfMenuStartedKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        CGRect frame = FQXShelfResolveMoreButtonAnchor(nil, tab);
+        CGRect frame = FQXShelfResolveMoreButtonAnchor(shelf, tab);
         FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_tap",
                            @{@"anchor": NSStringFromCGRect(frame), @"alreadyAttached": @(FQXShelfMenuAttached(tab))}, YES);
     }
@@ -26318,7 +26355,7 @@ static void HookShelfMoreTap(UIViewController *tab, SEL cmd, id sender) {
     id handler = FQXShelfMenuHandlerForObject(tab);
     UIView *menu = FQXShelfMenuViewForHandler(handler);
     if (handler && menu && menu.superview) {
-        FQXShelfStampMenuHandler(handler, menu, nil, tab, window);
+        FQXShelfStampMenuHandler(handler, menu, shelf, tab, window);
     }
     if (FQXDiagnosticsHubIsEnabled()) {
         FQXDiagRecordEvent(FQXDiagCategoryUI, @"shelf_more_presented", @{@"attached": @(FQXShelfMenuAttached(tab))}, YES);
@@ -26351,11 +26388,12 @@ static void HookShelfRequestDismiss(id handler, SEL cmd) {
         UIViewController *openedShelf = stamp.openedShelf;
         UIViewController *openedTab = stamp.openedTab;
         BOOL shelfOk = !openedShelf ||
-            (!FQXShelfViewControllerIsDisappearing(openedShelf) &&
+            (!FQXShelfViewControllerDisappearedSince(openedShelf, stamp.openedAt) &&
              openedShelf.isViewLoaded && openedShelf.view.window != nil &&
              (!openedTab || FQXObjGet(openedShelf, "currentTabVC") == openedTab));
         BOOL tabOk = !openedTab ||
-            (!FQXShelfViewControllerIsDisappearing(openedTab) &&
+            (!FQXShelfViewControllerDisappearedSince(openedTab, stamp.openedAt) &&
+             openedTab.isViewLoaded && openedTab.view.window != nil &&
              !FQXShelfTabScrollIsTracking(openedTab));
         if (sameWinSize && shelfOk && tabOk) {
             if (FQXDiagnosticsHubIsEnabled()) {
@@ -26412,19 +26450,13 @@ static void HookShelfMenuDismissed(UIViewController *tab, SEL cmd, id handler, i
 
 static void (*OrigShelf525WillDisappear)(id, SEL, BOOL);
 static void HookShelf525WillDisappear(UIViewController *self, SEL _cmd, BOOL animated) {
-    objc_setAssociatedObject(self, &FQXShelfDisappearingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(self, &FQXShelfDisappearingKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (OrigShelf525WillDisappear) OrigShelf525WillDisappear(self, _cmd, animated);
-}
-
-static void (*OrigShelfSubWillAppearGuard)(id, SEL, BOOL);
-static void HookShelfSubWillAppearGuard(UIViewController *self, SEL _cmd, BOOL animated) {
-    objc_setAssociatedObject(self, &FQXShelfDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (OrigShelfSubWillAppearGuard) OrigShelfSubWillAppearGuard(self, _cmd, animated);
 }
 
 static void (*OrigShelfSubWillDisappearGuard)(id, SEL, BOOL);
 static void HookShelfSubWillDisappearGuard(UIViewController *self, SEL _cmd, BOOL animated) {
-    objc_setAssociatedObject(self, &FQXShelfDisappearingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(self, &FQXShelfDisappearingKey, @(CACurrentMediaTime()), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (OrigShelfSubWillDisappearGuard) OrigShelfSubWillDisappearGuard(self, _cmd, animated);
 }
 
@@ -26501,7 +26533,7 @@ static void HookShelf525DidScrollSelectTab(UIViewController *self, SEL _cmd, id 
 
 static void (*OrigShelf525DidAppear)(id, SEL, BOOL);
 static void HookShelf525DidAppear(UIViewController *self, SEL _cmd, BOOL animated) {
-    objc_setAssociatedObject(self, &FQXShelfDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FQXShelfClearDisappearingFlag(self);
     if (OrigShelf525DidAppear) OrigShelf525DidAppear(self, _cmd, animated);
     if (self.isViewLoaded) FQXEnsureActiveDockInteractiveAndExpanded(self.view.window, YES);
     FQXSyncShelfHeaderRightButtons(self);
@@ -32313,7 +32345,7 @@ static void HookReaderViewDidAppearForDedup(UIViewController *self, SEL cmd, BOO
 
 static void (*OrigShelfWillAppearAudioDedup)(id, SEL, BOOL);
 static void HookShelfWillAppearAudioDedup(UIViewController *self, SEL cmd, BOOL animated) {
-    objc_setAssociatedObject(self, &FQXShelfDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FQXShelfClearDisappearingFlag(self);
     if (OrigShelfWillAppearAudioDedup) OrigShelfWillAppearAudioDedup(self, cmd, animated);
     FQXDeduplicateAudioIndicators(nil);
     if (self.isViewLoaded) {
@@ -38158,7 +38190,8 @@ void FQXInstallMotionAndAudioHooks(void) {
         HOOK_INST("SSShortVideoRcmdReasonViewManager", "navigateToSchema:withRecommendReasonModel:",
                   "v32@0:8@16@24", OrigDramaReasonNavigate, HookDramaReasonNavigate);
         HOOK_INST("SSBookShelfFunctionCell", "layoutSubviews", "v16@0:8", OrigShelfFunctionCellLayout, HookShelfFunctionCellLayout);
-        HOOK_INST("SSBookShelf525ViewController", "viewWillAppear:", "v20@0:8B16", OrigShelfWillAppearAudioDedup, HookShelfWillAppearAudioDedup);
+        FQXHookInstValidated("SSBookShelf525ViewController", "viewWillAppear:", 3, "v", NULL,
+                             (IMP)HookShelfWillAppearAudioDedup, (IMP *)&OrigShelfWillAppearAudioDedup);
         HOOK_INST("SSMyUser621ViewController", "tabbarControllerCurrentBtnDidTapAt:", "v20@0:8i16", OrigMineTabBarCurrentTap, HookMineTabBarCurrentTap);
         HOOK_INST("SSMyUser621ViewController", "tabbarControllerCurrentBtnDidTapAt:", "v24@0:8q16", OrigMineTabBarCurrentTap64, HookMineTabBarCurrentTap64);
         HOOK_INST("SSMyUser621ViewController", "unlimitedBeginRefreshing:animated:", "v24@0:8B16B20", OrigMineUnlimitedRefresh, HookMineUnlimitedRefresh);
@@ -40371,13 +40404,15 @@ static void FQXStyleShelfFilterActionButtonsInHeader(UIView *header) {
 static void (*OrigShelfBaseButtonLayout)(id, SEL);
 static void HookShelfBaseButtonLayout(UIView *self, SEL _cmd) {
     if (OrigShelfBaseButtonLayout) OrigShelfBaseButtonLayout(self, _cmd);
-    if (FQXShelfAnyMoreMenuAttached()) return;
     FQXManagedGlyphSpec *spec = objc_getAssociatedObject(self, FQXManagedGlyphSpecKey);
     if (spec && spec.active) {
         // Override AlignedGlass's ShelfButtonLayout (OpticalGlyph(16) + x-=12) immediately in the same layout pass.
+        // Keeping glyph centering active while the more menu is attached touches only imageView.frame/hit insets,
+        // preventing the search/more icons from jumping or swapping slots without disturbing button or header layout.
         FQXApplyManagedGlyphSpecImmediate(self, spec);
         return;
     }
+    if (FQXShelfAnyMoreMenuAttached()) return;
     static Class filterHdrCls = Nil, subHdrCls = Nil, shelf525Cls = Nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -40497,8 +40532,33 @@ static BOOL FQXIsViewInsideReaderBottomToolbar(UIView *view) {
     return NO;
 }
 
+static NSHashTable<UIView *> *FQXTrackedReaderSpeechButtons(void) {
+    static NSHashTable<UIView *> *tbl = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ tbl = [NSHashTable weakObjectsHashTable]; });
+    return tbl;
+}
+
+static NSHashTable<UIView *> *FQXTrackedReaderFloatingCommonButtons(void) {
+    static NSHashTable<UIView *> *tbl = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ tbl = [NSHashTable weakObjectsHashTable]; });
+    return tbl;
+}
+
+static NSHashTable<UIView *> *FQXTrackedReaderBottomToolbars(void) {
+    static NSHashTable<UIView *> *tbl = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ tbl = [NSHashTable weakObjectsHashTable]; });
+    return tbl;
+}
+
 static void FQXSyncReaderSpeechButtonGlassAndGlyph(UIView *speechView) {
     if (![speechView isKindOfClass:UIView.class]) return;
+    static BOOL inSpeechSync = NO;
+    if (inSpeechSync) return;
+    inSpeechSync = YES;
+    [FQXTrackedReaderSpeechButtons() addObject:speechView];
     UIView *btn = FQXObjGet(speechView, "speechBtn");
     if (![btn isKindOfClass:UIView.class]) {
         for (UIView *sub in speechView.subviews) {
@@ -40508,80 +40568,101 @@ static void FQXSyncReaderSpeechButtonGlassAndGlyph(UIView *speechView) {
             }
         }
     }
-    if (![btn isKindOfClass:UIView.class]) return;
+    if (![btn isKindOfClass:UIView.class]) {
+        inSpeechSync = NO;
+        return;
+    }
 
     BOOL inBottomToolbar = FQXIsViewInsideReaderBottomToolbar(speechView);
     BOOL enabled = FQXGlassEnabled() && !inBottomToolbar;
-    if (!enabled || speechView.hidden || btn.hidden ||
-        CGRectGetWidth(btn.bounds) < 28.0 || CGRectGetHeight(btn.bounds) < 28.0) {
+    // IMPORTANT: Do NOT bail out when speechView.hidden or btn.hidden is YES!
+    // During cold-start "继续听书 -> 边听边读", AlignedGlass's SpeechGlass runs while the speech
+    // button is hidden and swaps in the full-bleed 46-56pt bdn_novelReaderListenButton glyph on a
+    // 48pt disc. Pre-normalizing even while hidden guarantees frame-0 52pt glass + 16.5pt optical
+    // glyph the instant TTS stops and unhides speechView without any transient enlargement.
+    if (!enabled || CGRectGetWidth(btn.bounds) < 28.0 || CGRectGetHeight(btn.bounds) < 28.0) {
         FQXOpticallyPlaceButtonGlyph(btn, CGRectZero, 16.5, NO, NO);
         FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
         FQXSetControlHitTestEdgeInsetsIfSupported(btn, UIEdgeInsetsZero);
         FQXSetControlHitTestEdgeInsetsIfSupported(speechView, UIEdgeInsetsZero);
+        inSpeechSync = NO;
         return;
     }
 
-    FQXSetViewUnclippedTracked(speechView, YES);
-    if (speechView.superview) FQXSetViewUnclippedTracked(speechView.superview, YES);
-    FQXSetViewUnclippedTracked(btn, YES);
-    FQXSetViewClearFillTracked(btn, YES);
+    [UIView performWithoutAnimation:^{
+        FQXSetViewUnclippedTracked(speechView, YES);
+        if (speechView.superview) FQXSetViewUnclippedTracked(speechView.superview, YES);
+        FQXSetViewUnclippedTracked(btn, YES);
+        FQXSetViewClearFillTracked(btn, YES);
 
-    CGFloat discD = kFQXReaderListenDiscDiameter;
-    CGRect discFrame = FQXComputeReaderListenDiscFrameInControl(btn, discD);
-    FQXExpandControlHitTestForDisc(btn, discFrame);
-    FQXExpandControlHitTestForDisc(speechView, [btn convertRect:discFrame toView:speechView]);
+        CGFloat discD = kFQXReaderListenDiscDiameter;
+        CGRect discFrame = FQXComputeReaderListenDiscFrameInControl(btn, discD);
+        FQXExpandControlHitTestForDisc(btn, discFrame);
+        FQXExpandControlHitTestForDisc(speechView, [btn convertRect:discFrame toView:speechView]);
 
-    UIVisualEffectView *existingCoreGlass = nil;
-    UIVisualEffectView *ownedSurface = objc_getAssociatedObject(btn, FQXCtrlGlassSurfaceKey);
-    for (UIView *sub in btn.subviews) {
-        if ([sub isKindOfClass:UIVisualEffectView.class] && sub != ownedSurface &&
-            ((UIVisualEffectView *)sub).effect != nil) {
-            existingCoreGlass = (UIVisualEffectView *)sub;
-            break;
+        UIVisualEffectView *existingCoreGlass = nil;
+        UIVisualEffectView *ownedSurface = objc_getAssociatedObject(btn, FQXCtrlGlassSurfaceKey);
+        for (UIView *sub in btn.subviews) {
+            if ([sub isKindOfClass:UIVisualEffectView.class] && sub != ownedSurface &&
+                ((UIVisualEffectView *)sub).effect != nil) {
+                existingCoreGlass = (UIVisualEffectView *)sub;
+                break;
+            }
         }
-    }
-    if (existingCoreGlass) {
-        if (ownedSurface) {
-            FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+        if (existingCoreGlass) {
+            if (ownedSurface) {
+                FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+            }
+            if (!CGRectEqualToRect(existingCoreGlass.frame, discFrame)) {
+                existingCoreGlass.frame = discFrame;
+            }
+            FQXApplyCornerConfiguration(existingCoreGlass, 0.0, NO);
+            existingCoreGlass.layer.cornerRadius = discD * 0.5;
+        } else {
+            FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, discFrame, nil, YES);
         }
-        if (!CGRectEqualToRect(existingCoreGlass.frame, discFrame)) {
-            existingCoreGlass.frame = discFrame;
-        }
-        FQXApplyCornerConfiguration(existingCoreGlass, 0.0, NO);
-        existingCoreGlass.layer.cornerRadius = discD * 0.5;
-    } else {
-        FQXEnsureControlGlassSurface(btn, FQXCtrlGlassSurfaceKey, discFrame, nil, YES);
-    }
 
-    // Harmonious 52pt circular Liquid Glass button with refined ~16.5pt "听" glyph (capped to <=46pt
-    // artwork canvas so transparent-padded bdn_novelReaderListenButton never blows up after closing TTS).
-    CGFloat targetInk = 16.5;
-    FQXOpticallyPlaceButtonGlyph(btn, discFrame, targetInk, NO, YES);
-    UIImageView *speechIV = [btn isKindOfClass:UIButton.class] ? ((UIButton *)btn).imageView : nil;
-    if (speechIV && (CGRectGetWidth(speechIV.frame) > 46.0 || CGRectGetHeight(speechIV.frame) > 46.0)) {
-        CGPoint ivCenter = CGPointMake(CGRectGetMidX(discFrame), CGRectGetMidY(discFrame));
-        CGRect cappedInBtn = CGRectMake(round((ivCenter.x - 23.0) * 2.0) / 2.0,
-                                        round((ivCenter.y - 23.0) * 2.0) / 2.0,
-                                        46.0,
-                                        46.0);
-        speechIV.frame = (speechIV.superview && speechIV.superview != btn)
-            ? [btn convertRect:cappedInBtn toView:speechIV.superview]
-            : cappedInBtn;
-    }
-
-    UILabel *lbl = ([btn isKindOfClass:UIButton.class]) ? ((UIButton *)btn).titleLabel : FQXPrimaryLabelInPillView(btn);
-    if ([lbl isKindOfClass:UILabel.class] && !lbl.hidden && [lbl.text containsString:@"听"]) {
-        CGFloat desiredFont = 16.5;
-        if (fabs(lbl.font.pointSize - desiredFont) > 0.5) {
-            lbl.font = [UIFont systemFontOfSize:desiredFont weight:UIFontWeightMedium];
+        // Harmonious 52pt circular Liquid Glass button with refined ~16.5pt "听" glyph (capped to <=46pt
+        // artwork canvas so transparent-padded bdn_novelReaderListenButton never blows up after closing TTS).
+        CGFloat targetInk = 16.5;
+        FQXOpticallyPlaceButtonGlyph(btn, discFrame, targetInk, NO, YES);
+        UIImageView *speechIV = [btn isKindOfClass:UIButton.class] ? ((UIButton *)btn).imageView : nil;
+        if (speechIV && (CGRectGetWidth(speechIV.frame) > 46.0 || CGRectGetHeight(speechIV.frame) > 46.0)) {
+            CGPoint ivCenter = CGPointMake(CGRectGetMidX(discFrame), CGRectGetMidY(discFrame));
+            CGRect cappedInBtn = CGRectMake(round((ivCenter.x - 23.0) * 2.0) / 2.0,
+                                            round((ivCenter.y - 23.0) * 2.0) / 2.0,
+                                            46.0,
+                                            46.0);
+            speechIV.frame = (speechIV.superview && speechIV.superview != btn)
+                ? [btn convertRect:cappedInBtn toView:speechIV.superview]
+                : cappedInBtn;
         }
-        lbl.textAlignment = NSTextAlignmentCenter;
-        lbl.frame = CGRectInset(discFrame, 3.0, 3.0);
-    }
+
+        UILabel *lbl = ([btn isKindOfClass:UIButton.class]) ? ((UIButton *)btn).titleLabel : FQXPrimaryLabelInPillView(btn);
+        if ([lbl isKindOfClass:UILabel.class] && !lbl.hidden && [lbl.text containsString:@"听"]) {
+            CGFloat desiredFont = 16.5;
+            if (fabs(lbl.font.pointSize - desiredFont) > 0.5) {
+                lbl.font = [UIFont systemFontOfSize:desiredFont weight:UIFontWeightMedium];
+            }
+            lbl.textAlignment = NSTextAlignmentCenter;
+            lbl.frame = CGRectInset(discFrame, 3.0, 3.0);
+        }
+    }];
+    inSpeechSync = NO;
+}
+
+void FQXSyncReaderSpeechButtonOnMain(UIView *speechView);
+void FQXSyncReaderSpeechButtonOnMain(UIView *speechView) {
+    if (![NSThread isMainThread] || ![speechView isKindOfClass:UIView.class]) return;
+    FQXSyncReaderSpeechButtonGlassAndGlyph(speechView);
 }
 
 static void FQXSyncReaderFloatingCommonButtonGlass(UIView *floatingBtn) {
     if (![floatingBtn isKindOfClass:UIView.class]) return;
+    static BOOL inFloatingSync = NO;
+    if (inFloatingSync) return;
+    inFloatingSync = YES;
+    [FQXTrackedReaderFloatingCommonButtons() addObject:floatingBtn];
     UILabel *listenLbl = nil;
     for (UIView *sub in floatingBtn.subviews) {
         if ([sub isKindOfClass:UILabel.class] && [((UILabel *)sub).text isEqualToString:@"听"]) {
@@ -40596,56 +40677,63 @@ static void FQXSyncReaderFloatingCommonButtonGlass(UIView *floatingBtn) {
         }
         if (listenLbl) break;
     }
-    if (!listenLbl) return;
+    if (!listenLbl) {
+        inFloatingSync = NO;
+        return;
+    }
     if (!FQXGlassEnabled() || FQXIsViewInsideReaderBottomToolbar(floatingBtn) ||
-        floatingBtn.hidden || CGRectGetWidth(floatingBtn.bounds) < 28.0 ||
+        CGRectGetWidth(floatingBtn.bounds) < 28.0 ||
         CGRectGetHeight(floatingBtn.bounds) < 28.0) {
         FQXEnsureControlGlassSurface(floatingBtn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
         FQXSetControlHitTestEdgeInsetsIfSupported(floatingBtn, UIEdgeInsetsZero);
+        inFloatingSync = NO;
         return;
     }
 
-    FQXSetViewUnclippedTracked(floatingBtn, YES);
-    if (floatingBtn.superview) FQXSetViewUnclippedTracked(floatingBtn.superview, YES);
-    FQXSetViewClearFillTracked(floatingBtn, YES);
+    [UIView performWithoutAnimation:^{
+        FQXSetViewUnclippedTracked(floatingBtn, YES);
+        if (floatingBtn.superview) FQXSetViewUnclippedTracked(floatingBtn.superview, YES);
+        FQXSetViewClearFillTracked(floatingBtn, YES);
 
-    CGFloat discD = kFQXReaderListenDiscDiameter;
-    CGRect discInBtn = FQXComputeReaderListenDiscFrameInControl(floatingBtn, discD);
-    FQXExpandControlHitTestForDisc(floatingBtn, discInBtn);
+        CGFloat discD = kFQXReaderListenDiscDiameter;
+        CGRect discInBtn = FQXComputeReaderListenDiscFrameInControl(floatingBtn, discD);
+        FQXExpandControlHitTestForDisc(floatingBtn, discInBtn);
 
-    UIVisualEffectView *surface = nil;
-    UIVisualEffectView *ownedSurface = objc_getAssociatedObject(floatingBtn, FQXCtrlGlassSurfaceKey);
-    for (UIView *sub in floatingBtn.subviews) {
-        if ([sub isKindOfClass:UIVisualEffectView.class] && sub != ownedSurface &&
-            !sub.hidden && ((UIVisualEffectView *)sub).effect != nil) {
-            surface = (UIVisualEffectView *)sub;
-            break;
+        UIVisualEffectView *surface = nil;
+        UIVisualEffectView *ownedSurface = objc_getAssociatedObject(floatingBtn, FQXCtrlGlassSurfaceKey);
+        for (UIView *sub in floatingBtn.subviews) {
+            if ([sub isKindOfClass:UIVisualEffectView.class] && sub != ownedSurface &&
+                !sub.hidden && ((UIVisualEffectView *)sub).effect != nil) {
+                surface = (UIVisualEffectView *)sub;
+                break;
+            }
         }
-    }
-    if (surface) {
-        if (ownedSurface) {
-            FQXEnsureControlGlassSurface(floatingBtn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+        if (surface) {
+            if (ownedSurface) {
+                FQXEnsureControlGlassSurface(floatingBtn, FQXCtrlGlassSurfaceKey, CGRectZero, nil, NO);
+            }
+            if (!CGRectEqualToRect(surface.frame, discInBtn)) {
+                surface.frame = discInBtn;
+            }
+            FQXApplyCornerConfiguration(surface, 0.0, NO);
+            surface.layer.cornerRadius = discD * 0.5;
+        } else {
+            surface = FQXEnsureControlGlassSurface(floatingBtn, FQXCtrlGlassSurfaceKey, discInBtn, nil, YES);
         }
-        if (!CGRectEqualToRect(surface.frame, discInBtn)) {
-            surface.frame = discInBtn;
-        }
-        FQXApplyCornerConfiguration(surface, 0.0, NO);
-        surface.layer.cornerRadius = discD * 0.5;
-    } else {
-        surface = FQXEnsureControlGlassSurface(floatingBtn, FQXCtrlGlassSurfaceKey, discInBtn, nil, YES);
-    }
 
-    CGRect target = surface
-        ? [surface convertRect:surface.bounds toView:listenLbl.superview]
-        : [floatingBtn convertRect:discInBtn toView:listenLbl.superview];
-    CGFloat desiredPt = 16.5;
-    if (fabs(listenLbl.font.pointSize - desiredPt) > 0.5) {
-        listenLbl.font = [UIFont systemFontOfSize:desiredPt weight:UIFontWeightMedium];
-    }
-    listenLbl.textAlignment = NSTextAlignmentCenter;
-    if (!CGRectEqualToRect(listenLbl.frame, target)) {
-        listenLbl.frame = target;
-    }
+        CGRect target = surface
+            ? [surface convertRect:surface.bounds toView:listenLbl.superview]
+            : [floatingBtn convertRect:discInBtn toView:listenLbl.superview];
+        CGFloat desiredPt = 16.5;
+        if (fabs(listenLbl.font.pointSize - desiredPt) > 0.5) {
+            listenLbl.font = [UIFont systemFontOfSize:desiredPt weight:UIFontWeightMedium];
+        }
+        listenLbl.textAlignment = NSTextAlignmentCenter;
+        if (!CGRectEqualToRect(listenLbl.frame, target)) {
+            listenLbl.frame = target;
+        }
+    }];
+    inFloatingSync = NO;
 }
 
 static void FQXCollectReaderToolDescendants(UIView *root,
@@ -40789,6 +40877,7 @@ static void FQXNormalizeReaderBottomToolItemOptics(UIView *itemView,
 
 static void FQXSyncReaderBottomToolViewOptics(UIView *toolbar) {
     if (![toolbar isKindOfClass:UIView.class]) return;
+    [FQXTrackedReaderBottomToolbars() addObject:toolbar];
     static Class itemCls = Nil;
     static Class divertCls = Nil;
     static dispatch_once_t once;
@@ -40852,18 +40941,19 @@ static void FQXRefreshReaderToolbarsRecursive(UIView *root,
                                               Class speechCls,
                                               Class floatCls,
                                               NSInteger depth) {
-    if (!root || root.hidden || depth > 14) return;
-    if (toolbarCls && [root isKindOfClass:toolbarCls]) {
-        [root setNeedsLayout];
-        FQXSyncReaderBottomToolViewOptics(root);
-        return;
-    }
+    if (!root || depth > 32) return;
     if (speechCls && [root isKindOfClass:speechCls]) {
         FQXSyncReaderSpeechButtonGlassAndGlyph(root);
         return;
     }
     if (floatCls && [root isKindOfClass:floatCls]) {
         FQXSyncReaderFloatingCommonButtonGlass(root);
+        return;
+    }
+    if (root.hidden) return;
+    if (toolbarCls && [root isKindOfClass:toolbarCls]) {
+        [root setNeedsLayout];
+        FQXSyncReaderBottomToolViewOptics(root);
         return;
     }
     for (UIView *sub in root.subviews) {
@@ -40874,6 +40964,18 @@ static void FQXRefreshReaderToolbarsRecursive(UIView *root,
 void FQXRefreshActiveReaderBottomToolbarsOnMain(void);
 void FQXRefreshActiveReaderBottomToolbarsOnMain(void) {
     if (![NSThread isMainThread]) return;
+    for (UIView *speech in FQXTrackedReaderSpeechButtons().allObjects) {
+        if (speech.superview) FQXSyncReaderSpeechButtonGlassAndGlyph(speech);
+    }
+    for (UIView *floating in FQXTrackedReaderFloatingCommonButtons().allObjects) {
+        if (floating.superview) FQXSyncReaderFloatingCommonButtonGlass(floating);
+    }
+    for (UIView *toolbar in FQXTrackedReaderBottomToolbars().allObjects) {
+        if (toolbar.window && !toolbar.hidden) {
+            [toolbar setNeedsLayout];
+            FQXSyncReaderBottomToolViewOptics(toolbar);
+        }
+    }
     static Class toolbarCls = Nil;
     static Class speechCls = Nil;
     static Class floatCls = Nil;
@@ -40924,9 +41026,27 @@ static void HookReaderSpeechBtnTheme(UIView *self, SEL _cmd, id cfg) {
     FQXSyncReaderSpeechButtonGlassAndGlyph(self);
 }
 
+static void (*OrigReaderSpeechBtnDidMoveWindow)(id, SEL);
+static void HookReaderSpeechBtnDidMoveWindow(UIView *self, SEL _cmd) {
+    if (OrigReaderSpeechBtnDidMoveWindow) OrigReaderSpeechBtnDidMoveWindow(self, _cmd);
+    FQXSyncReaderSpeechButtonGlassAndGlyph(self);
+}
+
 static void (*OrigReaderFloatingCommonBtnLayout)(id, SEL);
 static void HookReaderFloatingCommonBtnLayout(UIView *self, SEL _cmd) {
     if (OrigReaderFloatingCommonBtnLayout) OrigReaderFloatingCommonBtnLayout(self, _cmd);
+    FQXSyncReaderFloatingCommonButtonGlass(self);
+}
+
+static void (*OrigReaderFloatingCommonBtnSetHidden)(id, SEL, BOOL);
+static void HookReaderFloatingCommonBtnSetHidden(UIView *self, SEL _cmd, BOOL hidden) {
+    if (OrigReaderFloatingCommonBtnSetHidden) OrigReaderFloatingCommonBtnSetHidden(self, _cmd, hidden);
+    FQXSyncReaderFloatingCommonButtonGlass(self);
+}
+
+static void (*OrigReaderFloatingCommonBtnDidMoveWindow)(id, SEL);
+static void HookReaderFloatingCommonBtnDidMoveWindow(UIView *self, SEL _cmd) {
+    if (OrigReaderFloatingCommonBtnDidMoveWindow) OrigReaderFloatingCommonBtnDidMoveWindow(self, _cmd);
     FQXSyncReaderFloatingCommonButtonGlass(self);
 }
 
@@ -42050,9 +42170,18 @@ static void FQXInstallUniversalPageGlassHooks(void) {
         POST_HOOK("SSCommunityPublishButton", "layoutSubviews", "v16@0:8", OrigCommunityPublishLayout, HookCommunityPublishLayout);
         POST_HOOK("SSDoubleRowUgcProduceEntranceView", "layoutSubviews", "v16@0:8", OrigDoubleRowUgcPublishLayout, HookDoubleRowUgcPublishLayout);
         POST_HOOK("FQFeedListCollectionView", "layoutSubviews", "v16@0:8", OrigMineFeedListLayout, HookMineFeedListLayout);
-        POST_HOOK("FQReaderSaaSReaderSpeechButton", "layoutSubviews", "v16@0:8", OrigReaderSpeechBtnLayout, HookReaderSpeechBtnLayout);
-        POST_HOOK("FQReaderSaaSReaderSpeechButton", "readerInsertedViewBackgroundConfigChange:", "v24@0:8@16", OrigReaderSpeechBtnTheme, HookReaderSpeechBtnTheme);
-        POST_HOOK("SSReaderFloatingCommonButton", "layoutSubviews", "v16@0:8", OrigReaderFloatingCommonBtnLayout, HookReaderFloatingCommonBtnLayout);
+        FQXHookInstValidated("FQReaderSaaSReaderSpeechButton", "layoutSubviews", 2, "v", NULL,
+                             (IMP)HookReaderSpeechBtnLayout, (IMP *)&OrigReaderSpeechBtnLayout);
+        FQXHookInstValidated("FQReaderSaaSReaderSpeechButton", "readerInsertedViewBackgroundConfigChange:", 3, "v", NULL,
+                             (IMP)HookReaderSpeechBtnTheme, (IMP *)&OrigReaderSpeechBtnTheme);
+        FQXHookInstValidated("FQReaderSaaSReaderSpeechButton", "didMoveToWindow", 2, "v", NULL,
+                             (IMP)HookReaderSpeechBtnDidMoveWindow, (IMP *)&OrigReaderSpeechBtnDidMoveWindow);
+        FQXHookInstValidated("SSReaderFloatingCommonButton", "layoutSubviews", 2, "v", NULL,
+                             (IMP)HookReaderFloatingCommonBtnLayout, (IMP *)&OrigReaderFloatingCommonBtnLayout);
+        FQXHookInstValidated("SSReaderFloatingCommonButton", "setHidden:", 3, "v", NULL,
+                             (IMP)HookReaderFloatingCommonBtnSetHidden, (IMP *)&OrigReaderFloatingCommonBtnSetHidden);
+        FQXHookInstValidated("SSReaderFloatingCommonButton", "didMoveToWindow", 2, "v", NULL,
+                             (IMP)HookReaderFloatingCommonBtnDidMoveWindow, (IMP *)&OrigReaderFloatingCommonBtnDidMoveWindow);
         POST_HOOK("FQReaderSaaSBottomToolView", "layoutSubviews", "v16@0:8", OrigReaderBottomToolViewPostLayout, HookReaderBottomToolViewPostLayout);
         POST_HOOK("SSReaderBottomToolDivertView", "layoutSubviews", "v16@0:8", OrigReaderBottomDivertPostLayout, HookReaderBottomDivertPostLayout);
 
@@ -42079,7 +42208,8 @@ static void FQXInstallShelfPostGlassHooks(void) {
         POST_HOOK("SSBookShelf525ViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelf525DidLayoutSubviews, HookShelf525DidLayoutSubviews);
         POST_HOOK("SSBookShelf525ViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfRootCanSelect, HookShelfRootCanSelect);
         POST_HOOK("SSBookShelf525ViewController", "buildTabVCWithModel:", "@24@0:8@16", OrigShelfBuildFavoritesController, HookShelfBuildFavoritesController);
-        POST_HOOK("SSBookShelf525ViewController", "viewDidAppear:", "v20@0:8B16", OrigShelf525DidAppear, HookShelf525DidAppear);
+        FQXHookInstValidated("SSBookShelf525ViewController", "viewDidAppear:", 3, "v", NULL,
+                             (IMP)HookShelf525DidAppear, (IMP *)&OrigShelf525DidAppear);
         POST_HOOK("SSVideoCollectViewController", "viewWillAppear:", "v20@0:8B16", OrigShelfFavoritesWillAppear, HookShelfFavoritesWillAppear);
         POST_HOOK("SSVideoCollectViewController", "viewDidAppear:", "v20@0:8B16", OrigShelfFavoritesDidAppear, HookShelfFavoritesDidAppear);
         POST_HOOK("SSVideoCollectViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfFavoritesDidLayout, HookShelfFavoritesDidLayout);
@@ -42106,8 +42236,6 @@ static void FQXInstallShelfPostGlassHooks(void) {
                              (IMP)HookShelfMenuDismissed, (IMP *)&OrigShelfMenuDismissed);
         FQXHookInstValidated("SSBookShelf525ViewController", "viewWillDisappear:", 3, "v", NULL,
                              (IMP)HookShelf525WillDisappear, (IMP *)&OrigShelf525WillDisappear);
-        FQXHookInstValidated("SSBookShelfSubViewController", "viewWillAppear:", 3, "v", NULL,
-                             (IMP)HookShelfSubWillAppearGuard, (IMP *)&OrigShelfSubWillAppearGuard);
         FQXHookInstValidated("SSBookShelfSubViewController", "viewWillDisappear:", 3, "v", NULL,
                              (IMP)HookShelfSubWillDisappearGuard, (IMP *)&OrigShelfSubWillDisappearGuard);
         POST_HOOK("SSBookShelfSubViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelfSubVCDidLayout, HookShelfSubVCDidLayout);

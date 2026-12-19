@@ -38,12 +38,12 @@ from merge_book_export import (
 )
 
 
-def _make_core_212_from_baseline() -> bytes:
+def _make_core_213_from_baseline() -> bytes:
     raw = bytearray((ROOT / "baseline" / "FanqieAdBlock-1.5.8.dylib").read_bytes())
-    struct.pack_into("<I", raw, 0x818, 0x21200)
+    struct.pack_into("<I", raw, 0x818, 0x21300)
     cmds = commands(raw)
     id_cmd = next(c for c in cmds if c["cmd"] == LC_ID_DYLIB)
-    enc = b"@rpath/FanqieX-2.1.2.dylib\0"
+    enc = b"@rpath/FanqieX-2.1.3.dylib\0"
     rc = bytearray(id_cmd["raw"])
     rc[24:] = enc.ljust(len(rc) - 24, b"\0")
     raw[id_cmd["offset"]:id_cmd["offset"] + len(rc)] = rc
@@ -64,7 +64,7 @@ def _make_synthetic_export(arch: str = "arm64", ptr_format: int | None = None,
     if ptr_format is None:
         ptr_format = 12 if is_arm64e else 6
     subtype = 0x80000002 if is_arm64e else 0
-    install = f"@rpath/FanqieX-2.1.2-{arch}.dylib"
+    install = f"@rpath/FanqieX-2.1.3-{arch}.dylib"
     img = bytearray(0x18000)
 
     struct.pack_into("<II", img, 0x2000, 0xD65F03C0, 0xD65F03C0)
@@ -210,8 +210,8 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.verify_yml = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
         self.xcode_yml = (ROOT / ".github" / "workflows" / "xcode27.yml").read_text(encoding="utf-8")
 
-    def test_release_212_identity_and_docs(self) -> None:
-        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.1.2")
+    def test_release_213_identity_and_docs(self) -> None:
+        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.1.3")
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.4.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.5.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.6.md").is_file())
@@ -220,7 +220,7 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.9.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.0.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.1.md").is_file())
-        self.assertTrue((ROOT / "docs" / "REPAIR_2.1.2.md").is_file())
+        self.assertTrue((ROOT / "docs" / "REPAIR_2.1.3.md").is_file())
         self.assertIn("--fast", self.verify_py)
         self.assertIn("fast_flag=(--fast)", self.verify_yml)
         self.assertIn("runs-on: macos-26", self.xcode_yml)
@@ -342,8 +342,8 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("--arch arm64e --arch-suffix", self.xcode_yml)
         self.assertNotIn("lipo", self.xcode_yml)
         self.assertNotIn("lipo", self.verify_yml)
-        self.assertIn("name: FanqieX-2.1.2-arm64", self.verify_yml)
-        self.assertIn("name: FanqieX-2.1.2-arm64e", self.verify_yml)
+        self.assertIn("name: FanqieX-2.1.3-arm64", self.verify_yml)
+        self.assertIn("name: FanqieX-2.1.3-arm64e", self.verify_yml)
         self.assertIn("--arch arm64", self.verify_yml)
         self.assertIn("--arch arm64e", self.verify_yml)
 
@@ -502,7 +502,7 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("hit = dock;", hit_hook)
 
     def test_separate_arm64_and_arm64e_macho_merge_pac_bridge_and_fat_rejection(self) -> None:
-        core = _make_core_212_from_baseline()
+        core = _make_core_213_from_baseline()
         exp_arm64 = _make_synthetic_export("arm64", ptr_format=6, include_settings_menu=True)
         exp_arm64e = _make_synthetic_export("arm64e", ptr_format=12, include_settings_menu=True)
 
@@ -535,19 +535,19 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertEqual(cf_isa_word & ~((0x7FF << 51) | 0xFFFFFF), CFSTRING_ISA_AUTH_BITS)
 
         with tempfile.TemporaryDirectory() as td:
-            p64 = Path(td) / "FanqieX-2.1.2-arm64.dylib"
-            p64e = Path(td) / "FanqieX-2.1.2-arm64e.dylib"
+            p64 = Path(td) / "FanqieX-2.1.3-arm64.dylib"
+            p64e = Path(td) / "FanqieX-2.1.3-arm64e.dylib"
             p64.write_bytes(merged_64)
             p64e.write_bytes(merged_64e)
-            v64 = validate_binary(p64, "@rpath/FanqieX-2.1.2-arm64.dylib", arch="arm64")
-            v64e = validate_binary(p64e, "@rpath/FanqieX-2.1.2-arm64e.dylib", arch="arm64e")
+            v64 = validate_binary(p64, "@rpath/FanqieX-2.1.3-arm64.dylib", arch="arm64")
+            v64e = validate_binary(p64e, "@rpath/FanqieX-2.1.3-arm64e.dylib", arch="arm64e")
             self.assertEqual(v64["arch"], "arm64")
             self.assertEqual(v64e["arch"], "arm64e")
             # Cross-architecture mismatch must be rejected
             with self.assertRaises(ValueError):
-                validate_binary(p64, "@rpath/FanqieX-2.1.2-arm64.dylib", arch="arm64e")
+                validate_binary(p64, "@rpath/FanqieX-2.1.3-arm64.dylib", arch="arm64e")
             with self.assertRaises(ValueError):
-                validate_binary(p64e, "@rpath/FanqieX-2.1.2-arm64e.dylib", arch="arm64")
+                validate_binary(p64e, "@rpath/FanqieX-2.1.3-arm64e.dylib", arch="arm64")
 
         # Fat / universal binary header must be rejected
         fat_fake = b"\xca\xfe\xba\xbe" + bytes(64)
@@ -604,6 +604,53 @@ class Smoothness204ContractTests(unittest.TestCase):
         ):
             with self.subTest(shelf_token=token):
                 self.assertIn(token, self.motion)
+
+    def test_reader_listen_unhide_and_shelf_more_after_search_regressions(self) -> None:
+        content = (ROOT / "native" / "FQXContentCleanup.m").read_text(encoding="utf-8")
+
+        # 1. Reader floating '听' button must pre-normalize while hidden, sync on setHidden:/didMoveToWindow,
+        #    run inside performWithoutAnimation:, and track instances for O(1) TTS-stop refresh.
+        speech_fn = self.motion[self.motion.index("static void FQXSyncReaderSpeechButtonGlassAndGlyph("):]
+        speech_fn = speech_fn[:speech_fn.index("\nvoid FQXSyncReaderSpeechButtonOnMain(")]
+        speech_code = "\n".join(ln for ln in speech_fn.splitlines() if not ln.lstrip().startswith("//"))
+        self.assertNotIn("speechView.hidden", speech_code)
+        self.assertNotIn("btn.hidden", speech_code)
+        self.assertIn("[FQXTrackedReaderSpeechButtons() addObject:speechView];", speech_code)
+        self.assertIn("[UIView performWithoutAnimation:^{", speech_code)
+
+        float_fn = self.motion[self.motion.index("static void FQXSyncReaderFloatingCommonButtonGlass("):]
+        float_fn = float_fn[:float_fn.index("\nstatic void FQXCollectReaderToolDescendants(")]
+        float_code = "\n".join(ln for ln in float_fn.splitlines() if not ln.lstrip().startswith("//"))
+        self.assertNotIn("floatingBtn.hidden", float_code)
+        self.assertIn("[FQXTrackedReaderFloatingCommonButtons() addObject:floatingBtn];", float_code)
+        self.assertIn("[UIView performWithoutAnimation:^{", float_code)
+
+        self.assertIn("void FQXSyncReaderSpeechButtonOnMain(UIView *speechView)", self.motion)
+        self.assertIn("FQXSyncReaderSpeechButtonOnMain((UIView *)owner);", self.cleanup)
+        self.assertIn('FQXHookInstValidated("FQReaderSaaSReaderSpeechButton", "didMoveToWindow"', self.motion)
+        self.assertIn('FQXHookInstValidated("SSReaderFloatingCommonButton", "setHidden:"', self.motion)
+        self.assertIn('FQXHookInstValidated("SSReaderFloatingCommonButton", "didMoveToWindow"', self.motion)
+        self.assertIn("0.32*NSEC_PER_SEC", content)
+
+        # 2. Shelf '⋮' more-menu must stay functional after visiting Search and returning:
+        #    - No duplicate hook collision on SSBookShelfSubViewController::viewWillAppear:
+        #    - Disappear guard uses timestamps (>= stamp.openedAt), never a sticky boolean
+        #    - Both SSBookShelf525ViewController appear hooks use offset-agnostic FQXHookInstValidated
+        #    - HookShelfBaseButtonLayout keeps managed glyph centering active while menu is attached
+        self.assertNotIn('FQXHookInstValidated("SSBookShelfSubViewController", "viewWillAppear:"', self.motion)
+        self.assertIn("FQXShelfClearDisappearingFlag((UIViewController *)owner);", self.cleanup)
+        self.assertIn("void FQXShelfClearDisappearingFlag(UIViewController *vc)", self.motion)
+        self.assertIn("FQXShelfViewControllerDisappearedSince(openedShelf, stamp.openedAt)", self.motion)
+        self.assertIn("FQXShelfViewControllerDisappearedSince(openedTab, stamp.openedAt)", self.motion)
+        self.assertIn('FQXHookInstValidated("SSBookShelf525ViewController", "viewWillAppear:"', self.motion)
+        self.assertIn('FQXHookInstValidated("SSBookShelf525ViewController", "viewDidAppear:"', self.motion)
+
+        btn_hook = self.motion[self.motion.index("static void HookShelfBaseButtonLayout("):]
+        btn_hook = btn_hook[:btn_hook.index("\nstatic void (*OrigShelfSubHeaderUpdateFilterShow)")]
+        self.assertLess(
+            btn_hook.index("FQXApplyManagedGlyphSpecImmediate(self, spec);"),
+            btn_hook.index("if (FQXShelfAnyMoreMenuAttached()) return;"),
+        )
 
     def test_no_unused_static_functions_in_modified_native_sources(self) -> None:
         for name, text in (
