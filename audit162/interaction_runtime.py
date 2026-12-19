@@ -127,6 +127,16 @@ def read_entries(data):
     versions[0x20100] = b'FQ162EXT'
     versions[0x20202] = b'FQ162EXT'
     versions[0x20300] = b'FQ162EXT'
+    versions[0x20400] = b'FQ162EXT'
+    versions[0x20500] = b'FQ162EXT'
+    versions[0x20600] = b'FQ162EXT'
+    versions[0x20700] = b'FQ162EXT'
+    versions[0x20800] = b'FQ162EXT'
+    versions[0x20900] = b'FQ162EXT'
+    versions[0x21000] = b'FQ162EXT'
+    versions[0x21100] = b'FQ162EXT'
+    versions[0x21200] = b'FQ162EXT'
+    versions[0x21300] = b'FQ162EXT'
     versions[0x14e0f] = b'FQ162EXT'
     require(words[6] in versions, 'Interaction audit requires a known version')
     extension = 0x800 + words[60]

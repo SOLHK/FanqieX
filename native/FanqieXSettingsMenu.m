@@ -1140,10 +1140,38 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
     return item;
 }
 
+static IMP gFQXOrigNavInitWithRootIMP = NULL;
+
+static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd, UIViewController *rootVC) {
+    if (rootVC && ![rootVC isKindOfClass:[FQXSettingsMenu class]]) {
+        const char *clsName = class_getName(object_getClass(rootVC));
+        if (clsName && strcmp(clsName, "FanqieAdBlockOptionsController") == 0) {
+            UIViewController *upgraded = [FQXSettingsMenu controllerForController:rootVC];
+            if (upgraded) {
+                rootVC = upgraded;
+            }
+        }
+    }
+    if (gFQXOrigNavInitWithRootIMP) {
+        return ((id (*)(id, SEL, id))gFQXOrigNavInitWithRootIMP)(self, _cmd, rootVC);
+    }
+    return self;
+}
+
 @implementation FQXSettingsMenu
 
++ (void)load {
+    FQXInstallOwnedHook([UINavigationController class],
+                        @selector(initWithRootViewController:),
+                        NO,
+                        "@24@0:8@16",
+                        (IMP)FQXSettingsNavInitWithRootHook,
+                        &gFQXOrigNavInitWithRootIMP);
+}
+
 + (void)installOnController:(UIViewController *)owner router:(id)router ads:(UIViewController *)ads {
-    if (MenuForController(owner)) return;
+    if (![owner isKindOfClass:UIViewController.class] || MenuForController(owner)) return;
+    [owner loadViewIfNeeded];
     UITableView *legacy = Invoke(owner, @"tableView");
     if (!legacy) return;
     FQXSettingsMenu *menu = [[self alloc] initWithStyle:UITableViewStyleInsetGrouped];
@@ -1163,7 +1191,10 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
         for (NSUInteger index = 1; index < group.subviews.count; ++index) AddView(menu, group.subviews[index], title);
     }
     // Keep native ad/glass controls and their original target/selection actions.
-    for (UITableViewController *page in @[(id)owner, (id)ads]) {
+    NSArray<UITableViewController *> *legacyPages = [ads isKindOfClass:UIViewController.class]
+        ? @[(id)owner, (id)ads]
+        : @[(id)owner];
+    for (UITableViewController *page in legacyPages) {
         [page loadViewIfNeeded];
         NSInteger sections = [page numberOfSectionsInTableView:page.tableView];
         for (NSInteger section = 0; section < sections; ++section) {
@@ -1296,7 +1327,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
                @"FanqieX.DramaHideTitleEntry.1", @"FanqieX.DramaHideSeriesTag.1",
                @"FanqieX.DramaHideTitleBadge.1", @"FanqieX.DramaHideGenreTags.1",
                @"FanqieX.DramaHideEpisodeAdaptations.1", @"FanqieX.DramaHideEpisodeSameSeries.1", @"FanqieX.DramaHideEpisodeRecommend.1",
-               @"FanqieX.DramaShowDanmakuButton.1", @"FanqieX.DramaShowProgressDot.1"] containsObject:option[@"key"]])
+               @"FanqieX.DramaShowCommentArrow.1", @"FanqieX.DramaShowDanmakuButton.1", @"FanqieX.DramaShowProgressDot.1"] containsObject:option[@"key"]])
             row.path = @"短剧/页面内容";
         if ([option[@"key"] isEqualToString:@"FanqieX.GlassDarkTint.1"])
             row.path = @"外观/玻璃与尺寸";
@@ -1326,6 +1357,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             @"FanqieX.DramaHideEpisodeRecommend.1":@"短剧 漫剧 选集 底部推荐 推荐视频 猜你喜欢 双列推荐 更多推荐 隐藏 关闭",
             @"FanqieX.CommentActivityBanner.1":@"评论区 公告 活动 社区公约 文明发言 活动横幅 激励 创作者计划 段评 顶部 隐藏 关闭",
             @"FanqieX.CommentSearchEntrance.1":@"评论区 大家都在搜 大家在搜 热搜 搜索 推荐 顶部 隐藏 关闭",
+            @"FanqieX.CommentSameSeries.1":@"评论区 同系列 同系列作品 续集 相关作品 系列 顶部 横幅 搜索 隐藏 关闭 开关 短剧 漫剧",
             @"FanqieX.DramaOutlineActions.1":@"侧栏 点赞 评论 收藏 分享 线条 空心 轮廓 图标",
             @"FanqieX.DramaShowCollect.1":@"短剧 右侧 收藏 星星 互动按钮 隐藏",
             @"FanqieX.DramaShowComment.1":@"短剧 右侧 评论 气泡 互动按钮 隐藏",
@@ -1335,6 +1367,7 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             @"FanqieX.DramaAutoplay.1":@"短剧 自动播放 进入播放 暂停 视频",
             @"FanqieX.DramaUnlockDanmaku.1":@"短剧 漫剧 动态漫 弹幕 弹幕开关 弹幕设置 弹幕按钮 解锁 开启 显示 长按倍速面板",
             @"FanqieX.DramaShowDanmakuButton.1":@"短剧 漫剧 动态漫 左下角 弹幕 弹幕按钮 弹 按钮 显示 隐藏 关闭 开关",
+            @"FanqieX.DramaShowCommentArrow.1":@"评论区 评论面板 左上角 下箭头 收起箭头 箭头 关闭 收起 隐藏 开关 短剧 漫剧",
             @"FanqieX.DramaShowProgressDot.1":@"短剧 漫剧 进度条 小白点 白点 圆点 进度点 滑块 拖拽点 隐藏 显示 关闭 开关",
             @"FanqieX.AudioLiquidGlass.1":@"听书 液态玻璃 听书液态玻璃 液态玻璃听书 听书按钮 朗读液态玻璃 听书界面 朗读界面 原版默认 玻璃 外观",
             @"FanqieX.AudioRecommendations.1":@"听书 智能朗读 朗读页 听书页 底部推荐 推荐内容 猜你喜欢 瀑布流 移除",
@@ -1414,6 +1447,16 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
                 [menu.catalog addObject:row];
             }
         }
+        if ([option[@"key"] isEqualToString:@"FanqieX.DramaShowCommentArrow.1"]) {
+            FQXSettingRow *arrowMirror = [FQXSettingRow new];
+            arrowMirror.inverted = YES;
+            arrowMirror.title = @"隐藏评论区收起箭头";
+            arrowMirror.path = @"评论区净化";
+            arrowMirror.hiddenFromSearch = YES;
+            arrowMirror.option = option;
+            arrowMirror.height = 52;
+            [menu.catalog addObject:arrowMirror];
+        }
         if ([option[@"key"] isEqualToString:@"FanqieX.GlassDarkTint.1"]) {
             for (NSString *mirrorPath in @[@"短剧"]) {
                 FQXSettingRow *mirror = [FQXSettingRow new];
@@ -1479,8 +1522,10 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             FQXSettingRow *row = [FQXSettingRow new];
             row.title = swTitle;
             row.path = @"诊断与其他";
-            row.keywords = row.title;
-            UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 350, 52)];
+            BOOL diagnosticSwitch = [swTitle isEqualToString:@"开启诊断"];
+            row.keywords = diagnosticSwitch ? @"开启诊断 日志 记录 抓取 排查 bug" : row.title;
+            row.height = diagnosticSwitch ? 82 : 52;
+            UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 350, row.height)];
             UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(20, 12, 240, 28)];
             label.font = [UIFont systemFontOfSize:16];
             label.text = row.title;
@@ -1489,15 +1534,24 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
             view.center = CGPointMake(300, 26);
             view.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
             [container addSubview:view];
+            if (diagnosticSwitch) {
+                UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(20, 43, 310, 35)];
+                hint.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+                hint.font = [UIFont systemFontOfSize:13];
+                hint.textColor = UIColor.secondaryLabelColor;
+                hint.numberOfLines = 2;
+                hint.text = @"复现问题前开启，不排查问题时建议关闭日志记录。";
+                view.accessibilityHint = hint.text;
+                [container addSubview:hint];
+            }
             row.content = container;
-            row.height = 52;
             [menu.catalog addObject:row];
         }
     }
     // Release dead legacy flat header/footer containers so only active harvested controls remain in memory.
     legacy.tableHeaderView = nil;
     legacy.tableFooterView = nil;
-    UITableView *adsTable = Invoke(ads, @"tableView");
+    UITableView *adsTable = [ads isKindOfClass:UIViewController.class] ? Invoke(ads, @"tableView") : nil;
     if ([adsTable isKindOfClass:UITableView.class]) {
         adsTable.tableHeaderView = nil;
         adsTable.tableFooterView = nil;
@@ -1525,6 +1579,28 @@ static UIBarButtonItem *SettingsHeaderItem(NSString *title, UIImage *image, id t
 
 + (UIViewController *)controllerForController:(UIViewController *)owner {
     FQXSettingsMenu *menu = MenuForController(owner);
+    if (!menu && [owner isKindOfClass:UIViewController.class]) {
+        [self installOnController:owner router:nil ads:nil];
+        menu = MenuForController(owner);
+        if (!menu) {
+            menu = [[self alloc] initWithStyle:UITableViewStyleInsetGrouped];
+            menu.catalog = [NSMutableArray array];
+            menu.settingsOwner = owner;
+            menu.path = @"";
+            [menu configureSearch];
+            [menu updateRows];
+            menu.title = owner.title ?: @"FanqieX";
+            NSString *version = FQXPluginVersion();
+            UIBarButtonItem *releaseNotes = SettingsHeaderItem(version, nil, menu, @selector(showReleaseNotes:));
+            releaseNotes.customView.accessibilityLabel = [@"插件版本 " stringByAppendingString:version];
+            releaseNotes.customView.accessibilityHint = @"展开本版更新";
+            UIBarButtonItem *minimize = SettingsHeaderItem(nil, DrawSettingsMinimizeIcon(), menu, @selector(dismissSettings:));
+            minimize.customView.accessibilityLabel = @"收起设置";
+            menu.navigationItem.leftBarButtonItem = releaseNotes;
+            menu.navigationItem.rightBarButtonItem = minimize;
+            objc_setAssociatedObject(owner, MenuKey, menu, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
     if (!menu) return owner;
     if (owner.parentViewController != menu) {
         // The original controller stays offscreen as a child. Its switches and

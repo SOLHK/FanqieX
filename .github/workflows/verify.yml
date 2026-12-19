@@ -1,12 +1,18 @@
-name: Verify FanqieX 2.0.3
+name: Verify FanqieX 2.1.3
 
 on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_verify:
+        description: 'Run full ARM64 instruction-emulation audit suite instead of test fast-build'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 concurrency:
@@ -24,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the test release identity
-        run: test "$(cat VERSION)" = '2.0.3'
+        run: test "$(cat VERSION)" = '2.1.3'
 
       - name: Check the runner's preinstalled LLVM and Clang
         shell: bash
@@ -60,28 +66,40 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/xcode27-artifact
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 180); do
             run_id="$(gh run list --workflow xcode27.yml --branch "$GITHUB_REF_NAME" --limit 30 --json databaseId,headSha,status,conclusion | jq -r --arg sha "$GITHUB_SHA" '.[] | select(.headSha == $sha and .status == "completed" and .conclusion == "success") | .databaseId' | head -n 1)"
             if [ -n "$run_id" ]; then
-              gh run download "$run_id" --name "xcode27-build-$GITHUB_SHA" --dir build/xcode27-artifact
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.3.dylib
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.3.validation.json
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.3.composed.s
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.3.preextend
-              test -s build/xcode27-artifact/build/xcode27/FanqieX-2.0.3.extension.bin
-              test -s build/xcode27-artifact/build/xcode27/xcode-build-report.json
-              test -s build/xcode27-artifact/build/xcode27/integrated/FanqieX-2.0.3.dylib
-              test -s build/xcode27-artifact/build/xcode27/integrated/book-export-build-report.json
+              gh run download "$run_id" --name "xcode27-evidence-$GITHUB_SHA" --dir build/xcode27-artifact
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.1.3.dylib
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.1.3.validation.json
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.1.3.composed.s
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.1.3.preextend
+              test -s build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.1.3.extension.bin
+              test -s build/xcode27-artifact/build/xcode27/core-stage/xcode-build-report.json
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64/FanqieX-2.1.3-arm64.dylib
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64/book-export-build-report.json
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64e/FanqieX-2.1.3-arm64e.dylib
+              test -s build/xcode27-artifact/build/xcode27/integrated-arm64e/book-export-build-report.json
               test -s build/xcode27-artifact/build/xcode27/book-export-smoke.json
               exit 0
             fi
-            sleep 10
+            sleep 5
           done
           echo "No successful Xcode build artifact found for $GITHUB_SHA" >&2
           exit 1
 
       - name: Rebuild twice and verify the exact bytes
-        run: python3 scripts/verify162.py --version 2.0.3 --output build/ci203 --xcode-candidate build/xcode27-artifact/build/xcode27/FanqieX-2.0.3.dylib
+        shell: bash
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message || '' }}
+          FULL_VERIFY_INPUT: ${{ github.event.inputs.full_verify || 'false' }}
+        run: |
+          set -euo pipefail
+          fast_flag=()
+          if [ "${GITHUB_REF:-}" = "refs/heads/test" ] && [ "$FULL_VERIFY_INPUT" != "true" ] && [[ "$COMMIT_MSG" != *"[full-ci]"* ]]; then
+            fast_flag=(--fast)
+          fi
+          python3 scripts/verify162.py --version 2.1.3 --output build/ci213 --xcode-candidate build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.1.3.dylib "${fast_flag[@]}"
 
       - name: Upload verification reports and logs
         if: always()
@@ -89,28 +107,87 @@ jobs:
         with:
           name: verification-reports-${{ github.sha }}
           path: |
-            build/ci203/*.json
-            build/ci203/logs/
+            build/ci213/*.json
+            build/ci213/logs/
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Package the verified plugin
+      - name: Package separate arm64 and arm64e verified plugins
         if: success()
         run: |
           set -euo pipefail
-          # Rebuild the committed distribution from this run after verification.
-          rm -rf dist/2.0.3 verification/2.0.3
-          python3 scripts/package162.py --version 2.0.3 --verification-dir build/ci203 --export-dir build/xcode27-artifact/build/xcode27
+          # Rebuild the separate single-architecture distributions (never merged into a fat binary).
+          rm -rf dist/2.1.3 verification/2.1.3
+          python3 scripts/package162.py --version 2.1.3 --arch arm64 --verification-dir build/ci213 --export-dir build/xcode27-artifact/build/xcode27
+          python3 scripts/package162.py --version 2.1.3 --arch arm64e --verification-dir build/ci213 --export-dir build/xcode27-artifact/build/xcode27
 
-      - name: Upload the verified plugin
+      - name: Upload verified arm64 plugin package
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: FanqieX-2.0.3
+          name: FanqieX-2.1.3-arm64
           path: |
-            dist/2.0.3/FanqieX-2.0.3.dylib
-            dist/2.0.3/FanqieX-2.0.3.zip
-            dist/2.0.3/SHA256SUMS.txt
-            dist/2.0.3/VERIFICATION.json
+            dist/2.1.3/arm64/FanqieX-2.1.3-arm64.dylib
+            dist/2.1.3/arm64/FanqieX-2.1.3-arm64.zip
+            dist/2.1.3/arm64/SHA256SUMS.txt
+            dist/2.1.3/arm64/VERIFICATION.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload verified arm64e plugin package
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: FanqieX-2.1.3-arm64e
+          path: |
+            dist/2.1.3/arm64e/FanqieX-2.1.3-arm64e.dylib
+            dist/2.1.3/arm64e/FanqieX-2.1.3-arm64e.zip
+            dist/2.1.3/arm64e/SHA256SUMS.txt
+            dist/2.1.3/arm64e/VERIFICATION.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish test pre-release (.dylib)
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/test'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          tag="v${version}-test"
+          stage="build/release-stage"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp "dist/${version}/arm64/FanqieX-${version}-arm64.dylib" "$stage/"
+          cp "dist/${version}/arm64e/FanqieX-${version}-arm64e.dylib" "$stage/"
+          (cd "$stage" && sha256sum "FanqieX-${version}-arm64.dylib" "FanqieX-${version}-arm64e.dylib" > SHA256SUMS.txt)
+          python3 - "$version" "$stage/release-notes.md" <<'PY'
+          import re, sys
+          from pathlib import Path
+          version, out_path = sys.argv[1], Path(sys.argv[2])
+          text = Path("native/FanqieXReleaseNotes.h").read_text(encoding="utf-8")
+          m = re.search(r'\{@"' + re.escape(version) + r'",\s*@"((?:[^"\\]|\\.)*)"\}', text)
+          if m:
+              body = m.group(1).replace("\\n", "\n").replace('\\"', '"')
+          else:
+              body = f"FanqieX {version} test 分支双架构独立构建（arm64 / arm64e）。"
+          body += (
+              f"\n\n---\n"
+              f"· 仅包含独立单架构动态库：`FanqieX-{version}-arm64.dylib`（自签 / 巨魔 / 无根）与 `FanqieX-{version}-arm64e.dylib`（arm64e / 隐根），未合并为 fat 二进制。\n"
+              f"· 注入时请按设备架构二选一，不要同时注入两个动态库。"
+          )
+          out_path.write_text(body + "\n", encoding="utf-8")
+          PY
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
+          gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" >/dev/null 2>&1 || true
+          gh release create "$tag" \
+            "$stage/FanqieX-${version}-arm64.dylib" \
+            "$stage/FanqieX-${version}-arm64e.dylib" \
+            "$stage/SHA256SUMS.txt" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "FanqieX ${version} (test)" \
+            --notes-file "$stage/release-notes.md"

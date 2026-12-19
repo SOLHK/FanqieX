@@ -1,4 +1,4 @@
-name: Xcode 27 plugin build
+name: Xcode 26+ plugin build
 
 on:
   push:
@@ -14,38 +14,96 @@ concurrency:
 
 jobs:
   apple-toolchain:
-    runs-on: xcode-27
+    # macos-26-intel provides the exact iOS 26+ SDK toolchain without macos-26 arm64 runner queue starvation.
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Check the test release identity
-        run: test "$(cat VERSION)" = '2.0.3'
+        run: test "$(cat VERSION)" = '2.1.3'
       - name: Preserve the exact source checkout for reproducible diagnosis
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/xcode27
           git archive --format=zip --output=build/xcode27/source-checkout.zip HEAD
-      - name: Select Xcode 27.3 or 27.2
+      - name: Select Xcode 26+ with iOS 26+ SDK
         shell: bash
         run: |
           set -euo pipefail
-          unset DEVELOPER_DIR
-          for app in /Applications/Xcode_27.3.app /Applications/Xcode_27.3.0.app /Applications/Xcode_27.3_beta.app /Applications/Xcode_27.2.app /Applications/Xcode_27.2.0.app; do
-            if [ -x "$app/Contents/Developer/usr/bin/xcodebuild" ]; then
-              export DEVELOPER_DIR="$app/Contents/Developer"
-              break
-            fi
-          done
-          if [ -z "${DEVELOPER_DIR:-}" ]; then
-            printf 'Runner image %s has these Xcode installations:\n' "${ImageVersion:-unknown}" >&2
-            find /Applications -maxdepth 1 -name 'Xcode*.app' -print >&2
-            printf '::error::This runner does not have Xcode 27.3 or 27.2.\n'
-            exit 1
-          fi
-          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          candidates = []
+          current_dev = subprocess.run(
+              ["xcode-select", "-p"], capture_output=True, text=True
+          ).stdout.strip()
+          seen_dirs = set()
+          probe_dirs = []
+          if current_dev:
+              probe_dirs.append(Path(current_dev))
+          for app in sorted(Path("/Applications").glob("Xcode*.app")):
+              probe_dirs.append(app / "Contents" / "Developer")
+
+          for dev_dir in probe_dirs:
+              try:
+                  resolved = str(dev_dir.resolve())
+              except OSError:
+                  continue
+              if resolved in seen_dirs or not (dev_dir / "usr" / "bin" / "xcodebuild").is_file():
+                  continue
+              seen_dirs.add(resolved)
+              env = dict(os.environ, DEVELOPER_DIR=str(dev_dir))
+              xc = subprocess.run(
+                  ["xcodebuild", "-version"], env=env, capture_output=True, text=True
+              )
+              sdk = subprocess.run(
+                  ["xcrun", "--sdk", "iphoneos", "--show-sdk-version"],
+                  env=env,
+                  capture_output=True,
+                  text=True,
+              )
+              if xc.returncode != 0 or sdk.returncode != 0:
+                  continue
+              first = xc.stdout.splitlines()[0].strip() if xc.stdout.strip() else ""
+              sdk_ver = sdk.stdout.strip()
+              xm = re.fullmatch(
+                  r"Xcode\s+(\d+)\.(\d+)(?:\.(\d+))?(?:\s+(beta|RC|Release Candidate)(?:\s*\d+)?)?",
+                  first,
+                  re.IGNORECASE,
+              )
+              sm = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?", sdk_ver)
+              if not xm or not sm:
+                  continue
+              x_tuple = (int(xm.group(1)), int(xm.group(2)), int(xm.group(3) or 0))
+              s_tuple = (int(sm.group(1)), int(sm.group(2)), int(sm.group(3) or 0))
+              if x_tuple[0] < 26 or s_tuple[0] < 26:
+                  continue
+              is_stable = 1 if not xm.group(4) else 0
+              candidates.append(((s_tuple, is_stable, x_tuple), str(dev_dir), first, sdk_ver))
+
+          if not candidates:
+              sys.stderr.write(
+                  f"Runner image {os.environ.get('ImageVersion', 'unknown')} lacks Xcode 26+ with iOS 26+ SDK.\n"
+              )
+              for app in sorted(Path("/Applications").glob("Xcode*.app")):
+                  sys.stderr.write(f"  found: {app}\n")
+              sys.exit(1)
+
+          candidates.sort(key=lambda item: item[0], reverse=True)
+          _, chosen_dir, chosen_xc, chosen_sdk = candidates[0]
+          github_env = os.environ.get("GITHUB_ENV")
+          if github_env:
+              with open(github_env, "a", encoding="utf-8") as fh:
+                  fh.write(f"DEVELOPER_DIR={chosen_dir}\n")
+          print(f"Selected DEVELOPER_DIR={chosen_dir} ({chosen_xc}, iPhoneOS SDK {chosen_sdk})")
+          PY
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - name: Exercise the diagnostic module with real Foundation and libobjc
@@ -71,9 +129,30 @@ jobs:
           Path("native/AlignedGlass.s").write_text(text, encoding="utf-8")
           PY
       - name: Build actual plugin twice and type-check native APIs
-        run: python3 scripts/build_xcode27.py --repair-dir repair162 --version 2.0.3
-      - name: Build FanqieX with integrated export and settings modules
-        run: python3 scripts/build_book_export.py --core build/xcode27/FanqieX-2.0.3.dylib --output build/xcode27/integrated
+        run: python3 scripts/build_xcode27.py --repair-dir repair162 --version 2.1.3 --output build/xcode27/core-stage
+      - name: Build separate FanqieX arm64 and arm64e dylibs with integrated export and FQXSettingsMenu
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/build_book_export.py --arch arm64 --arch-suffix --core build/xcode27/core-stage/FanqieX-2.1.3.dylib --output build/xcode27/integrated-arm64
+          python3 scripts/build_book_export.py --arch arm64e --arch-suffix --core build/xcode27/core-stage/FanqieX-2.1.3.dylib --output build/xcode27/integrated-arm64e
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          arm64 = Path("build/xcode27/integrated-arm64/FanqieX-2.1.3-arm64.dylib").read_bytes()
+          arm64e = Path("build/xcode27/integrated-arm64e/FanqieX-2.1.3-arm64e.dylib").read_bytes()
+          m64, c64, s64, f64 = struct.unpack_from("<4I", arm64)
+          m64e, c64e, s64e, f64e = struct.unpack_from("<4I", arm64e)
+          assert (m64, c64, s64, f64) == (0xFEEDFACF, 0x100000C, 0, 6), f"Unexpected arm64 header: {(m64, c64, s64, f64)}"
+          assert m64e == 0xFEEDFACF and c64e == 0x100000C and f64e == 6 and (s64e & 0xFFFFFF) == 2 and (s64e & 0x80000000), f"Unexpected arm64e header: {(m64e, c64e, s64e, f64e)}"
+          assert b"FQXSettingsMenu\0" in arm64 and b"FQXSettingsMenu\0" in arm64e, "Missing FQXSettingsMenu in integrated outputs"
+          assert arm64 != arm64e, "arm64 and arm64e builds must be distinct single-arch binaries"
+          print(f"Verified standalone thin arm64 ({len(arm64)} B) and arm64e ({len(arm64e)} B, subtype={s64e:#x}) dylibs with FQXSettingsMenu")
+          PY
+          xcrun otool -hv build/xcode27/integrated-arm64/FanqieX-2.1.3-arm64.dylib
+          xcrun otool -hv build/xcode27/integrated-arm64e/FanqieX-2.1.3-arm64e.dylib
+          codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64/FanqieX-2.1.3-arm64.dylib
+          codesign --verify --strict --verbose=2 build/xcode27/integrated-arm64e/FanqieX-2.1.3-arm64e.dylib
       - name: Verify Naloia vector parity and heartbeat motion
         shell: bash
         run: |
@@ -104,21 +183,22 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: xcode27-build-${{ github.sha }}
+          name: xcode27-evidence-${{ github.sha }}
           path: |
-            build/xcode27/*.dylib
             build/xcode27/*.json
-            build/xcode27/integrated/*.dylib
-            build/xcode27/integrated/*.json
-            build/xcode27/integrated/export-link/*.dylib
-            build/xcode27/integrated/export-rebuild/*.dylib
             build/xcode27/*.zip
-            build/xcode27/*.composed.s
-            build/xcode27/*.preextend
-            build/xcode27/*.extension.bin
-            build/xcode27/SHA256SUMS.txt
             build/xcode27/*-compile.log
             build/xcode27/*-run.log
+            build/xcode27/core-stage/*.dylib
+            build/xcode27/core-stage/*.json
+            build/xcode27/core-stage/*.composed.s
+            build/xcode27/core-stage/*.preextend
+            build/xcode27/core-stage/*.extension.bin
+            build/xcode27/core-stage/SHA256SUMS.txt
+            build/xcode27/integrated-arm64/FanqieX-2.1.3-arm64.dylib
+            build/xcode27/integrated-arm64/*.json
+            build/xcode27/integrated-arm64e/FanqieX-2.1.3-arm64e.dylib
+            build/xcode27/integrated-arm64e/*.json
             native/AlignedGlass.s
             build/native-smoke/*.json
             build/native-smoke/*.log

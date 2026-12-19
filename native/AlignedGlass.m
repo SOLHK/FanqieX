@@ -1567,8 +1567,14 @@ static void ShelfTopHit(Obj holder,Obj search,Obj more,Obj edit) {
     IncludeMaterial(edit,holder,&area);
     if (searchGlass || moreGlass || edit) EnsureHit(holder,area); else RestoreHit(holder);
 }
+static B ShelfMenuOpen(Obj self) {
+    if (Get(Get(Get(self,"menuHandler"),"moreMenuView"),"superview")) return 1;
+    Obj motion=Lookup("FQXDockMotion");
+    return motion && Responds(motion,"isShelfMoreMenuAttached") && Flag(motion,"isShelfMoreMenuAttached");
+}
 void FQHShelf(Obj self) {
     if (objc_getAssociatedObject(self,OwnerBusyKey)) return;
+    if (ShelfMenuOpen(self)) return;
     objc_setAssociatedObject(self,OwnerBusyKey,self,0);
     Obj search=Get(self,"searchButton"),more=Get(self,"moreButton"),parent=Get(self,"searchAndMoreView");
     Obj searchRole=objc_getAssociatedObject(search,ShelfRoleKey),moreRole=objc_getAssociatedObject(more,ShelfRoleKey);
@@ -1657,7 +1663,7 @@ static void ShelfLayout(Obj self,Sel cmd) {
 static void ShelfButtonLayout(Obj self,Sel cmd) {
     ((void(*)(Obj,Sel))Original("FQReaderSaaSBaseButton","fqx170_originalLayout"))(self,cmd);
     Obj role=objc_getAssociatedObject(self,ShelfRoleKey);
-    if (role) Icon(self,Double(role)==2 ? IconShelfStandaloneSearch :
+    if (role && !ShelfMenuOpen(0)) Icon(self,Double(role)==2 ? IconShelfStandaloneSearch :
         Flag(role,"boolValue") ? IconShelfSearch : IconShelfMore);
 }
 static void ListenLabelKey(void) {}
@@ -5008,13 +5014,13 @@ void FQHDramaSpacing178R2(Obj root) {
     const char *status="inactive";
     B eligible=Enabled() && window && DramaSpacingVisible178R2(root) &&
         screen.height>screen.width && b.height>b.width && b.width>=screen.width-4;
+    Rect placed={0};
     if (eligible) {
-        Rect placed=Convert(root,b,window);
-        // Attached feed cells can move vertically onscreen without laying out
-        // their children again. Keep their installed constraint while paging
-        // and across UINavigationController push/pop parallax (-0.3 * width).
+        placed=Convert(root,b,window);
+        // A detail player moves right during interactive pop. Its insert and
+        // rail still share local coordinates until the player leaves the window.
         eligible=VisibleRect(placed) &&
-            placed.x>screen.x-screen.width*0.5 && placed.x<screen.x+2 &&
+            placed.x>screen.x-screen.width*0.5 && placed.x<screen.x+(outer ? 2 : screen.width) &&
             __builtin_fabs(placed.width-b.width)<0.5 &&
             __builtin_fabs(placed.height-b.height)<0.5;
     }
@@ -5199,6 +5205,8 @@ void FQHDramaSpacing178R2(Obj root) {
         Obj record=O0(Lookup("NSMutableDictionary"),"dictionary");
         Put(record,"status",Text(status)); Put(record,"shiftY",Number(shift));
         Put(record,"revision",Text(outer ? "outer-episode-glass" : "episode-glass-178R8"));
+        Put(record,"playerOffsetX",Number(placed.x-screen.x));
+        Put(record,"originalNovel",BoolBox(Kind(entry,"SSShortVideoOriginalNovelEntranceView")));
         Put(record,"spacingReference",Text("episodeGlassToTrack")); Put(record,"gap",Number(12));
         if (glass) {
             Rect actualGlass=Convert(glass,Bounds(glass),root);

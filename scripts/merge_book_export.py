@@ -35,7 +35,54 @@ LC_UUID = 0x1B
 LC_ID_DYLIB = 0xD
 LC_BUILD_VERSION = 0x32
 TARGET_MASK = (1 << 36) - 1
+ARM64E_REBASE_TARGET_MASK = (1 << 43) - 1
 BIND_MASK = (1 << 24) - 1
+ARM64_POINTER_FORMATS = (2, 6)
+ARM64E_POINTER_FORMATS = (1, 9, 12)
+SUPPORTED_POINTER_FORMATS = ARM64_POINTER_FORMATS + ARM64E_POINTER_FORMATS
+FAT_MAGICS = (b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
+CFSTRING_ISA_AUTH_BITS = (1 << 63) | (1 << 62) | (2 << 49) | (1 << 48) | (0x6AE1 << 32)
+ARM64E_TRAMPOLINE_AT = 0xFE80
+ARM64E_TRAMPOLINE_WORDS = (
+    # 0xfe80: _method_setImplementation(Method m, IMP imp) -> IMP
+    0xB4000061, 0xDAC143E1, 0xDAC123E1, 0xA9BF7BFD,
+    0x910003FD, 0xB0000010, 0xF9400610, 0xD63F0200,
+    0xB4000040, 0xDAC143E0, 0xA8C17BFD, 0xD65F03C0,
+    # 0xfeb0: _class_addMethod(Class cls, SEL name, IMP imp, const char *types) -> BOOL
+    0xB4000062, 0xDAC143E2, 0xDAC123E2, 0xB0000010,
+    0xF9400A10, 0xD61F0200,
+    # 0xfec8: _method_getImplementation(Method m) -> IMP
+    0xA9BF7BFD, 0x910003FD, 0xB0000010, 0xF9400E10,
+    0xD63F0200, 0xB4000040, 0xDAC143E0, 0xA8C17BFD,
+    0xD65F03C0,
+)
+ARM64E_EXPECTED_STUBS = (
+    (0xA580, (0xD0000030, 0xF9400610, 0xD61F0200)),
+    (0xA58C, (0xD0000030, 0xF9400A10, 0xD61F0200)),
+    (0xA598, (0xD0000030, 0xF9400E10, 0xD61F0200)),
+)
+ARM64E_STUB_PATCHES = (
+    (0xA580, (0x14001640, 0xD503201F, 0xD503201F)),
+    (0xA58C, (0x14001649, 0xD503201F, 0xD503201F)),
+    (0xA598, (0x1400164C, 0xD503201F, 0xD503201F)),
+)
+
+
+def apply_arm64e_core_pac_bridge(buf, core_imports, text_limit=0x10000):
+    need(len(core_imports) >= 4 and
+         [imp[2] for imp in core_imports[1:4]] == [
+             "_method_setImplementation", "_class_addMethod", "_method_getImplementation"],
+         "Unexpected core Objective-C runtime stub import order for arm64e bridge")
+    for stub_at, expected_words in ARM64E_EXPECTED_STUBS:
+        need(struct.unpack_from("<3I", buf, stub_at) == expected_words,
+             f"Unexpected core stub instructions at {stub_at:#x}")
+    tramp_size = 4 * len(ARM64E_TRAMPOLINE_WORDS)
+    need(ARM64E_TRAMPOLINE_AT + tramp_size <= text_limit and
+         not any(buf[ARM64E_TRAMPOLINE_AT:ARM64E_TRAMPOLINE_AT + tramp_size]),
+         "Core __TEXT padding lacks zeroed capacity for arm64e PAC bridge")
+    struct.pack_into(f"<{len(ARM64E_TRAMPOLINE_WORDS)}I", buf, ARM64E_TRAMPOLINE_AT, *ARM64E_TRAMPOLINE_WORDS)
+    for stub_at, patch_words in ARM64E_STUB_PATCHES:
+        struct.pack_into("<3I", buf, stub_at, *patch_words)
 
 
 def find(items, kind):
@@ -89,7 +136,7 @@ def fixup_input(data, items, image_segments):
         row_size = 22 + page_count * 2
         # LLD rounds segment starts records to 8 bytes. Only zero alignment
         # padding is accepted here; walk_fixups still requires one start per page.
-        need(pointer_format in (2, 6) and page_size == PAGE and not max_pointer and
+        need(pointer_format in SUPPORTED_POINTER_FORMATS and page_size == PAGE and not max_pointer and
              size in (row_size, align(row_size, 8)) and at + size <= imports and
              not any(blob[at + row_size:at + size]) and
              page_count <= image_segments[index]["vmsize"] // PAGE and
@@ -173,10 +220,15 @@ def walk_fixups(data, image_segments, starts):
                 need(file_at not in locations, "Repeated chained pointer")
                 value, = struct.unpack_from("<Q", data, file_at)
                 locations[file_at] = (pointer_format, value)
-                units = (value >> 51) & 0xFFF
+                if pointer_format in ARM64E_POINTER_FORMATS:
+                    units = (value >> 51) & 0x7FF
+                    stride = 8
+                else:
+                    units = (value >> 51) & 0xFFF
+                    stride = 4
                 if not units:
                     break
-                local += units * 4
+                local += units * stride
     return locations
 
 
@@ -187,9 +239,13 @@ def nonlazy_classes(image, slots):
     section = entries[0]
 
     def rebase(offset, clear_low_flags=False):
-        _, pointer = slots[offset]
-        need(not pointer >> 63, "Expected local Objective-C metadata pointer")
-        target = pointer & TARGET_MASK
+        fmt, pointer = slots[offset]
+        if fmt in ARM64E_POINTER_FORMATS:
+            need(not ((pointer >> 62) & 1), "Expected local Objective-C metadata pointer")
+            target = (pointer & 0xFFFFFFFF) if (pointer >> 63) else (pointer & ARM64E_REBASE_TARGET_MASK)
+        else:
+            need(not (pointer >> 63), "Expected local Objective-C metadata pointer")
+            target = pointer & TARGET_MASK
         return target & ~7 if clear_low_flags else target
 
     names = []
@@ -385,13 +441,39 @@ def verify_input_mapping(data, image_segments, *, allow_data_zerofill=False):
 
 
 def merge(core, export):
+    need(len(core) >= 32 and len(export) >= 32 and
+         bytes(core[:4]) not in FAT_MAGICS and bytes(export[:4]) not in FAT_MAGICS,
+         "Refusing fat/universal binary; arm64 and arm64e must remain separate thin Mach-O images")
     core_items, outer_items = commands(core), commands(export)
     core_segs, outer_segs = segments(core), segments(export)
     release = integrated_release(core)
-    install = f"@rpath/FanqieX-{release}.dylib"
+    release_word, = struct.unpack_from("<I", core, 0x818)
+    core_info = inspect(core)
+    export_info = inspect(export)
+    need((core_info["cpu"], core_info["subtype"], core_info["kind"], core_info["platform"]) == (0x100000C, 0, 6, 2) and
+         not core_info["encrypted"] and
+         verify_signature(core, allow_linker_padding=False)["page_hashes_valid"],
+         "Expected valid signed thin arm64 iOS core dylib")
+    is_arm64e = export_info["subtype"] != 0
+    if is_arm64e:
+        need(export_info["cpu"] == 0x100000C and export_info["kind"] == 6 and export_info["platform"] == 2 and
+             (export_info["subtype"] & 0x00FFFFFF) == 2 and bool(export_info["subtype"] & 0x80000000),
+             "Expected valid thin arm64e PAC iOS export dylib")
+    else:
+        need((export_info["cpu"], export_info["subtype"], export_info["kind"], export_info["platform"]) == (0x100000C, 0, 6, 2),
+             "Expected valid thin arm64 iOS export dylib")
+    need(not export_info["encrypted"] and
+         verify_signature(export, allow_linker_padding=True)["page_hashes_valid"],
+         "Expected valid signed iOS export dylib")
+    target_arch = "arm64e" if is_arm64e else "arm64"
+    core_install = f"@rpath/FanqieX-{release}.dylib"
     core_id = find(core_items, LC_ID_DYLIB)
-    need(dylib_name(core_id) == dylib_name(find(outer_items, LC_ID_DYLIB)) == install,
-         f"Both inputs must be built for FanqieX {release}")
+    outer_id = find(outer_items, LC_ID_DYLIB)
+    outer_install = dylib_name(outer_id)
+    allowed_installs = (f"@rpath/FanqieX-{release}-{target_arch}.dylib", core_install)
+    need(dylib_name(core_id) == core_install and outer_install in allowed_installs,
+         f"Both inputs must be built for FanqieX {release} ({target_arch})")
+    install = outer_install
     _, core_minimum, core_sdk = struct.unpack_from("<III", find(core_items, LC_BUILD_VERSION)["raw"], 8)
     _, export_minimum, export_sdk = struct.unpack_from("<III", find(outer_items, LC_BUILD_VERSION)["raw"], 8)
     minimum_os, sdk = max(core_minimum, export_minimum), max(core_sdk, export_sdk)
@@ -399,18 +481,14 @@ def merge(core, export):
          "Unexpected FanqieX core segment layout")
     need([item["name"] for item in outer_segs] == ["__TEXT", "__DATA_CONST", "__DATA", "__LINKEDIT"],
          "Unexpected linked export segment layout")
-    for data, image_segments in ((core, core_segs), (export, outer_segs)):
-        info = inspect(data)
-        need((info["cpu"], info["subtype"], info["kind"], info["platform"]) == (0x100000C, 0, 6, 2) and
-             not info["encrypted"] and
-             verify_signature(data, allow_linker_padding=(data is export))["page_hashes_valid"],
-             "Expected valid signed ARM64 iOS dylib")
-        verify_input_mapping(data, image_segments, allow_data_zerofill=(data is export))
+    verify_input_mapping(core, core_segs, allow_data_zerofill=False)
+    verify_input_mapping(export, outer_segs, allow_data_zerofill=True)
     need(not linkedit(core, core_items, EXPORTS).strip(b"\0"), "Core exports would require a merged trie")
     need(linkedit(core, core_items, DATA_IN_CODE) == b"", "Core uses unmerged data-in-code")
     core_sections = source_sections(core)
     outer_sections = source_sections(export)
-    need(set(item["name"] for item in sections(core) if item["name"].startswith("__objc_")) ==
+    core_all_sections = {item["name"]: item for item in sections(core)}
+    need(set(name for name in core_all_sections if name.startswith("__objc_")) ==
          {"__objc_imageinfo"}, "Core has unexpected Objective-C registration metadata")
     need("__fq_unwind" in outer_sections, "Link the export image with the reserved unwind section")
 
@@ -418,14 +496,27 @@ def merge(core, export):
     outer_file_limit = outer_segs[-1]["fileoff"]
     core_limit = core_segs[-1]["vmaddr"]
     new_linkedit = delta + core_limit
+    old_outer_starts, outer_imports = fixup_input(export, outer_items, outer_segs)
+    old_core_starts, core_imports = fixup_input(core, core_items, core_segs)
+    core_copy = bytearray(core[:core_limit])
+    if is_arm64e:
+        apply_arm64e_core_pac_bridge(core_copy, core_imports, core_segs[0]["filesize"])
     # Leave the export's zero-fill VM tail clear before placing the core. Its
     # old LINKEDIT begins at a file offset, not necessarily at the VM boundary.
     output = bytearray(export[:outer_file_limit])
     output.extend(bytes(delta - outer_file_limit))
-    output.extend(core[:core_limit])
+    output.extend(core_copy)
 
-    old_outer_starts, outer_imports = fixup_input(export, outer_items, outer_segs)
-    old_core_starts, core_imports = fixup_input(core, core_items, core_segs)
+    outer_formats = {struct.unpack_from("<H", row, 6)[0] for row in old_outer_starts if row}
+    if is_arm64e:
+        need(len(outer_formats) == 1 and next(iter(outer_formats)) in ARM64E_POINTER_FORMATS,
+             "Expected uniform arm64e chained pointer format in export image")
+        merged_ptr_format = next(iter(outer_formats))
+    else:
+        need(outer_formats <= set(ARM64_POINTER_FORMATS),
+             "Expected arm64 chained pointer format in export image")
+        merged_ptr_format = 6
+
     outer_libraries, core_libraries = library_commands(outer_items), library_commands(core_items)
     library_names = [dylib_name(item) for item in outer_libraries]
     new_libraries = []
@@ -445,26 +536,60 @@ def merge(core, export):
         for row in start_rows[:-1]:
             updated = bytearray(row)
             if updated:
-                struct.pack_into("<H", updated, 6, 6)
+                struct.pack_into("<H", updated, 6, merged_ptr_format)
                 struct.pack_into("<Q", updated, 8, struct.unpack_from("<Q", row, 8)[0] + slide)
             starts.append(bytes(updated))
     starts.append(b"")
     outer_slots = walk_fixups(export, outer_segs, old_outer_starts)
     core_slots = walk_fixups(core, core_segs, old_core_starts)
-    for offset, (_, value) in core_slots.items():
-        if value >> 63:
-            ordinal = value & BIND_MASK
-            need(ordinal < len(core_imports), "Core bind ordinal out of range")
-            updated = (value & ~BIND_MASK) | (ordinal + len(outer_imports))
-        else:
-            address = value & TARGET_MASK
-            need(address < core_limit and value & (((1 << 15) - 1) << 36) == 0,
-                 "Core rebase target outside copied image")
-            updated = (value & ~TARGET_MASK) | (address + delta)
-        struct.pack_into("<Q", output, offset + delta, updated)
-    for _, (pointer_format, value) in outer_slots.items():
-        need(pointer_format == 6 or value >> 63 or value & (0xFF << 36) == 0,
-             "Export rebase cannot translate VM addresses with a high byte to offsets")
+    if is_arm64e:
+        cfstring_sec = core_all_sections.get("__cfstring")
+        max_ordinal = 0xFFFFFF if merged_ptr_format == 12 else 0xFFFF
+        pages_by_index = {}
+        for offset in sorted(core_slots):
+            need(offset % 8 == 0, "Core chained fixup is not 8-byte aligned for arm64e")
+            pages_by_index.setdefault(offset // PAGE, []).append(offset)
+        for page_offsets in pages_by_index.values():
+            for idx, offset in enumerate(page_offsets):
+                _, value = core_slots[offset]
+                next_units = 0 if idx + 1 == len(page_offsets) else (page_offsets[idx + 1] - offset) // 8
+                need(0 <= next_units <= 0x7FF, "Core arm64e fixup stride exceeds 11-bit next limit")
+                if value >> 63:
+                    ordinal = value & BIND_MASK
+                    addend = (value >> 24) & 0xFF
+                    need(ordinal < len(core_imports) and addend == 0, "Core bind ordinal or addend out of range")
+                    merged_ordinal = ordinal + len(outer_imports)
+                    need(merged_ordinal <= max_ordinal, "Merged import ordinal exceeds arm64e bind width")
+                    symbol = core_imports[ordinal][2]
+                    if symbol == "___CFConstantStringClassReference":
+                        need(cfstring_sec is not None and
+                             cfstring_sec["offset"] <= offset < cfstring_sec["offset"] + cfstring_sec["size"] and
+                             (offset - cfstring_sec["offset"]) % 32 == 0,
+                             "Unexpected ___CFConstantStringClassReference bind outside CFString isa slot")
+                        updated = CFSTRING_ISA_AUTH_BITS | (next_units << 51) | merged_ordinal
+                    else:
+                        updated = (1 << 62) | (next_units << 51) | merged_ordinal
+                else:
+                    address = value & TARGET_MASK
+                    need(address < core_limit and value & (((1 << 15) - 1) << 36) == 0,
+                         "Core rebase target outside copied image")
+                    updated = (next_units << 51) | (address + delta)
+                struct.pack_into("<Q", output, offset + delta, updated)
+    else:
+        for offset, (_, value) in core_slots.items():
+            if value >> 63:
+                ordinal = value & BIND_MASK
+                need(ordinal < len(core_imports), "Core bind ordinal out of range")
+                updated = (value & ~BIND_MASK) | (ordinal + len(outer_imports))
+            else:
+                address = value & TARGET_MASK
+                need(address < core_limit and value & (((1 << 15) - 1) << 36) == 0,
+                     "Core rebase target outside copied image")
+                updated = (value & ~TARGET_MASK) | (address + delta)
+            struct.pack_into("<Q", output, offset + delta, updated)
+        for _, (pointer_format, value) in outer_slots.items():
+            need(pointer_format == 6 or value >> 63 or value & (0xFF << 36) == 0,
+                 "Export rebase cannot translate VM addresses with a high byte to offsets")
 
     init = core_sections["__init_offsets"]
     need(init["flags"] & 255 == START_OFFSETS and init["size"] > 0 and init["size"] % 4 == 0,
@@ -528,7 +653,10 @@ def merge(core, export):
         elif kind == SIGNATURE:
             struct.pack_into("<II", raw, 8, sign_at, len(signature))
         elif kind == LC_ID_DYLIB:
-            raw = bytearray(core_id["raw"])
+            if install == core_install:
+                raw = bytearray(core_id["raw"])
+            else:
+                raw[12:24] = core_id["raw"][12:24]
         elif kind == LC_BUILD_VERSION:
             struct.pack_into("<II", raw, 12, minimum_os, sdk)
         elif kind == LC_UUID:
@@ -566,7 +694,9 @@ def merge(core, export):
         output[at:at + 32] = hashlib.sha256(output[start:min(start + 4096, sign_at)]).digest()
     result = bytes(output)
     final = inspect(result)
-    need(final["install_name"] == install and final["chained_fixups"] and
+    need(bytes(result[:4]) not in FAT_MAGICS and
+         final["cpu"] == 0x100000C and final["subtype"] == export_info["subtype"] and
+         final["install_name"] == install and final["chained_fixups"] and
          verify_signature(result)["page_hashes_valid"], "Combined image failed structural verification")
     final_items, final_segments = commands(result), segments(result)
     verify_dyld_layout(result, final_items, final_segments)
@@ -577,28 +707,57 @@ def merge(core, export):
     export_classes = nonlazy_classes(export, outer_slots)
     need("FQXBookExportPlugin" in export_classes and nonlazy_classes(result, final_slots) == export_classes,
          "Export plugin registration class was lost")
+    if release_word >= 0x14E1B:
+        need("FQXSettingsMenu" in export_classes,
+             "FQXSettingsMenu registration class was lost; legacy settings UI is forbidden")
     need(final_imports == all_imports and len(final_slots) == len(outer_slots) + len(core_slots),
          "Combined chained fixup count mismatch")
     for offset, (_, value) in outer_slots.items():
-        need(final_slots[offset] == (6, value), "Export chained pointer changed")
-    for offset, (_, value) in core_slots.items():
-        _, merged = final_slots[offset + delta]
-        if value >> 63:
-            original = core_imports[value & BIND_MASK]
-            rewritten = final_imports[merged & BIND_MASK]
-            old_ordinal, _, _ = original
-            new_ordinal, _, _ = rewritten
-            need(original[1:] == rewritten[1:] and (value & ~BIND_MASK) == (merged & ~BIND_MASK)
-                 and (dylib_name(core_libraries[old_ordinal - 1]) == library_names[new_ordinal - 1]
+        need(final_slots[offset] == (merged_ptr_format, value), "Export chained pointer changed")
+    if is_arm64e:
+        ord_mask = 0xFFFFFF if merged_ptr_format == 12 else 0xFFFF
+        for offset, (_, value) in core_slots.items():
+            merged_fmt, merged = final_slots[offset + delta]
+            need(merged_fmt == merged_ptr_format, "Unexpected core arm64e pointer format")
+            if value >> 63:
+                need(bool((merged >> 62) & 1), "Expected arm64e bind bit on core import")
+                original = core_imports[value & BIND_MASK]
+                rewritten = final_imports[merged & ord_mask]
+                old_ordinal, _, sym_name = original
+                new_ordinal, _, _ = rewritten
+                if sym_name == "___CFConstantStringClassReference":
+                    need((merged & ~((0x7FF << 51) | ord_mask)) == CFSTRING_ISA_AUTH_BITS,
+                         "Core CFConstantString isa lacks DA(27361,addr) PAC auth bind")
+                else:
+                    need((merged >> 63) == 0 and ((merged >> 32) & 0x7FFFF) == 0,
+                         "Core GOT bind has unexpected auth or addend bits")
+                need(original[1:] == rewritten[1:] and
+                     (dylib_name(core_libraries[old_ordinal - 1]) == library_names[new_ordinal - 1]
                       if 0 < old_ordinal < 0xF1 else old_ordinal == new_ordinal),
-                 "Core bind symbol, flags or dependency changed")
-        else:
-            need((merged & TARGET_MASK) == (value & TARGET_MASK) + delta and
-                 (merged & ~TARGET_MASK) == (value & ~TARGET_MASK), "Core rebase target changed")
+                     "Core arm64e bind symbol, flags or dependency changed")
+            else:
+                need(((merged >> 62) & 3) == 0 and ((merged >> 43) & 0xFF) == 0 and
+                     (merged & ARM64E_REBASE_TARGET_MASK) == (value & TARGET_MASK) + delta,
+                     "Core arm64e rebase target changed")
+    else:
+        for offset, (_, value) in core_slots.items():
+            _, merged = final_slots[offset + delta]
+            if value >> 63:
+                original = core_imports[value & BIND_MASK]
+                rewritten = final_imports[merged & BIND_MASK]
+                old_ordinal, _, _ = original
+                new_ordinal, _, _ = rewritten
+                need(original[1:] == rewritten[1:] and (value & ~BIND_MASK) == (merged & ~BIND_MASK)
+                     and (dylib_name(core_libraries[old_ordinal - 1]) == library_names[new_ordinal - 1]
+                          if 0 < old_ordinal < 0xF1 else old_ordinal == new_ordinal),
+                     "Core bind symbol, flags or dependency changed")
+            else:
+                need((merged & TARGET_MASK) == (value & TARGET_MASK) + delta and
+                     (merged & ~TARGET_MASK) == (value & ~TARGET_MASK), "Core rebase target changed")
     for segment in (core_segs[0], core_segs[2]):
         begin, size = segment["fileoff"], segment["filesize"]
         taken = result[delta + begin:delta + begin + size]
-        expected = bytearray(core[begin:begin + size])
+        expected = bytearray(core_copy[begin:begin + size])
         if begin == 0:
             struct.pack_into(f"<{len(initializers)}I", expected, init["offset"], *initializers)
         need(taken == expected, "Core executable bytes changed")
@@ -606,7 +765,9 @@ def merge(core, export):
     need(outer_unwind(final_unwind) == (unwind_rows, core_end + delta, personalities, lsda),
          "Combined compact unwind loses existing frame or exception information")
     return result, {
-        "passed": True, "device_tested": False, "sha256": hashlib.sha256(result).hexdigest(),
+        "passed": True, "arch": target_arch, "cpusubtype": hex(export_info["subtype"]),
+        "pointer_format": merged_ptr_format, "fat_binary": False,
+        "device_tested": False, "sha256": hashlib.sha256(result).hexdigest(),
         "size_bytes": len(result), "install_name": install, "core_vm_delta": hex(delta),
         "export_zerofill_gap_bytes": delta - outer_file_limit,
         "uuid": str(image_uuid), "minimum_ios": version(minimum_os), "sdk": version(sdk),
@@ -618,7 +779,9 @@ def merge(core, export):
         "function_starts": len(function_starts),
         "unwind_entries": len(unwind_rows), "exception_lsda_entries": len(lsda),
         "export_nonlazy_objc_classes": export_classes,
-        "core_executable_bytes_preserved": True, "signature_page_hashes_valid": True,
+        "core_executable_bytes_preserved": True,
+        "core_arm64e_objc_pac_bridge": is_arm64e,
+        "signature_page_hashes_valid": True,
         "dyld_layout_preflight": True,
     }
 

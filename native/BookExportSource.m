@@ -199,11 +199,11 @@ static void FQXSourceError(NSError **error, NSInteger code, NSString *message) {
         if (content && !body.length) {
             id encrypted = FQXObject(content, @"encryptChapterContent");
             id crypto = FQXObject(self.manager, @"bookCrypt");
-            BOOL supported = FQXMethod(content, @"cryptStatus", "s", @[]) &&
-                FQXMethod(content, @"keyVersion", "q", @[]) &&
-                FQXMethod(content, @"shouldDecompress", "B", @[]) &&
+            BOOL supported = FQXMethod(content, @"cryptStatus", @encode(short), @[]) &&
+                FQXMethod(content, @"keyVersion", @encode(NSInteger), @[]) &&
+                FQXMethod(content, @"shouldDecompress", @encode(BOOL), @[]) &&
                 FQXMethod(crypto, @"decryptContent:cryptStatus:keyVersion:shouldDecompress:",
-                          "@", @[@"@", @"q", @"q", @"B"]);
+                          @encode(id), @[@(@encode(id)), @(@encode(NSInteger)), @(@encode(NSInteger)), @(@encode(BOOL))]);
             if (encrypted && supported) {
                 short status = ((short (*)(id, SEL))objc_msgSend)(content, NSSelectorFromString(@"cryptStatus"));
                 NSInteger keyVersion = ((NSInteger (*)(id, SEL))objc_msgSend)(content, NSSelectorFromString(@"keyVersion"));

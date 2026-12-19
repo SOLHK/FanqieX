@@ -1114,7 +1114,27 @@ LSglass_class: .asciz "UIGlassEffect"
 LStint: .asciz "tintColor"
 LSinteractive: .asciz "isInteractive"
 LSversion:
-    .if FQ_VERSION == 0x20300
+    .if FQ_VERSION == 0x21300
+    .asciz "2.1.3"
+    .elseif FQ_VERSION == 0x21200
+    .asciz "2.1.2"
+    .elseif FQ_VERSION == 0x21100
+    .asciz "2.1.1"
+    .elseif FQ_VERSION == 0x21000
+    .asciz "2.1.0"
+    .elseif FQ_VERSION == 0x20900
+    .asciz "2.0.9"
+    .elseif FQ_VERSION == 0x20800
+    .asciz "2.0.8"
+    .elseif FQ_VERSION == 0x20700
+    .asciz "2.0.7"
+    .elseif FQ_VERSION == 0x20600
+    .asciz "2.0.6"
+    .elseif FQ_VERSION == 0x20500
+    .asciz "2.0.5"
+    .elseif FQ_VERSION == 0x20400
+    .asciz "2.0.4"
+    .elseif FQ_VERSION == 0x20300
     .asciz "2.0.3"
     .elseif FQ_VERSION == 0x20202
     .asciz "2.02beta2"
