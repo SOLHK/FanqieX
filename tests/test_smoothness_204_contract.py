@@ -40,10 +40,10 @@ from merge_book_export import (
 
 def _make_core_213_from_baseline() -> bytes:
     raw = bytearray((ROOT / "baseline" / "FanqieAdBlock-1.5.8.dylib").read_bytes())
-    struct.pack_into("<I", raw, 0x818, 0x21300)
+    struct.pack_into("<I", raw, 0x818, 0x21400)
     cmds = commands(raw)
     id_cmd = next(c for c in cmds if c["cmd"] == LC_ID_DYLIB)
-    enc = b"@rpath/FanqieX-2.1.3.dylib\0"
+    enc = b"@rpath/FanqieX-2.1.4.dylib\0"
     rc = bytearray(id_cmd["raw"])
     rc[24:] = enc.ljust(len(rc) - 24, b"\0")
     raw[id_cmd["offset"]:id_cmd["offset"] + len(rc)] = rc
@@ -64,7 +64,7 @@ def _make_synthetic_export(arch: str = "arm64", ptr_format: int | None = None,
     if ptr_format is None:
         ptr_format = 12 if is_arm64e else 6
     subtype = 0x80000002 if is_arm64e else 0
-    install = f"@rpath/FanqieX-2.1.3-{arch}.dylib"
+    install = f"@rpath/FanqieX-2.1.4-{arch}.dylib"
     img = bytearray(0x18000)
 
     struct.pack_into("<II", img, 0x2000, 0xD65F03C0, 0xD65F03C0)
@@ -210,8 +210,8 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.verify_yml = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8")
         self.xcode_yml = (ROOT / ".github" / "workflows" / "xcode27.yml").read_text(encoding="utf-8")
 
-    def test_release_213_identity_and_docs(self) -> None:
-        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.1.3")
+    def test_release_214_identity_and_docs(self) -> None:
+        self.assertEqual((ROOT / "VERSION").read_text(encoding="utf-8").strip(), "2.1.4")
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.4.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.5.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.6.md").is_file())
@@ -220,7 +220,7 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.9.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.0.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.1.md").is_file())
-        self.assertTrue((ROOT / "docs" / "REPAIR_2.1.3.md").is_file())
+        self.assertIn("## 2.1.4 真机验收", (ROOT / "TESTING.md").read_text(encoding="utf-8"))
         self.assertIn("--fast", self.verify_py)
         self.assertIn("fast_flag=(--fast)", self.verify_yml)
         self.assertIn("runs-on: macos-26", self.xcode_yml)
@@ -342,8 +342,8 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertIn("--arch arm64e --arch-suffix", self.xcode_yml)
         self.assertNotIn("lipo", self.xcode_yml)
         self.assertNotIn("lipo", self.verify_yml)
-        self.assertIn("name: FanqieX-2.1.3-arm64", self.verify_yml)
-        self.assertIn("name: FanqieX-2.1.3-arm64e", self.verify_yml)
+        self.assertIn("name: FanqieX-2.1.4-arm64", self.verify_yml)
+        self.assertIn("name: FanqieX-2.1.4-arm64e", self.verify_yml)
         self.assertIn("--arch arm64", self.verify_yml)
         self.assertIn("--arch arm64e", self.verify_yml)
 
@@ -535,19 +535,19 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertEqual(cf_isa_word & ~((0x7FF << 51) | 0xFFFFFF), CFSTRING_ISA_AUTH_BITS)
 
         with tempfile.TemporaryDirectory() as td:
-            p64 = Path(td) / "FanqieX-2.1.3-arm64.dylib"
-            p64e = Path(td) / "FanqieX-2.1.3-arm64e.dylib"
+            p64 = Path(td) / "FanqieX-2.1.4-arm64.dylib"
+            p64e = Path(td) / "FanqieX-2.1.4-arm64e.dylib"
             p64.write_bytes(merged_64)
             p64e.write_bytes(merged_64e)
-            v64 = validate_binary(p64, "@rpath/FanqieX-2.1.3-arm64.dylib", arch="arm64")
-            v64e = validate_binary(p64e, "@rpath/FanqieX-2.1.3-arm64e.dylib", arch="arm64e")
+            v64 = validate_binary(p64, "@rpath/FanqieX-2.1.4-arm64.dylib", arch="arm64")
+            v64e = validate_binary(p64e, "@rpath/FanqieX-2.1.4-arm64e.dylib", arch="arm64e")
             self.assertEqual(v64["arch"], "arm64")
             self.assertEqual(v64e["arch"], "arm64e")
             # Cross-architecture mismatch must be rejected
             with self.assertRaises(ValueError):
-                validate_binary(p64, "@rpath/FanqieX-2.1.3-arm64.dylib", arch="arm64e")
+                validate_binary(p64, "@rpath/FanqieX-2.1.4-arm64.dylib", arch="arm64e")
             with self.assertRaises(ValueError):
-                validate_binary(p64e, "@rpath/FanqieX-2.1.3-arm64e.dylib", arch="arm64")
+                validate_binary(p64e, "@rpath/FanqieX-2.1.4-arm64e.dylib", arch="arm64")
 
         # Fat / universal binary header must be rejected
         fat_fake = b"\xca\xfe\xba\xbe" + bytes(64)

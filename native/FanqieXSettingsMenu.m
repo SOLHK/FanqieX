@@ -1490,7 +1490,7 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
     FQXSettingRow *author = [FQXSettingRow new];
     author.title = @"作者信息";
     author.path = @"";
-    author.keywords = @"Telegram TG GitHub 频道 仓库";
+    author.keywords = @"Telegram TG GitHub 频道 仓库 官网 赞赏 微信 支付宝";
     author.height = 54.0;
     author.authorInformation = YES;
     [menu.catalog addObject:author];
@@ -2463,10 +2463,17 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
         if (row.authorInformation) {
             NSString *telegram = @"https://t.me/Naloiafeed";
             NSString *repository = @"https://github.com/SOLHK/FanqieX";
+            NSString *website = @"https://naloia.com/";
             UIAlertController *info = [UIAlertController alertControllerWithTitle:row.title
-                message:[NSString stringWithFormat:@"%@\n%@", telegram, repository]
+                message:@"naloia.com\n\n插件免费使用，赞赏完全自愿。"
                 preferredStyle:UIAlertControllerStyleAlert];
-            for (NSArray<NSString *> *link in @[@[@"Telegram 频道", telegram], @[@"GitHub", repository]]) {
+            for (NSArray<NSString *> *link in @[
+                @[@"官方网站", website],
+                @[@"请作者喝咖啡 · 微信", @"https://naloia.com/images/wechat-reward.jpg"],
+                @[@"请作者喝咖啡 · 支付宝", @"https://qr.alipay.com/fkx15746koeaejfjaavko8f"],
+                @[@"Telegram 频道", telegram],
+                @[@"GitHub", repository]
+            ]) {
                 [info addAction:[UIAlertAction actionWithTitle:link[0] style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
                     [UIApplication.sharedApplication openURL:[NSURL URLWithString:link[1]] options:@{} completionHandler:nil];
                 }]];

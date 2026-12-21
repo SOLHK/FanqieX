@@ -142,6 +142,7 @@ def native_entries(data):
     layouts[0x21100] = (b'FQ162SEG', 0x10602)
     layouts[0x21200] = (b'FQ162SEG', 0x10602)
     layouts[0x21300] = (b'FQ162SEG', 0x10602)
+    layouts[0x21400] = (b'FQ162SEG', 0x10602)
     layouts[0x14e0f] = (b'FQ162SEG', 0x10602)
     require(binary_version in layouts, 'Known native selection binary')
     marker, layout_version = layouts[binary_version]
