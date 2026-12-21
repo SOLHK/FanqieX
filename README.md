@@ -4,6 +4,16 @@
 
 [Naloia 官网](https://naloia.com/) · [Telegram 频道：Naloiafeed](https://t.me/Naloiafeed)
 
+## FanqieX 2.1.4 正式版
+
+设置中的「作者信息」新增 Naloia 官网与赞赏入口。
+
+[发布说明](https://github.com/SOLHK/FanqieX/releases/tag/v2.1.4) · [本版变更](docs/REPAIR_2.1.4.md) · [真机验收](TESTING.md#214-真机验收)
+
+- [下载 arm64 dylib](https://github.com/SOLHK/FanqieX/releases/download/v2.1.4/FanqieX-2.1.4-arm64.dylib)
+- [下载 arm64e dylib](https://github.com/SOLHK/FanqieX/releases/download/v2.1.4/FanqieX-2.1.4-arm64e.dylib)
+- [SHA-256 校验文件](https://github.com/SOLHK/FanqieX/releases/download/v2.1.4/SHA256SUMS.txt)
+
 ## FanqieX 2.1.3 正式版
 
 [发布说明](https://github.com/SOLHK/FanqieX/releases/tag/v2.1.3) · [本版变更](docs/REPAIR_2.1.3.md) · [真机验收](TESTING.md#213-真机验收)
