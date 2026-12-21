@@ -220,7 +220,7 @@ class Smoothness204ContractTests(unittest.TestCase):
         self.assertTrue((ROOT / "docs" / "REPAIR_2.0.9.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.0.md").is_file())
         self.assertTrue((ROOT / "docs" / "REPAIR_2.1.1.md").is_file())
-        self.assertIn("## 2.1.4 真机验收", (ROOT / "TESTING.md").read_text(encoding="utf-8"))
+        self.assertTrue((ROOT / "docs" / "REPAIR_2.1.4.md").is_file())
         self.assertIn("--fast", self.verify_py)
         self.assertIn("fast_flag=(--fast)", self.verify_yml)
         self.assertIn("runs-on: macos-26", self.xcode_yml)
