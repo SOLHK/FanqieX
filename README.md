@@ -268,3 +268,7 @@ python scripts/verify162.py --version 1.78R25 --output build/ci178r25
 ```
 
 该 Windows 路径不替代 Xcode 27.2 发布构建；它只用于执行同一套 ARM64 指令、结构审计和回归测试。
+
+## 许可证
+
+Copyright (c) 2026 SOLHK。项目中由 SOLHK 有权授权的原创内容适用 [SOLHK Personal Use License 1.0](LICENSE)，允许个人非商业使用；未经书面授权不得复制受保护的原创内容并发布复刻版、二次分发或商用。第三方材料及既有有效许可不受影响。本许可证不是开源许可证。
