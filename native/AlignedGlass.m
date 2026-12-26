@@ -2378,7 +2378,9 @@ static void RemoveDramaGlass(Obj owner) {
 static Obj PlaceDramaGlass(Obj owner,Obj parent,Obj foreground,Rect frame) {
     Obj glass=objc_getAssociatedObject(owner,DramaGlassKey);
     if (!glass) {
-        Obj config=Get(Lookup("UIButtonConfiguration"),"glassButtonConfiguration");
+        B episode=Kind(owner,"SSShortVideoDistributionContentView") ||
+            Kind(Get(owner,"superview"),"SSShortVideoAlbumSeriesBottomInsertView");
+        Obj config=Get(Lookup("UIButtonConfiguration"),episode ? "clearGlassButtonConfiguration" : "glassButtonConfiguration");
         if (!config) return 0;
         glass=((Obj(*)(Obj,Sel,Rect))Message)(O0(Lookup("UIButton"),"alloc"),sel_registerName("initWithFrame:"),frame);
         if (!glass) return 0;

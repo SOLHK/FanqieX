@@ -184,7 +184,7 @@ class XcodeR15ArtifactTests(XcodeArtifactTests):
 
 
 class Xcode210FlexibleSDKTests(XcodeR15ArtifactTests):
-    VERSION = '2.1.7'
+    VERSION = '2.1.8'
 
     def test_foreign_or_failed_reports_are_rejected(self):
         mutations = {

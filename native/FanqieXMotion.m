@@ -2896,6 +2896,15 @@ static BOOL FQXGlassEffectNeedsStyleReapply(id effectObj, id appliedEffect, BOOL
     return [effectObj isKindOfClass:UIBlurEffect.class];
 }
 
+static Ivar FQXPlatterGlassIvar(UIView *platter) {
+    Class cls = object_getClass(platter);
+    // UIKit's Swift item platter can expose the stored property without an
+    // Objective-C accessor or the leading underscore. Only touch object slots.
+    Ivar iv = class_getInstanceVariable(cls, "_glassEffect") ?: class_getInstanceVariable(cls, "glassEffect");
+    const char *type = iv ? ivar_getTypeEncoding(iv) : NULL;
+    return type && type[0] == '@' ? iv : NULL;
+}
+
 static id FQXGetPlatterGlassEffect(UIView *platter, BOOL *outSupported) {
     if (outSupported) *outSupported = NO;
     if (!platter) return nil;
@@ -2905,7 +2914,7 @@ static id FQXGetPlatterGlassEffect(UIView *platter, BOOL *outSupported) {
         if (outSupported) *outSupported = YES;
         return ((id (*)(id, SEL))objc_msgSend)(platter, getSel);
     }
-    Ivar iv = class_getInstanceVariable(object_getClass(platter), "_glassEffect");
+    Ivar iv = FQXPlatterGlassIvar(platter);
     if (iv) {
         if (outSupported) *outSupported = YES;
         return object_getIvar(platter, iv);
@@ -2921,7 +2930,7 @@ static BOOL FQXSetPlatterGlassEffect(UIView *platter, id effect) {
         ((void (*)(id, SEL, id))objc_msgSend)(platter, setSel, effect);
         return YES;
     }
-    Ivar iv = class_getInstanceVariable(object_getClass(platter), "_glassEffect");
+    Ivar iv = FQXPlatterGlassIvar(platter);
     if (iv) {
         object_setIvar(platter, iv, effect);
         return YES;
@@ -7180,13 +7189,13 @@ static BOOL FQXResolveActiveTabPageDarkPolarity(UIView *bar,
 }
 
 - (UIUserInterfaceStyle)desiredDockGlassStyleForDarkPage:(BOOL)darkPage {
-    if (FQXDockMaterialUsesVideoLightBase((int)FQXCurrentDockMaterialMode())) {
+    FQXDockMaterialMode mode = FQXCurrentDockMaterialMode();
+    // Keep the untinted platter stable across a video -> light page switch.
+    // Page contrast still drives the icons, independently of the selection lens.
+    if (FQXDockMaterialUsesVideoLightBase((int)mode) ||
+        (mode == FQXDockMaterialNewGlass && !FQXGlassDarkTintEnabled() && !UIAccessibilityIsReduceTransparencyEnabled())) {
         return UIUserInterfaceStyleLight;
     }
-    // Match the page's optical backdrop polarity (Dark on full-screen video/night, Light on
-    // bright pages). On iOS 26/27, forcing Light override on a dark video page makes
-    // UIGlassEffectStyleClear render Light-mode's milky-white luminosity veil, whereas Dark
-    // override with tintColor == nil renders pure colorless refractive glass with zero tint.
     return darkPage ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
 }
 
@@ -13279,7 +13288,10 @@ static void FQXApplyDramaGlassButtonSurface(UIView *glass, UIView *owner) {
             [roseGlass removeFromSuperview];
             objc_setAssociatedObject(btn, DramaSurfaceRoseGlassViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        SEL glassCfgSel = sel_registerName("glassButtonConfiguration");
+        // Restore the same clear configuration used when the episode row first mounts.
+        BOOL episode = [owner isKindOfClass:objc_lookUpClass("SSShortVideoDistributionContentView")] ||
+                       [owner.superview isKindOfClass:objc_lookUpClass("SSShortVideoAlbumSeriesBottomInsertView")];
+        SEL glassCfgSel = sel_registerName(episode ? "clearGlassButtonConfiguration" : "glassButtonConfiguration");
         if ([UIButtonConfiguration respondsToSelector:glassCfgSel]) {
             btn.configuration = ((id (*)(Class, SEL))objc_msgSend)(UIButtonConfiguration.class, glassCfgSel);
         }
@@ -28334,6 +28346,10 @@ static void FQXHideLayerGradients(CALayer *layer, BOOL hide) {
     if (!layer) return;
     for (CALayer *sub in layer.sublayers) {
         if ([sub isKindOfClass:CAGradientLayer.class]) {
+            // FQCShortVideoNewEditorGradientButton uses the gradient as its backing
+            // layer. Hiding it here also hides the host's send action and label.
+            UIView *owner = (UIView *)sub.delegate;
+            if ([owner isKindOfClass:objc_lookUpClass("FQCommunityGradientButton")] && owner.layer == sub) continue;
             FQXAudioHideGradient(sub, hide);
         }
     }
