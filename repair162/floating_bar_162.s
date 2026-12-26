@@ -878,6 +878,14 @@ Lfind_node_ok:
     GET x19, Lalpha
     fcmp d0, #0.0
     b.le Lfind_done
+.if FQ_VERSION >= 0x21700
+    // Both feed candidates (UICollectionView) and scroll edges require
+    // UIScrollView. Keep descending through ordinary containers.
+    mov x0, x19
+    adr x1, Lscroll_class
+    bl Lpatch + (0x7394 - PATCH_BASE)
+    cbz w0, Lfind_children
+.endif
     mov x0, x19
     mov x1, x20
     bl LFconsider

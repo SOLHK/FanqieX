@@ -11,6 +11,7 @@
 #import "FanqieXDiagnosticsHub.h"
 extern void FQXInstallContentCleanupHooks(void);
 extern void FQXInstallMotionAndAudioHooks(void);
+extern void FQXInvalidateHotPrefsCache(void);
 extern void FQXRefreshReaderAndAudioPendants(void);
 extern void FQXSyncReaderSpeechButtonOnMain(UIView *speechView);
 extern void FQXShelfClearDisappearingFlag(UIViewController *vc);
@@ -2656,6 +2657,7 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
 
 + (void)refreshForKey:(NSString *)key {
     FQXInvalidateOptionCache();
+    FQXInvalidateHotPrefsCache();
     if ([key isEqualToString:MinePublishKey]) {
         SEL selector = sel_registerName("updatePublishBtnIfNeed");
         if (NativeUpdatePublish && LastMine) UpdatePublish(LastMine, selector);

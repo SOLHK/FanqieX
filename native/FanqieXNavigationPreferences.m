@@ -4,6 +4,8 @@
 #import "NavigationPreferenceLogic.h"
 #import "FQXHookInstaller.h"
 
+extern void FQXSyncAllTrackedDockStylesOnTabSwitch(void);
+
 static NSString *const StartupKey = @"FanqieX.StartupTab.1";
 static NSString *const HiddenCategoriesKey = @"FanqieX.BookstoreHiddenCategories.1";
 static NSString *const CategoryTitlesKey = @"FanqieX.BookstoreCategoryTitles.1";
@@ -131,6 +133,7 @@ static void StartupSetSelectedViewController(UITabBarController *tabs, SEL selec
     }
     if (NativeSetSelectedViewController) {
         NativeSetSelectedViewController(tabs, selector, vc);
+        FQXSyncAllTrackedDockStylesOnTabSwitch();
     }
 }
 
@@ -142,7 +145,7 @@ static void StartupSetViewControllersAnimated(UITabBarController *tabs, SEL sele
         objc_setAssociatedObject(tabs, &ColdStartTabPreselectedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         NSArray *types = HostObject(tabs, @selector(typeArray));
         int choice = ChosenHostType(types);
-        if (choice >= 0 && [types isKindOfClass:NSArray.class]) {
+        if (choice >= 0 && types.count == vcs.count) {
             NSUInteger idx = [types indexOfObject:@(choice)];
             if (idx != NSNotFound && idx > 0 && idx < vcs.count) {
                 targetIdx = idx;
@@ -316,10 +319,20 @@ static NSUInteger BookstoreSelectedIndex(id manager, SEL selector) {
         if (HasHostMethod(tabs, selection, "v40@0:8i16@20@28B36")) {
             NativeSelectType = (void *)ReplaceHostMethod(tabs, selection, (IMP)StartupSelectType);
         }
-        if (HasHostMethod(tabs, @selector(setSelectedViewController:), "v24@0:8@16") &&
+        // One owner for both cold selection and Dock appearance. A second hook on
+        // this setter is rejected by FQXInstallOwnedHook, disabling the redirect.
+        Method setter = class_getInstanceMethod(tabs, @selector(setSelectedViewController:));
+        if (setter && method_getNumberOfArguments(setter) == 3) {
+            char result[8], argument[8];
+            method_getReturnType(setter, result, sizeof(result));
+            method_getArgumentType(setter, 2, argument, sizeof(argument));
+            if (result[0] == 'v' && argument[0] == '@') {
+                NativeSetSelectedViewController = (void *)ReplaceHostMethod(tabs, @selector(setSelectedViewController:),
+                                                                            (IMP)StartupSetSelectedViewController);
+            }
+        }
+        if (NativeSetSelectedViewController &&
             HasHostMethod(tabs, @selector(setViewControllers:animated:), "v28@0:8@16B24")) {
-            NativeSetSelectedViewController = (void *)ReplaceHostMethod(tabs, @selector(setSelectedViewController:),
-                                                                        (IMP)StartupSetSelectedViewController);
             NativeSetViewControllersAnimated = (void *)ReplaceHostMethod(tabs, @selector(setViewControllers:animated:),
                                                                          (IMP)StartupSetViewControllersAnimated);
         }

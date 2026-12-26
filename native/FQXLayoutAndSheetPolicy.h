@@ -7,6 +7,15 @@
 
 enum { FQXMaxCompactStripItems = 24 };
 
+// Both keyboard edges are in window coordinates. A missing edge is NAN.
+static inline double FQXDetachedComposerLift(double cardTop, double cardBottom, double safeTop,
+                                             double notificationTop, double guideTop) {
+    const double gap = 11.0;
+    double top = fmin(notificationTop, guideTop);
+    double lift = isfinite(top) ? fmax(0.0, cardBottom + gap - top) : gap;
+    return fmin(lift, fmax(0.0, cardTop - safeTop - 4.0));
+}
+
 // A cold-start listener can inherit the portrait frame or a square with the short side.
 static inline int FQXAudioEntryHasStaleSize(double width, double height,
                                            double containerWidth, double containerHeight) {

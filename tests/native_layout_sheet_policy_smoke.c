@@ -3,6 +3,23 @@
 #include <math.h>
 #include <stdio.h>
 
+static void test_detached_composer(void) {
+    // The editor resets its content top after typing, independently of layoutSubviews.
+    double top = 432.0, bottom = 602.0;
+    double lift = FQXDetachedComposerLift(top, bottom, 62, 590, NAN);
+    assert(bottom - lift == 579);
+    // As the text wraps and a candidate row appears, use the upper keyboard edge.
+    lift = FQXDetachedComposerLift(top - 40, bottom, 62, 590, 548);
+    assert(bottom - lift == 537);
+    assert(FQXDetachedComposerLift(top, bottom, 62, NAN, 548) == lift);
+    assert(FQXDetachedComposerLift(top, bottom, 62, 548, 590) == lift);
+    // Respect a larger existing gap, and never push content through the top safe area.
+    assert(FQXDetachedComposerLift(top, 568, 62, 590, 590) == 0);
+    assert(FQXDetachedComposerLift(70, bottom, 62, 548, 548) == 4);
+    assert(FQXDetachedComposerLift(60, bottom, 62, 548, 548) == 0);
+    assert(FQXDetachedComposerLift(top, bottom, 62, NAN, NAN) == 11);
+}
+
 static void test_drama_top_capsule_alignment(void) {
     /* 1. Concentric pill geometry inside outer capsule across scales 70%..130% */
     for (int scalePct = 70; scalePct <= 130; scalePct += 5) {
@@ -814,6 +831,7 @@ int main(void) {
     assert(!FQXAudioEntryHasStaleSize(540, 620, 1180, 820));
     assert(FQXAudioEntryHasStaleSize(680, 900, 900, 680));
     assert(!FQXAudioEntryHasStaleSize(820, 1180, 900, 680));
+    test_detached_composer();
     test_drama_top_capsule_alignment();
     test_sheet_blur_policy();
     test_shelf_and_history_compaction_and_pager();
