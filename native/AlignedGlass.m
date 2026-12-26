@@ -44,23 +44,23 @@ extern void objc_autoreleasePoolPop(Obj);
 #define VB(o,s,a) ((void(*)(Obj,Sel,B))Message)(o,sel_registerName(s),a)
 #define Q1(o,s,a) ((void(*)(Obj,Sel,I))Message)(o,sel_registerName(s),a)
 static void SurfaceKey(void) {}
-static void BackgroundKey(void) {}
-static void BusyKey(void) {}
+#define BackgroundKey ((const void *)"~k00")
+#define BusyKey ((const void *)"~k01")
 static void ClipsKey(void) {}
 static void OpaqueKey(void) {}
-static void OwnerBusyKey(void) {}
-static void ReaderGlassKey(void) {}
+#define OwnerBusyKey ((const void *)"~k02")
+#define ReaderGlassKey ((const void *)"~k03")
 static void ReaderDownloadLabelKey(void) {}
 static void ReaderShelfLabelKey(void) {}
-static void ReaderShelfStockFrameKey(void) {}
-static void ReaderShelfStyledFrameKey(void) {}
-static void IconGlassKey(void) {}
-static void IconRectKey(void) {}
-static void ShelfRoleKey(void) {}
-static void GlyphOriginalKey(void) {}
-static void GlyphAppliedKey(void) {}
+#define ReaderShelfStockFrameKey ((const void *)"~k04")
+#define ReaderShelfStyledFrameKey ((const void *)"~k05")
+#define IconGlassKey ((const void *)"~k06")
+#define IconRectKey ((const void *)"~k07")
+#define ShelfRoleKey ((const void *)"~k08")
+#define GlyphOriginalKey ((const void *)"~k09")
+#define GlyphAppliedKey ((const void *)"~k10")
 static void GlyphViewKey(void) {}
-static void GlassPreferenceKey(void) {}
+#define GlassPreferenceKey ((const void *)"~k11")
 static void RestoreGlyph(Obj owner) {
     Obj glyph=objc_getAssociatedObject(owner,GlyphViewKey);
     Obj original=objc_getAssociatedObject(glyph,GlyphOriginalKey);
@@ -77,10 +77,10 @@ static void RestoreGlyph(Obj owner) {
     objc_setAssociatedObject(glyph,GlyphAppliedKey,0,1);
     objc_setAssociatedObject(owner,GlyphViewKey,0,1);
 }
-static void HitInsetsKey(void) {}
-static void AppliedHitInsetsKey(void) {}
-static void LayoutKey(void) {}
-static void LayoutTimeKey(void) {}
+#define HitInsetsKey ((const void *)"~k12")
+#define AppliedHitInsetsKey ((const void *)"~k13")
+#define LayoutKey ((const void *)"~k14")
+#define LayoutTimeKey ((const void *)"~k15")
 static B Responds(Obj o,const char *s) {
     return o && ((B(*)(Obj,Sel,Sel))Message)(o,sel_registerName("respondsToSelector:"),sel_registerName(s));
 }
@@ -152,13 +152,13 @@ static Obj BoolBox(B value) {
 // Disabling its clipping lets the next word draw over the navigation row. Keep
 // that viewport clipped, but give its layer the same capsule as the material.
 // Only the two header owners use this path; reader/shelf icon optics are unchanged.
-static void HeaderKey(void) {}
-static void HeaderClipsKey(void) {}
-static void HeaderOpaqueKey(void) {}
-static void HeaderRadiusKey(void) {}
-static void HeaderAppliedRadiusKey(void) {}
-static void HeaderLogKey(void) {}
-static void HeaderLogTimeKey(void) {}
+#define HeaderKey ((const void *)"~k16")
+#define HeaderClipsKey ((const void *)"~k17")
+#define HeaderOpaqueKey ((const void *)"~k18")
+#define HeaderRadiusKey ((const void *)"~k19")
+#define HeaderAppliedRadiusKey ((const void *)"~k20")
+#define HeaderLogKey ((const void *)"~k21")
+#define HeaderLogTimeKey ((const void *)"~k22")
 static Obj Number(double value);
 static void HeaderDiagnostics(Obj view);
 static double Radius(Obj view) {
@@ -393,23 +393,23 @@ static inline __attribute__((always_inline)) B Belongs(Obj view,Obj owner) {
         if (view==owner) return 1;
     return 0;
 }
-static void TopChromeSurfaceKey(void) {}
-static void TopChromeAnchorKey(void) {}
-static void TopChromeTintKey(void) {}
-static void TopChromeColorKey(void) {}
-static void TopChromeOpaqueKey(void) {}
-static void TopChromeArtworkAlphaKey(void) {}
-static void TopChromeArtworkAppliedKey(void) {}
-static void TopChromeGeometryKey(void) {}
-static void BookstoreViewportKey(void) {}
-static void BookstoreUnexpandedFrameKey(void) {}
-static void BookstoreUnexpandedScrollKey(void) {}
-static void TopChromeStockFrameKey(void) {}
-static void TopChromeFrameKey(void) {}
-static void TopChromeScrollKey(void) {}
-static void TopChromeStockInsetKey(void) {}
-static void TopChromeInsetKey(void) {}
-static void TopChromeOwnerKey(void) {}
+#define TopChromeSurfaceKey ((const void *)"~k23")
+#define TopChromeAnchorKey ((const void *)"~k24")
+#define TopChromeTintKey ((const void *)"~k25")
+#define TopChromeColorKey ((const void *)"~k26")
+#define TopChromeOpaqueKey ((const void *)"~k27")
+#define TopChromeArtworkAlphaKey ((const void *)"~k28")
+#define TopChromeArtworkAppliedKey ((const void *)"~k29")
+#define TopChromeGeometryKey ((const void *)"~k30")
+#define BookstoreViewportKey ((const void *)"~k31")
+#define BookstoreUnexpandedFrameKey ((const void *)"~k32")
+#define BookstoreUnexpandedScrollKey ((const void *)"~k33")
+#define TopChromeStockFrameKey ((const void *)"~k34")
+#define TopChromeFrameKey ((const void *)"~k35")
+#define TopChromeScrollKey ((const void *)"~k36")
+#define TopChromeStockInsetKey ((const void *)"~k37")
+#define TopChromeInsetKey ((const void *)"~k38")
+#define TopChromeOwnerKey ((const void *)"~k39")
 static void TopChromeEdgeHiddenKey(void) {}
 static void TopChromeFill(Obj view,B enabled);
 static void MountTopChrome(Obj root,Obj surface,Obj anchor,Rect material) {
