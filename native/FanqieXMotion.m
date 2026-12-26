@@ -11932,6 +11932,7 @@ static void FQXRefreshAllMineSidebars(void);
 static void FQXRefreshReaderHotCommentBadges(void);
 static void FQXRefreshAllDramaPlaybackOptions(void);
 static void FQXRefreshAllMineRedDots(void);
+static NSHashTable<id> *FQXTrackedDramaNavBarComponents(void);
 static void FQXRefreshAllDramaDetailTopButtons(void);
 static void FQXRefreshAllDramaEpisodeSheets(void);
 static void FQXRefreshAllDramaProgressDots(void);
@@ -12007,6 +12008,7 @@ static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling);
 + (UIImage *)videoSelectedPillImageForSize:(CGSize)size;
 + (UIImage *)videoSelectedPillImageForSize:(CGSize)size translucentGlass:(BOOL)translucentGlass;
 + (void)refreshDramaPlaybackOptions;
++ (void)refreshDramaForumEntry;
 + (void)refreshDramaDetailTopButtons;
 + (void)refreshDramaActionScale;
 + (void)refreshDramaProgressDot;
@@ -13966,6 +13968,15 @@ static void FQXRefreshAllAudioPlaySheets(void);
     FQXRefreshAllDramaPlaybackOptions();
 }
 
++ (void)refreshDramaForumEntry {
+    SEL refresh = sel_registerName("updateNavgationBarRightView");
+    for (id component in FQXTrackedDramaNavBarComponents().allObjects) {
+        Method method = class_getInstanceMethod(object_getClass(component), refresh);
+        if (method && strcmp(method_getTypeEncoding(method), "v16@0:8") == 0)
+            ((void (*)(id, SEL))objc_msgSend)(component, refresh);
+    }
+}
+
 + (void)refreshDramaDetailTopButtons {
     FQXInvalidateHotPrefsCache();
     FQXRefreshAllDramaDetailTopButtons();
@@ -14516,6 +14527,19 @@ static void HookSingleSeriesBottomAlpha(UIView *control, SEL cmd, CGFloat alpha)
 }
 
 static void FQXAudioSetHiddenTracked(UIView *view, BOOL hide);
+
+// On iPad the outer feed is a resizable list. The fixed portrait canvas can be
+// 1180 pt tall in an 820 pt window. The host's system rotation path also keeps
+// a device turn separate from a user request to open the landscape player.
+static BOOL (*OrigDramaSystemLandscape)(id, SEL);
+static BOOL HookDramaSystemLandscape(id config, SEL cmd) {
+    return FQXIntGet(config, "feedType", -1) == 4 || OrigDramaSystemLandscape(config, cmd);
+}
+
+static BOOL (*OrigDramaListResize)(id, SEL);
+static BOOL HookDramaListResize(id config, SEL cmd) {
+    return FQXIntGet(config, "feedType", -1) == 4 || OrigDramaListResize(config, cmd);
+}
 
 #pragma mark - Short-Video Fullscreen & Vertical Feed Anti-Jitter Backdrop (FQXVideoBackdrop)
 
@@ -19114,6 +19138,13 @@ static void FQXApplyDramaDetailTopButtonMode(UIButton *button, UIView *navContai
     }
 }
 
+// Let the host build the remaining items and their constraints without a forum slot.
+static id (*OrigDramaEligibleForum)(id, SEL, id);
+static id HookDramaEligibleForum(id component, SEL cmd, id context) {
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"FanqieX.DramaHideForumEntry.1"]) return nil;
+    return OrigDramaEligibleForum(component, cmd, context);
+}
+
 static void FQXSyncDramaDetailTopButtonsForNavComponent(id component) {
     if (!component) return;
     [FQXTrackedDramaNavBarComponents() addObject:component];
@@ -22823,6 +22854,14 @@ static void HookDramaProgLayoutProgress(UIView *self, SEL _cmd) {
     if (ctrl) FQXSyncDramaProgressDockBalanceForControlMode(ctrl, YES);
 }
 
+// Only the rail appearance uses this flag. The pause style grows from 2 to
+// 4 pt, which also moves the episode constraint and the entire interaction rail.
+static BOOL FQXKeepFeedTrackThin(UIView *control, UIView *rail) {
+    if (!control.window || FQXIsDramaProgressScrubbing(control, rail)) return NO;
+    CGFloat top;
+    return FQXLiveDockTopInWindowForBar(FQXFindDramaDockForControl(control), &top);
+}
+
 static void (*OrigDramaProgPlaying)(id, SEL, BOOL, BOOL);
 static void HookDramaProgPlaying(UIView *self, SEL _cmd, BOOL playing, BOOL animate) {
     UIView *ctrl = (gFQXDramaProgressLayoutDepth == 0) ? FQXEnclosingDramaControlForView(self) : nil;
@@ -22830,7 +22869,8 @@ static void HookDramaProgPlaying(UIView *self, SEL _cmd, BOOL playing, BOOL anim
         FQXSuspendDramaProgressDockShiftForControl(ctrl);
         gFQXDramaProgressLayoutDepth++;
     }
-    if (OrigDramaProgPlaying) OrigDramaProgPlaying(self, _cmd, playing, animate);
+    BOOL keepThin = !playing && FQXKeepFeedTrackThin(ctrl ?: FQXEnclosingDramaControlForView(self), self);
+    OrigDramaProgPlaying(self, _cmd, playing || keepThin, animate && !keepThin);
     if (ctrl) gFQXDramaProgressLayoutDepth--;
     FQXClampDramaProgressTrackToBounds(self);
     FQXSyncDramaProgressDotForRail(self);
@@ -22897,6 +22937,15 @@ static void HookDramaProgDidMoveWindow(UIView *self, SEL _cmd) {
             FQXSyncDramaProgressDotForRail(s);
         });
     }
+}
+
+static CGFloat (*OrigOuterProgressHeight)(id, SEL);
+static CGFloat HookOuterProgressHeight(UIView *rail, SEL cmd) {
+    CGFloat height = OrigOuterProgressHeight(rail, cmd);
+    if (height != 4.0) return height;
+    UIView *control = FQXEnclosingDramaControlForView(rail);
+    if (FQXBoolGet(control, "isDraggingProgress", NO) || FQXBoolGet(control, "isSeekingProgress", NO)) return height;
+    return FQXKeepFeedTrackThin(control, rail) ? 2.0 : height;
 }
 
 static void (*OrigOuterProgLayoutSubviews)(id, SEL);
@@ -38228,6 +38277,8 @@ void FQXInstallMotionAndAudioHooks(void) {
         // Phase 1 (sync in dyld init): Only cold-launch / Dock / first-frame hooks (< 1 ms).
         FQXInstallBookstoreAntiAutoScrollHooks();
         if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+            HOOK_INST("FQVShortVideoListConfig", "supportSystemLandscapeOrientation", "B16@0:8", OrigDramaSystemLandscape, HookDramaSystemLandscape);
+            HOOK_INST("FQVShortVideoListConfig", "supportListVCViewResize", "B16@0:8", OrigDramaListResize, HookDramaListResize);
             HOOK_INST("SSListenerViewController", "supportedInterfaceOrientations", "Q16@0:8", OrigListenerOrientations, HookListenerOrientations);
             HOOK_INST("SSTransitionAnimation", "openAnimation:", "v24@0:8@16", OrigOpenAnimation, HookOpenAnimation);
         }
@@ -38326,6 +38377,7 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("SSShortVideoRightInteractionCommentView", "layoutSubviews", "v16@0:8", OrigDramaCommentLayout, HookDramaCommentLayout);
             HOOK_INST("SSShortVideoHostRightInteractionCommentView", "layoutSubviews", "v16@0:8", OrigHostDramaCommentLayout, HookHostDramaCommentLayout);
 
+            HOOK_INST("SSShortVideoNavigationBarRightItemsComponent", "currentEligibleForumForContext:", "@24@0:8@16", OrigDramaEligibleForum, HookDramaEligibleForum);
             HOOK_INST("FQVShortVideoSettingsViewController", "viewDidLayoutSubviews", "v16@0:8", OrigDramaPlaybackOptionsLayout, HookDramaPlaybackOptionsLayout);
             HOOK_INST("FQVShortVideoSettingsViewController", "viewDidAppear:", "v20@0:8B16", OrigDramaPlaybackOptionsAppeared, HookDramaPlaybackOptionsAppeared);
             HOOK_INST("FQVShortVideoSettingsViewController", "viewDidDisappear:", "v20@0:8B16", OrigDramaPlaybackOptionsDisappeared, HookDramaPlaybackOptionsDisappeared);
@@ -38463,6 +38515,7 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQVShortVideoProgressView", "updateProgressViewWithStateChange:showDot:", "v28@0:8Q16B24", OrigDramaProgState, HookDramaProgState);
             HOOK_INST("FQVShortVideoProgressView", "updateProgressBarWithProgressBarType:configMaker:", "v32@0:8Q16@?24", OrigDramaProgConfigure, HookDramaProgConfigure);
             HOOK_INST("FQVShortVideoProgressView", "didMoveToWindow", "v16@0:8", OrigDramaProgDidMoveWindow, HookDramaProgDidMoveWindow);
+            HOOK_INST("SSShortVideoOutterMultiGenreProgressView", "progressBarHeight", "d16@0:8", OrigOuterProgressHeight, HookOuterProgressHeight);
             HOOK_INST("SSShortVideoOutterMultiGenreProgressView", "layoutSubviews", "v16@0:8", OrigOuterProgLayoutSubviews, HookOuterProgLayoutSubviews);
             HOOK_INST("SSShortVideoOutterMultiGenreProgressView", "didMoveToWindow", "v16@0:8", OrigOuterProgDidMoveWindow, HookOuterProgDidMoveWindow);
             HOOK_INST("SSShortVideoPlayIndicatorView", "setIsVisible:", "v20@0:8B16", OrigVideoIndicatorSetIsVisible, HookVideoIndicatorSetIsVisible);
@@ -39551,36 +39604,96 @@ static UIView *FQXRootViewForChildView(UIView *view) {
     return view.superview;
 }
 
-static void FQXFixSearchInputCapsuleEdges(UIView *searchBg, UIView *bar, BOOL enabled) {
-    if (![searchBg isKindOfClass:UIView.class]) return;
-    for (UIView *p = searchBg; p && p != bar.superview; p = p.superview) {
-        FQXSetViewUnclippedTracked(p, enabled);
-    }
-    FQXSetViewClearFillTracked(searchBg, enabled);
-    if (!enabled) {
-        FQXEnsureControlGlassSurface(searchBg, FQXCtrlGlassCenterSurfaceKey, CGRectZero, nil, NO);
-        return;
+// The clean-screen toolbar owns its hit tests, episode menu and speed panel.
+// Decorate the existing groups only, so their visibility and gestures stay native.
+static void (*OrigCleanScreenBottomLayout)(id, SEL);
+static void HookCleanScreenBottomLayout(UIView *row, SEL cmd) {
+    OrigCleanScreenBottomLayout(row, cmd);
+    BOOL enabled = FQXGlassEnabled();
+    const char *groups[] = {"_episodeInfoView", "_albumContainerView", "_pugcCommentContainerView", "_functionView"};
+    for (NSUInteger i = 0; i < sizeof(groups) / sizeof(groups[0]); ++i) {
+        UIView *group = FQXRawIvarObj(row, groups[i]);
+        if (![group isKindOfClass:UIView.class] || ![group isDescendantOfView:row]) continue;
+        UIVisualEffectView *glass = FQXEnsureControlGlassSurface(group, FQXCtrlGlassCenterSurfaceKey,
+                                                                group.bounds, nil, enabled);
+        FQXAudioClearBackground(group, glass != nil);
+        FQXSetViewUnclippedTracked(group, glass != nil);
+        glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     }
 
+    UIView *exit = FQXRawIvarObj(row, "_exitCleanScreenImageView");
+    UIView *button = FQXRawIvarObj(row, "_cleanSwitchView");
+    // The host hides all children of the switch except its exit glyph.
+    // Mount the circle behind the switch, outside that enumeration.
+    UIView *anchor = exit.superview && !exit.hidden ? exit : button;
+    UIView *sibling = button && [anchor isDescendantOfView:button] ? button : anchor;
+    UIView *parent = sibling.superview;
+    if (!parent || ![sibling isDescendantOfView:row]) return;
+    CGRect frame = [anchor convertRect:anchor.bounds toView:parent];
+    CGFloat side = MIN(40.0, MAX(36.0, CGRectGetHeight(frame)));
+    CGRect circle = CGRectMake(CGRectGetMidX(frame) - side / 2, CGRectGetMidY(frame) - side / 2, side, side);
+    UIVisualEffectView *glass = FQXEnsureControlGlassSurface(parent, FQXCtrlGlassRightSurfaceKey,
+                                                            circle, sibling, enabled && !sibling.hidden && !CGRectIsEmpty(frame));
+    glass.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+}
+
+static void FQXClearGradientLayersOnView(UIView *view, BOOL clearGrad);
+
+static void FQXFixSearchInputCapsuleEdges(UIView *searchBg, UIView *bar, BOOL enabled) {
+    if (![searchBg isKindOfClass:UIView.class]) return;
+    // Only clip the input's paint. The navigation bar and adjacent buttons
+    // need their own unclipped glass edges.
+    BOOL input = [bar isKindOfClass:objc_lookUpClass("SSSearchNavigationBar")] ||
+                 [bar isKindOfClass:objc_lookUpClass("SSCustomSearchNavigationBar")];
+    for (UIView *p = input ? searchBg.superview : searchBg; p && p != bar.superview; p = p.superview) {
+        FQXSetViewUnclippedTracked(p, enabled);
+    }
+    if (input) {
+        static char nativeEdges;
+        NSArray<NSNumber *> *saved = objc_getAssociatedObject(searchBg, &nativeEdges);
+        if (enabled && CGRectGetHeight(searchBg.bounds) > 0) {
+            if (!saved) {
+                saved = @[@(searchBg.clipsToBounds), @(searchBg.layer.cornerRadius), @(searchBg.layer.borderWidth)];
+                objc_setAssociatedObject(searchBg, &nativeEdges, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            searchBg.layer.cornerRadius = CGRectGetHeight(searchBg.bounds) * 0.5;
+            searchBg.clipsToBounds = YES;
+        } else if (!enabled && saved) {
+            searchBg.clipsToBounds = saved[0].boolValue;
+            searchBg.layer.cornerRadius = saved[1].doubleValue;
+            searchBg.layer.borderWidth = saved[2].doubleValue;
+            objc_setAssociatedObject(searchBg, &nativeEdges, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        FQXAudioClearCardShadow(searchBg, enabled);
+        FQXClearGradientLayersOnView(searchBg, enabled);
+        UIView *field = FQXObjGet(bar, "searchTextField");
+        if ([field isKindOfClass:UITextField.class]) FQXAudioClearBackground(field, enabled);
+    }
+    FQXSetViewClearFillTracked(searchBg, enabled);
     CGFloat w = CGRectGetWidth(searchBg.bounds);
     CGFloat h = CGRectGetHeight(searchBg.bounds);
-    if (w < 40.0 || h < 18.0) return;
+    if (enabled && (w < 40.0 || h < 18.0)) return;
 
     UIVisualEffectView *existingGlass = nil;
     for (UIView *sub in searchBg.subviews) {
         if ([sub isKindOfClass:UIVisualEffectView.class]) {
-            existingGlass = (UIVisualEffectView *)sub;
-            break;
+            if (!existingGlass) existingGlass = (UIVisualEffectView *)sub;
+            continue;
         }
-        // Clear opaque inner background wrapper views that otherwise paint over top/bottom glass rim
+        // Visit wrappers even when the glass has already been inserted at index 0.
         if (![sub isKindOfClass:UITextField.class] && ![sub isKindOfClass:UIImageView.class] &&
             ![sub isKindOfClass:UILabel.class] && ![sub isKindOfClass:UIButton.class] &&
             CGRectGetWidth(sub.frame) >= w * 0.85 && CGRectGetHeight(sub.frame) >= h * 0.80) {
-            FQXSetViewClearFillTracked(sub, YES);
-            FQXSetViewUnclippedTracked(sub, YES);
+            FQXSetViewClearFillTracked(sub, enabled);
+            FQXSetViewUnclippedTracked(sub, enabled);
+            if (input) FQXAudioClearCardShadow(sub, enabled);
         }
     }
 
+    if (!enabled) {
+        FQXEnsureControlGlassSurface(searchBg, FQXCtrlGlassCenterSurfaceKey, CGRectZero, nil, NO);
+        return;
+    }
     if (existingGlass) {
         FQXSetViewUnclippedTracked(existingGlass, YES);
         FQXSetViewClearFillTracked(existingGlass, YES);
@@ -41170,7 +41283,6 @@ static CGFloat FQXUnifiedSubPillWidthForView(UIView *pill) {
     return MAX(kFQXUnifiedSubPillBaseWidth, textW + 24.0);
 }
 
-static void FQXClearGradientLayersOnView(UIView *view, BOOL clearGrad);
 
 static const char FQXK_FQXCtrlSavedBorderWKey = 0;
 #define FQXCtrlSavedBorderWKey ((const void *)&FQXK_FQXCtrlSavedBorderWKey)
@@ -42260,6 +42372,7 @@ static void FQXInstallUniversalPageGlassHooks(void) {
 #define POST_HOOK(clsName, selName, enc, origVar, hookFn) \
     FQXHookInst((clsName), (selName), (enc), (IMP)(hookFn), (IMP *)&(origVar))
 
+        POST_HOOK("SSShortVideoCleanScreenBottomInsertView", "layoutSubviews", "v16@0:8", OrigCleanScreenBottomLayout, HookCleanScreenBottomLayout);
         POST_HOOK("SSSearchNavigationBar", "layoutSubviews", "v16@0:8", OrigSearchNavBarLayout, HookSearchNavBarLayout);
         POST_HOOK("SSCustomSearchNavigationBar", "layoutSubviews", "v16@0:8", OrigCustomSearchNavBarLayout, HookCustomSearchNavBarLayout);
         POST_HOOK("BDUGLynxNavigationBar", "layoutSubviews", "v16@0:8", OrigLynxNavBarLayout, HookLynxNavBarLayout);

@@ -188,6 +188,7 @@ void FQXSchedulePostLaunch(NSTimeInterval delayAfterLaunch, dispatch_block_t blo
     X(DramaExitCollectAlert, "DramaExitCollectAlert", "隐藏短剧退出收藏弹窗", "drama", NO) \
     X(DramaHideFullscreenButton, "DramaHideFullscreenButton", "隐藏「全屏观看」按钮", "drama", NO) \
     X(DramaHideDetailBackButton, "DramaHideDetailBackButton", "隐藏短剧顶部返回按钮", "drama", NO) \
+    X(DramaHideForumEntry, "DramaHideForumEntry", "隐藏短剧顶部「圈子」入口", "drama", NO) \
     X(DramaHideDetailMoreButton, "DramaHideDetailMoreButton", "隐藏短剧顶部更多按钮", "drama", NO) \
     X(DramaDetailTopButtonsKeepTap, "DramaDetailTopButtonsKeepTap", "隐藏顶部按钮保留原位点击", "drama", NO) \
     X(DramaHideTitleEntry, "DramaHideTitleEntry", "隐藏短剧标题入口", "drama", NO) \
@@ -2788,6 +2789,10 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
                 ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshCommentSel);
             }
         }
+    } else if ([key isEqualToString:DramaHideForumEntryKey]) {
+        Class motion = objc_lookUpClass("FQXDockMotion");
+        SEL refresh = sel_registerName("refreshDramaForumEntry");
+        if ([motion respondsToSelector:refresh]) ((void (*)(id, SEL))objc_msgSend)(motion, refresh);
     } else if ([key isEqualToString:DramaHideDetailBackButtonKey] ||
                [key isEqualToString:DramaHideDetailMoreButtonKey] ||
                [key isEqualToString:DramaDetailTopButtonsKeepTapKey]) {
