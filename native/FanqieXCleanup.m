@@ -1580,6 +1580,12 @@ static void UpdatePublish(id owner, SEL cmd) {
     else PlaceMinePublishButton(owner);
 }
 
+// The shelf controller draws the banner artwork separately from the collection section.
+static BOOL (*NativeShelfBannerSuppressed)(id, SEL);
+static BOOL ShelfBannerSuppressed(id owner, SEL cmd) {
+    return !Option(ShelfBannerKey, YES) || NativeShelfBannerSuppressed(owner, cmd);
+}
+
 static BOOL (*NativeShelfShouldShowNotify)(id, SEL);
 static BOOL ShelfShouldShowNotify(id model, SEL cmd) {
     BOOL show = NativeShelfShouldShowNotify(model, cmd);
@@ -2463,6 +2469,8 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
 
         // Phase 1 (sync in dyld init): Bookshelf + Notifications/Badges only, so cold launch stays minimal.
         SHOW_RULE("SSBookShelfViewModel", "isHotBannerSectionActive", ShelfBanner);
+        REPLACE(NativeShelfBannerSuppressed, "SSBookShelf525ViewController", "isHotBannerSuppressedForLayout",
+                "B16@0:8", ShelfBannerSuppressed);
         SHOW_RULE("SSBookShelfViewModel", "shouldShowLocalBookEntryAddCell", ShelfImport);
         SHOW_RULE("SSBookShelfViewModel", "shouldShowHistoryCard", ShelfHistoryCard);
         SHOW_RULE("SSBookShelfViewModel", "shouldShowBrowseHistoryCard", ShelfHistoryCard);
@@ -2948,6 +2956,14 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
                [key isEqualToString:ShelfComicKey] || [key isEqualToString:ShelfAdaptationCardKey] ||
                [key isEqualToString:ShelfRecommendationsKey]) {
         UIViewController *shelf = LastShelf;
+        BOOL bannerChanged = [key isEqualToString:ShelfBannerKey];
+        if (bannerChanged) {
+            id root = HostObject(shelf, sel_registerName("delegate"));
+            SEL refresh = sel_registerName("updateHotBannerAppearanceForSelectedTabAnimated:");
+            if (HostMethod(object_getClass(root), refresh, "v20@0:8B16")) {
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(root, refresh, NO);
+            }
+        }
         BOOL utilityChanged = [key isEqualToString:ShelfImportKey] || [key isEqualToString:ShelfHistoryCardKey];
         if (utilityChanged || [key isEqualToString:ShelfAdaptationCardKey]) {
             ShelfUtilityResetController(shelf);
@@ -2960,7 +2976,7 @@ static NSDictionary *FQXPurgeHistoricalResidueImpl(BOOL aggressiveLogs) {
                 ((void (*)(id, SEL))objc_msgSend)(dockMotion, refreshHeaderSel);
             }
         }
-        if (utilityChanged || [key isEqualToString:ShelfAdaptationCardKey]) {
+        if (bannerChanged || utilityChanged || [key isEqualToString:ShelfAdaptationCardKey]) {
             id vm = HostObject(shelf, sel_registerName("viewModel"));
             SEL rebuild = sel_registerName("rebuildShelfPipeline:");
             if (HostMethod(object_getClass(vm), rebuild, "v24@0:8@16")) {

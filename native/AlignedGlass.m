@@ -4429,6 +4429,11 @@ static void DramaVisibilityHeaderLayout(Obj self,Sel cmd) {
     DramaVisibilityApplyHeader(Get(self,"headerView"));
 }
 
+static void DramaVisibilityHeaderLayoutWithDelta(Obj self,Sel cmd,double delta) {
+    ((void(*)(Obj,Sel,double))Original("SSVideoSeriesFeedViewController","fqx_originalDramaHeaderLayoutWithDelta:"))(self,cmd,delta);
+    DramaVisibilityApplyHeader(Get(self,"headerView"));
+}
+
 static void DramaVisibilityFeedAppeared(Obj self,Sel cmd,B animated) {
     ((void(*)(Obj,Sel,B))Original("SSVideoSeriesFeedViewController","fqx_originalDramaSearchFeedAppeared:"))(self,cmd,animated);
     objc_setAssociatedObject(self,DramaSearchFeedAppearedKey,self,0);
@@ -4745,6 +4750,8 @@ static void DramaVisibilityInstall(void) {
          "v28@0:8B16d20",(Imp)DramaVisibilitySearchIcon);
     Hook("SSVideoSeriesFeedViewController","relayoutHeaderView","fqx178r7_originalDramaHeaderLayout",
          "v16@0:8",(Imp)DramaVisibilityHeaderLayout);
+    Hook(feed,"relayoutHeaderViewWithAdditionalContentWidthDelta:","fqx_originalDramaHeaderLayoutWithDelta:",
+         "v24@0:8d16",(Imp)DramaVisibilityHeaderLayoutWithDelta);
     Hook(feed,"viewDidAppear:","fqx_originalDramaSearchFeedAppeared:","v20@0:8B16",(Imp)DramaVisibilityFeedAppeared);
     const char *manager="SSShortVideoBelowLeftContainerViewManager";
     if (Signature(manager,"updateSubViews","v16@0:8"))

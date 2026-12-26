@@ -11563,6 +11563,12 @@ static void HookDramaFeedRelayoutHeaderForCapsule(id feed, SEL cmd) {
     if ([header isKindOfClass:UIView.class]) FQXSyncDramaTopCapsuleForHeader(header);
 }
 
+static void (*OrigDramaFeedRelayoutWithDelta)(id, SEL, double);
+static void HookDramaFeedRelayoutWithDelta(id feed, SEL cmd, double delta) {
+    OrigDramaFeedRelayoutWithDelta(feed, cmd, delta);
+    FQXSyncDramaTopCapsuleForHeader(FQXObjGet(feed, "headerView"));
+}
+
 static void (*OrigDramaFeedFinalizeTabForCapsule)(id, SEL, id);
 static void HookDramaFeedFinalizeTabForCapsule(id feed, SEL cmd, id model) {
     if (OrigDramaFeedFinalizeTabForCapsule) OrigDramaFeedFinalizeTabForCapsule(feed, cmd, model);
@@ -18773,17 +18779,32 @@ static void HookOuterDidMoveToWindow(UIView *control, SEL cmd) {
     }
 }
 
-static void (*OrigOuterBindContent)(id, SEL, id);
-static void HookOuterBindContent(UIView *self, SEL cmd, id model) {
+static void FQXPrepareOuterBind(UIView *self, id model) {
     if (FQXObjGet(self, "contentModel") != model) {
         FQXResetDramaInfoOverlayStateForControl(self);
         FQXApplyPinchPureCleanToCellControl(self, NO);
     }
-    if (OrigOuterBindContent) OrigOuterBindContent(self, cmd, model);
+}
+
+static void FQXFinishOuterBind(UIView *self) {
     FQXAttachDramaPinchIfNeeded(self);
     FQXSyncDramaSeriesPillForControl(self);
     FQXSyncDramaProgressDockBalanceForControl(self);
     FQXSyncCellControlWithPinchSession(self);
+}
+
+static void (*OrigOuterBindContent)(id, SEL, id);
+static void HookOuterBindContent(UIView *self, SEL cmd, id model) {
+    FQXPrepareOuterBind(self, model);
+    OrigOuterBindContent(self, cmd, model);
+    FQXFinishOuterBind(self);
+}
+
+static void (*OrigOuterBindWithBookAnchor)(id, SEL, id, id);
+static void HookOuterBindWithBookAnchor(UIView *self, SEL cmd, id model, id anchor) {
+    FQXPrepareOuterBind(self, model);
+    OrigOuterBindWithBookAnchor(self, cmd, model, anchor);
+    FQXFinishOuterBind(self);
 }
 
 static void (*OrigOuterResetToRecycle)(id, SEL);
@@ -23846,6 +23867,10 @@ static BOOL FQXShelfHeaderHasVisibleControls(UIView *header) {
 static void FQXApplyShelfEditVisibilityForHeader(UIView *header) {
     if (![header isKindOfClass:UIView.class]) return;
     [FQXTrackedShelfHeadersForEdit() addObject:header];
+    // The duration/filter row paints its own canvas, even when the banner is hidden.
+    BOOL clearRow = FQXGlassEnabled();
+    FQXAudioClearBackground(header, clearRow);
+    FQXAudioClearBackground(FQXObjGet(header, "secondaryView"), clearRow);
     UIView *editBtn = FQXObjGet(header, "editButton");
     if ([editBtn isKindOfClass:UIView.class]) {
         FQXShelfApplyControlHidden(editBtn, FQXShelfEditHiddenByUsKey, !FQXShelfEditButtonEnabled());
@@ -26289,6 +26314,20 @@ static void FQXShelfNoteAttachedMenuIfUnstamped(UIViewController *shelf525, UIVi
     }
 }
 
+// 7.5.1 reuses navigation elements across tabs. A lone button can be either action.
+static UIView *FQXShelfNavigationButton(UIView *holder, BOOL more) {
+    if (![holder isKindOfClass:objc_lookUpClass("FQRNavigationContainerView")]) return nil;
+    for (id element in FQXObjGet(holder, "elements")) {
+        NSString *identifier = FQXObjGet(FQXObjGet(element, "item"), "identifier");
+        BOOL match = more
+            ? ([identifier isEqual:@"bookshelf_more"] || [identifier isEqual:@"bookshelf_history_more"])
+            : ([identifier isEqual:@"bookshelf_search"] || [identifier isEqual:@"bookshelf_history_search"] ||
+               [identifier isEqual:@"video_collect_search"]);
+        if (match) return FQXObjGet(element, "button");
+    }
+    return nil;
+}
+
 static CGRect FQXShelfResolveMoreButtonAnchor(UIViewController *shelf525, UIViewController *curTab) {
     UIView *button = FQXObjGet(curTab, "moreButton");
     if (![button isKindOfClass:UIView.class]) button = FQXRawIvarObj(curTab, "_moreButton");
@@ -26296,7 +26335,7 @@ static CGRect FQXShelfResolveMoreButtonAnchor(UIViewController *shelf525, UIView
     if (![button isKindOfClass:UIView.class]) {
         UIView *holder = FQXObjGet(curTab, "searchAndMoreView") ?: FQXObjGet(shelf525, "headerRightView");
         if ([holder isKindOfClass:UIView.class]) {
-            button = FQXObjGet(holder, "moreButton") ?: holder;
+            button = FQXShelfNavigationButton(holder, YES) ?: FQXObjGet(holder, "moreButton") ?: holder;
         }
     }
     if (![button isKindOfClass:UIView.class]) return CGRectZero;
@@ -37543,6 +37582,53 @@ static void FQXAudioPinBackdrop(UIView *background, UIImageView *art, BOOL fill)
     }
 }
 
+// SSTransitionAnimation uses min/max dimensions for portrait-only destinations.
+// Keep its native slide and completion, but skip that swap just while it sets up this push.
+static char FQXListenerLandscapeEntryKey;
+static UIInterfaceOrientationMask (*OrigListenerOrientations)(id, SEL);
+static UIInterfaceOrientationMask HookListenerOrientations(UIViewController *listener, SEL cmd) {
+    UIInterfaceOrientationMask mask = OrigListenerOrientations(listener, cmd);
+    if (mask == UIInterfaceOrientationMaskPortrait &&
+        objc_getAssociatedObject(listener, &FQXListenerLandscapeEntryKey)) {
+        mask |= UIInterfaceOrientationMaskLandscape;
+    }
+    return mask;
+}
+
+static void (*OrigOpenAnimation)(id, SEL, id<UIViewControllerContextTransitioning>);
+static void HookOpenAnimation(id self, SEL cmd, id<UIViewControllerContextTransitioning> context) {
+    UIViewController *listener = [context viewControllerForKey:UITransitionContextToViewControllerKey];
+    if (![listener isKindOfClass:objc_lookUpClass("SSListenerViewController")]) {
+        OrigOpenAnimation(self, cmd, context);
+        return;
+    }
+    CGRect target = context.containerView.bounds;
+    CGSize size = target.size;
+    CGRect final = [context finalFrameForViewController:listener];
+    if (size.width <= size.height || size.height <= 0 ||
+        (!CGRectIsEmpty(final) && !CGRectEqualToRect(final, target) &&
+         !FQXAudioEntryHasStaleSize(final.size.width, final.size.height, size.width, size.height))) {
+        OrigOpenAnimation(self, cmd, context);
+        return;
+    }
+
+    objc_setAssociatedObject(listener, &FQXListenerLandscapeEntryKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIView *root = listener.view;
+    UIViewController *page = FQXObjGet(listener, "currentAudioPageVC");
+    UIView *child = page.viewIfLoaded;
+    [UIView performWithoutAnimation:^{
+        if (!CGRectEqualToRect(root.frame, target)) root.frame = target;
+        if (child.superview == root &&
+            FQXAudioEntryHasStaleSize(child.bounds.size.width, child.bounds.size.height, size.width, size.height)) {
+            child.frame = root.bounds;
+        }
+        [root layoutIfNeeded];
+        [child layoutIfNeeded];
+    }];
+    OrigOpenAnimation(self, cmd, context);
+    objc_setAssociatedObject(listener, &FQXListenerLandscapeEntryKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static void FQXApplyAudioBackgroundSeamless(UIView *bgView) {
     if (![bgView isKindOfClass:UIView.class]) return;
     FQXTrackAudioView(bgView);
@@ -38141,6 +38227,10 @@ void FQXInstallMotionAndAudioHooks(void) {
 
         // Phase 1 (sync in dyld init): Only cold-launch / Dock / first-frame hooks (< 1 ms).
         FQXInstallBookstoreAntiAutoScrollHooks();
+        if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+            HOOK_INST("SSListenerViewController", "supportedInterfaceOrientations", "Q16@0:8", OrigListenerOrientations, HookListenerOrientations);
+            HOOK_INST("SSTransitionAnimation", "openAnimation:", "v24@0:8@16", OrigOpenAnimation, HookOpenAnimation);
+        }
         FQXInstallOwnedHook(UIVisualEffectView.class, @selector(setEffect:), NO, "v24@0:8@16",
                             (IMP)HookVisualEffectSetEffectForOwner, (IMP *)&OrigVisualEffectSetEffectForOwner);
         FQXInstallOwnedHook(UIVisualEffectView.class, @selector(layoutSubviews), NO, "v16@0:8",
@@ -38307,7 +38397,9 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQVShortVideoVPlayerSingleSeriesControlView", "handlePinchGesture:", "v24@0:8@16", OrigSingleSeriesHandlePinch, HookSingleSeriesHandlePinch);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "layoutSubviews", "v16@0:8", OrigOuterControlLayout, HookOuterControlLayout);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "didMoveToWindow", "v16@0:8", OrigOuterDidMoveToWindow, HookOuterDidMoveToWindow);
-            HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "bindContentModel:", "v24@0:8@16", OrigOuterBindContent, HookOuterBindContent);
+            HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "bindContentModel:bottomBookAnchorView:", "v32@0:8@16@24", OrigOuterBindWithBookAnchor, HookOuterBindWithBookAnchor);
+            if (!OrigOuterBindWithBookAnchor)
+                HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "bindContentModel:", "v24@0:8@16", OrigOuterBindContent, HookOuterBindContent);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedControlView", "resetToRecycle", "v16@0:8", OrigOuterResetToRecycle, HookOuterResetToRecycle);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedLeftContainerView", "renderViewModel", "v16@0:8", OrigDramaLeftContainerRender, HookDramaLeftContainerRender);
             HOOK_INST("SSShortVideoOutterMultiGenreFeedLeftContainerView", "handleCardTap:", "v24@0:8@16", OrigDramaLeftContainerTap, HookDramaLeftContainerTap);
@@ -39936,6 +40028,7 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
 
     UIView *candHolder = (curTab ? FQXObjGet(curTab, "searchAndMoreView") : nil)
         ?: (shelf525 ? FQXObjGet(shelf525, "headerRightView") : nil)
+        ?: (shelf525 ? FQXObjGet(shelf525, "horizontalNavigationActionsView") : nil)
         ?: (shelf525 ? FQXObjGet(shelf525, "searchAndMoreView") : nil)
         ?: (curTab ? FQXObjGet(curTab, "headerRightView") : nil);
     if (!FQXIsActiveDescendantInHeader(candHolder, headerView)) {
@@ -39945,7 +40038,11 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
         [headerView layoutIfNeeded];
     }
 
+    UIView *navigationSearch = FQXShelfNavigationButton(candHolder, NO);
+    UIView *navigationMore = FQXShelfNavigationButton(candHolder, YES);
+    BOOL hasNamedActions = navigationSearch || navigationMore;
     UIView *searchCands[] = {
+        navigationSearch,
         curTab ? FQXObjGet(curTab, "searchButton") : nil,
         curTab ? FQXObjGet(curTab, "rightSearchButton") : nil,
         curTab ? FQXObjGet(curTab, "navSearchButton") : nil,
@@ -39953,6 +40050,7 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
         candHolder ? FQXObjGet(candHolder, "searchButton") : nil,
     };
     UIView *moreCands[] = {
+        navigationMore,
         curTab ? FQXObjGet(curTab, "moreButton") : nil,
         shelf525 ? FQXObjGet(shelf525, "moreButton") : nil,
         candHolder ? FQXObjGet(candHolder, "moreButton") : nil,
@@ -39972,7 +40070,7 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
         }
     }
 
-    if ((!searchBtn || !moreBtn) && candHolder) {
+    if (!hasNamedActions && (!searchBtn || !moreBtn) && candHolder) {
         NSMutableArray<UIView *> *inHolder = [NSMutableArray array];
         FQXCollectIconControlsInRightHolder(candHolder, inHolder, 0);
         if (searchBtn && ![inHolder containsObject:searchBtn]) [inHolder addObject:searchBtn];
@@ -39991,9 +40089,8 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
         }
     }
 
-    // Always scan headerView when fewer than 2 live buttons were found via ivars (e.g. History / Favorites / Circle
-    // swaps where searchButton/moreButton live inside headerRightView without direct VC ivars).
-    if ((!searchBtn || !moreBtn) && CGRectGetWidth(headerView.bounds) >= 180.0) {
+    // Older tabs can expose only the holder, without named navigation actions.
+    if (!hasNamedActions && (!searchBtn || !moreBtn) && CGRectGetWidth(headerView.bounds) >= 180.0) {
         NSMutableArray<UIView *> *scanned = [NSMutableArray array];
         FQXCollectTopRightIconControlsInHeader(headerView, headerView, tabSelect, pagerContainer,
                                                CGRectGetWidth(headerView.bounds), scanned, 0);
@@ -40041,7 +40138,7 @@ static void FQXStyleShelfTopRightButtonGroup(UIViewController *shelf525, UIViewC
     }
 
     UIView *relocatedEdit = nil;
-    if (holder != headerView && holder != shelfRoot) {
+    if (!hasNamedActions && holder != headerView && holder != shelfRoot) {
         for (UIView *sub in holder.subviews) {
             if (sub == searchBtn || sub == moreBtn || [sub isKindOfClass:UIVisualEffectView.class]) continue;
             if ([sub isKindOfClass:UIControl.class] || CGRectGetWidth(sub.bounds) >= 24.0) {
@@ -42204,7 +42301,9 @@ static void FQXInstallShelfPostGlassHooks(void) {
         POST_HOOK("SSBookShelfTabSelectView", "layoutSubviews", "v16@0:8", OrigShelfTabSelectLayout, HookShelfTabSelectLayout);
         POST_HOOK("SSBookShelfTabSelectViewTitleCell", "layoutSubviews", "v16@0:8", OrigShelfTabTitleCellLayout, HookShelfTabTitleCellLayout);
         POST_HOOK("SSBookShelf525ViewController", "viewLayout", "v16@0:8", OrigShelf525ViewLayout, HookShelf525ViewLayout);
-        POST_HOOK("SSBookShelf525ViewController", "tryAddSelectRightView", "v16@0:8", OrigShelf525TryAddRightView, HookShelf525TryAddRightView);
+        POST_HOOK("SSBookShelf525ViewController", "refreshHeaderOperations", "v16@0:8", OrigShelf525TryAddRightView, HookShelf525TryAddRightView);
+        if (!OrigShelf525TryAddRightView)
+            POST_HOOK("SSBookShelf525ViewController", "tryAddSelectRightView", "v16@0:8", OrigShelf525TryAddRightView, HookShelf525TryAddRightView);
         POST_HOOK("SSBookShelf525ViewController", "viewDidLayoutSubviews", "v16@0:8", OrigShelf525DidLayoutSubviews, HookShelf525DidLayoutSubviews);
         POST_HOOK("SSBookShelf525ViewController", "categoryView:canClickItemAtIndex:", "B32@0:8@16q24", OrigShelfRootCanSelect, HookShelfRootCanSelect);
         POST_HOOK("SSBookShelf525ViewController", "buildTabVCWithModel:", "@24@0:8@16", OrigShelfBuildFavoritesController, HookShelfBuildFavoritesController);
@@ -42291,7 +42390,9 @@ static void FQXInstallDramaAndMinePostGlassHooks(void) {
         POST_HOOK("SSVideoSeriesFeedHeaderView", "finishSearchIconVisibilityTransition:", "v20@0:8B16", OrigDramaHeaderSearchTransition, HookDramaHeaderSearchTransition);
         POST_HOOK("SSVideoSeriesFeedHeaderView", "updateTabViewWithContentSize:", "v32@0:8{CGSize=dd}16", OrigDramaHeaderUpdateTabs, HookDramaHeaderUpdateTabs);
         POST_HOOK("SSVideoSeriesFeedHeaderView", "layoutTabContainerWithDesiredWidth:baseWidth:reserveSearchButton:", "v36@0:8d16d24B32", OrigDramaHeaderTabGeometry, HookDramaHeaderTabGeometry);
-        POST_HOOK("SSVideoSeriesFeedViewController", "relayoutHeaderView", "v16@0:8", OrigDramaFeedRelayoutHeaderForCapsule, HookDramaFeedRelayoutHeaderForCapsule);
+        POST_HOOK("SSVideoSeriesFeedViewController", "relayoutHeaderViewWithAdditionalContentWidthDelta:", "v24@0:8d16", OrigDramaFeedRelayoutWithDelta, HookDramaFeedRelayoutWithDelta);
+        if (!OrigDramaFeedRelayoutWithDelta)
+            POST_HOOK("SSVideoSeriesFeedViewController", "relayoutHeaderView", "v16@0:8", OrigDramaFeedRelayoutHeaderForCapsule, HookDramaFeedRelayoutHeaderForCapsule);
         POST_HOOK("SSVideoSeriesFeedViewController", "finalizeTabSelectionUIStateWithTabModel:", "v24@0:8@16", OrigDramaFeedFinalizeTabForCapsule, HookDramaFeedFinalizeTabForCapsule);
         POST_HOOK("SSVideoSeriesFeedViewController", "updateContentBackgroundColorWithTabModel:", "v24@0:8@16", OrigDramaFeedContentBgForCapsule, HookDramaFeedContentBgForCapsule);
         POST_HOOK("SSVideoSeriesFeedViewController", "setupDataWithTabModels:serverSelectedIndex:reportFirstScreenDataFinish:reason:", "v44@0:8@16q24B32q36", OrigDramaFeedSetupModelsForCapsule, HookDramaFeedSetupModelsForCapsule);

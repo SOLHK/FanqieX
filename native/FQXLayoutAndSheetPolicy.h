@@ -7,6 +7,14 @@
 
 enum { FQXMaxCompactStripItems = 24 };
 
+// A cold-start listener can inherit the portrait frame or a square with the short side.
+static inline int FQXAudioEntryHasStaleSize(double width, double height,
+                                           double containerWidth, double containerHeight) {
+    return containerWidth > containerHeight && containerHeight > 0.0 &&
+           fabs(width - containerHeight) <= 1.0 &&
+           (fabs(height - containerWidth) <= 1.0 || fabs(height - containerHeight) <= 1.0);
+}
+
 typedef struct {
     double x;
     double y;

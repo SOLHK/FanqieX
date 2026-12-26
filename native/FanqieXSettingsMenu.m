@@ -1377,7 +1377,7 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             @"FanqieX.ReaderDoubleTapAutoread.1":@"自动翻页 双击 自动阅读 手势",
             @"FanqieX.ReaderAutoReadDurationLimit.1":@"时间限制 广告时长 自动阅读 看广告",
             @"FanqieX.ReaderRatingInvite.1":@"评分 评价 邀请 弹窗 书评",
-            @"FanqieX.ExcerptWidgetGuide.1":@"书摘 小组件 桌面 提醒 弹窗",
+            @"FanqieX.ExcerptWidgetGuide.1":@"书架 添加书摘小组件 小组件 桌面 提醒 弹窗 关闭",
             @"FanqieX.ContentWidgetGuide.1":@"内容 小组件 桌面 提醒 弹窗",
             @"FanqieX.BookstorePublishButton.1":@"书城 发帖 发布 按钮 悬浮",
             @"FanqieX.ListenPendant.1":@"听读赚钱 赚钱 挂件 悬浮 福利 金币 听书时长 沙漏 右下角 阅读挂件",
@@ -1446,6 +1446,15 @@ static id FQXSettingsNavInitWithRootHook(UINavigationController *self, SEL _cmd,
             } else {
                 [menu.catalog addObject:row];
             }
+        }
+        if ([option[@"key"] isEqualToString:@"FanqieX.ExcerptWidgetGuide.1"]) {
+            FQXSettingRow *mirror = [FQXSettingRow new];
+            mirror.title = row.title;
+            mirror.path = @"书架净化/顶部与统计";
+            mirror.hiddenFromSearch = YES;
+            mirror.option = option;
+            mirror.height = row.height;
+            [menu.catalog addObject:mirror];
         }
         if ([option[@"key"] isEqualToString:@"FanqieX.DramaShowCommentArrow.1"]) {
             FQXSettingRow *arrowMirror = [FQXSettingRow new];

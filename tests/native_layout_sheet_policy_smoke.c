@@ -806,6 +806,14 @@ static void test_drama_right_rail_action_scale_policy(void) {
 }
 
 int main(void) {
+    /* The 1180 x 820 iPad recording shows an 820-wide player during the opening slide. */
+    assert(FQXAudioEntryHasStaleSize(820, 1180, 1180, 820));
+    assert(FQXAudioEntryHasStaleSize(820, 820, 1180, 820));
+    assert(!FQXAudioEntryHasStaleSize(1180, 820, 1180, 820));
+    assert(!FQXAudioEntryHasStaleSize(820, 1180, 820, 1180));
+    assert(!FQXAudioEntryHasStaleSize(540, 620, 1180, 820));
+    assert(FQXAudioEntryHasStaleSize(680, 900, 900, 680));
+    assert(!FQXAudioEntryHasStaleSize(820, 1180, 900, 680));
     test_drama_top_capsule_alignment();
     test_sheet_blur_policy();
     test_shelf_and_history_compaction_and_pager();
