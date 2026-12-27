@@ -1246,8 +1246,8 @@ static const char FQXK_FQXUnifiedClearDockKey = 0;
 #define FQXUnifiedClearDockKey ((const void *)&FQXK_FQXUnifiedClearDockKey)
 static const char FQXK_FQXNoVideoShiftSuppressedKey = 0;
 #define FQXNoVideoShiftSuppressedKey ((const void *)&FQXK_FQXNoVideoShiftSuppressedKey)
-static const char FQXK_FQXAudioIndicatorDedupHiddenKey = 0;
-#define FQXAudioIndicatorDedupHiddenKey ((const void *)&FQXK_FQXAudioIndicatorDedupHiddenKey)
+static const char FQXK_FQXVideoIndicatorDedupHiddenKey = 0;
+#define FQXVideoIndicatorDedupHiddenKey ((const void *)&FQXK_FQXVideoIndicatorDedupHiddenKey)
 static const char FQXK_FQXCommentGlassStyleAppliedKey = 0;
 #define FQXCommentGlassStyleAppliedKey ((const void *)&FQXK_FQXCommentGlassStyleAppliedKey)
 static const char FQXK_FQXDockHiddenByCommentKey = 0;
@@ -12049,9 +12049,11 @@ static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling);
 @end
 
 static CGRect FQXMeasureImageNormalizedInkRect(UIImage *img);
+static void FQXSetReaderBackFrame(UIButton *button, CGRect frame);
 
 @interface FQXDockMotion : NSObject
 + (CGPoint)readerBackInkCenter:(UIImageView *)glyph;
++ (void)setReaderBackButton:(UIButton *)button imageFrame:(CGRect)frame;
 + (void)prepareDock:(UIView *)dock inBar:(UIView *)bar;
 + (void)animateDock:(UIView *)dock fromFrame:(CGRect)frame compact:(BOOL)compact button:(UIView *)button;
 + (double)beginScrollZoomTracking:(UIView *)dock expandedFrame:(CGRect)expanded compactFrame:(CGRect)compact;
@@ -12104,6 +12106,10 @@ static CGRect FQXMeasureImageNormalizedInkRect(UIImage *img);
 + (CGPoint)readerBackInkCenter:(UIImageView *)glyph {
     CGRect ink = FQXMeasureImageNormalizedInkRect(glyph.image);
     return CGPointMake(CGRectGetMidX(ink), CGRectGetMidY(ink));
+}
+
++ (void)setReaderBackButton:(UIButton *)button imageFrame:(CGRect)frame {
+    FQXSetReaderBackFrame(button, frame);
 }
 
 + (UIImage *)roundedDramaIconNamed:(NSString *)name size:(CGFloat)size {
@@ -32147,9 +32153,10 @@ static BOOL HookExitInterruptComponentShould(id self, SEL cmd, id ctx) {
     return OrigExitInterruptComponentShould(self, cmd, ctx);
 }
 
-// 3 & 4. SSAudioPlayIndicatorView & SSShortVideoPlayIndicatorView:
-// Cross-class + cross-window deduplication on swipe-back & reader-safe viewport clamping
-static NSHashTable<UIView *> *FQXTrackedAudioIndicators(void) {
+// Only short-video floats participate in swipe deduplication and clamping.
+// The reader owns the audio indicator throughout toolbar changes and re-entry.
+// AlignedGlass decorates its content without changing the host view itself.
+static NSHashTable<UIView *> *FQXTrackedVideoIndicators(void) {
     static NSHashTable<UIView *> *table;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ table = [NSHashTable weakObjectsHashTable]; });
@@ -32180,11 +32187,11 @@ static BOOL FQXIsReaderContextActiveForView(UIView *view) {
     return NO;
 }
 
-static CGFloat FQXAudioBottomClearanceForParent(UIView *indicator, UIView *parent) {
+static CGFloat FQXVideoBottomClearanceForParent(UIView *indicator, UIView *parent) {
     return FQXIsReaderContextActiveForView(indicator ?: parent) ? 152.0 : 96.0;
 }
 
-static CGRect FQXClampAudioIndicatorFrame(UIView *indicator, UIView *parent, CGRect frame) {
+static CGRect FQXClampVideoIndicatorFrame(UIView *indicator, UIView *parent, CGRect frame) {
     CGFloat pw = parent ? CGRectGetWidth(parent.bounds) : CGRectGetWidth(UIScreen.mainScreen.bounds);
     CGFloat ph = parent ? CGRectGetHeight(parent.bounds) : CGRectGetHeight(UIScreen.mainScreen.bounds);
     CGFloat fw = CGRectGetWidth(frame);
@@ -32201,7 +32208,7 @@ static CGRect FQXClampAudioIndicatorFrame(UIView *indicator, UIView *parent, CGR
         }
     }
     CGFloat minY = safe.top + 16.0;
-    CGFloat clearance = FQXAudioBottomClearanceForParent(indicator, parent);
+    CGFloat clearance = FQXVideoBottomClearanceForParent(indicator, parent);
     CGFloat maxY = MAX(minY, ph - safe.bottom - fh - clearance);
     if (frame.origin.y < minY) frame.origin.y = minY;
     if (frame.origin.y > maxY) frame.origin.y = maxY;
@@ -32214,8 +32221,7 @@ static CGRect FQXClampAudioIndicatorFrame(UIView *indicator, UIView *parent, CGR
     return frame;
 }
 
-static BOOL FQXAudioDedupInFlight = NO;
-static BOOL FQXAudioFrameClampInFlight = NO;
+static BOOL FQXVideoDedupInFlight = NO;
 
 static UIViewController *FQXEnclosingReaderController(UIView *view) {
     Class readerVCCls = objc_lookUpClass("BDReaderViewController");
@@ -32234,7 +32240,7 @@ static BOOL FQXIsViewInDisappearingReader(UIView *view) {
 }
 
 static BOOL FQXIndicatorHiddenByPlugin(UIView *indicator) {
-    return [objc_getAssociatedObject(indicator, FQXAudioIndicatorDedupHiddenKey) boolValue] ||
+    return [objc_getAssociatedObject(indicator, FQXVideoIndicatorDedupHiddenKey) boolValue] ||
            [objc_getAssociatedObject(indicator, FQXReaderSwipeHiddenIndicatorKey) boolValue];
 }
 
@@ -32247,14 +32253,13 @@ static BOOL FQXIndicatorCanDisplay(UIView *indicator) {
     return YES;
 }
 
-static void FQXDeduplicateAudioIndicators(UIView *preferred) {
-    if (FQXAudioDedupInFlight) return;
-    // Both indicator classes register at window attachment, including hidden views.
+static void FQXDeduplicateVideoIndicators(UIView *preferred) {
+    if (FQXVideoDedupInFlight) return;
     // Snapshot only these views: visibility callbacks can re-enter during a swipe.
-    if (preferred.window) [FQXTrackedAudioIndicators() addObject:preferred];
-    NSArray<UIView *> *found = FQXTrackedAudioIndicators().allObjects;
+    if (preferred.window) [FQXTrackedVideoIndicators() addObject:preferred];
+    NSArray<UIView *> *found = FQXTrackedVideoIndicators().allObjects;
     if (!found.count) return;
-    FQXAudioDedupInFlight = YES;
+    FQXVideoDedupInFlight = YES;
 
     // Check if an active (non-disappearing) BDReaderViewController owns any live indicator.
     UIView *activeReaderIndicator = nil;
@@ -32275,7 +32280,7 @@ static void FQXDeduplicateAudioIndicators(UIView *preferred) {
     UIView *winner = activeReaderIndicator ?: outsideReaderIndicator;
 
     if (winner && FQXIndicatorHiddenByPlugin(winner)) {
-        objc_setAssociatedObject(winner, FQXAudioIndicatorDedupHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(winner, FQXVideoIndicatorDedupHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(winner, FQXReaderSwipeHiddenIndicatorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (winner.hidden) winner.hidden = NO;
     }
@@ -32287,26 +32292,26 @@ static void FQXDeduplicateAudioIndicators(UIView *preferred) {
         if (!other.hidden && (departing || (winner && FQXIndicatorCanDisplay(other)))) {
             [other.layer removeAllAnimations];
             const void *key = departing ?
-                FQXReaderSwipeHiddenIndicatorKey : FQXAudioIndicatorDedupHiddenKey;
+                FQXReaderSwipeHiddenIndicatorKey : FQXVideoIndicatorDedupHiddenKey;
             objc_setAssociatedObject(other, key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             other.hidden = YES;
         }
     }
-    FQXAudioDedupInFlight = NO;
+    FQXVideoDedupInFlight = NO;
 }
 
-static void FQXRestoreSuppressedAudioIndicatorIfNeeded(UIView *departing, BOOL hostHid) {
-    if (FQXAudioDedupInFlight) return;
-    FQXAudioDedupInFlight = YES;
+static void FQXRestoreSuppressedVideoIndicatorIfNeeded(UIView *departing, BOOL hostHid) {
+    if (FQXVideoDedupInFlight) return;
+    FQXVideoDedupInFlight = YES;
     // Detaching a covered shelf preserves our hidden flag for its next attachment.
     // An explicit host hide instead takes ownership of visibility.
     if (hostHid) {
-        objc_setAssociatedObject(departing, FQXAudioIndicatorDedupHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(departing, FQXVideoIndicatorDedupHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(departing, FQXReaderSwipeHiddenIndicatorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     // Only restore a suppressed indicator if no other live indicator is currently visible.
     BOOL anyVisible = NO;
-    NSArray<UIView *> *found = FQXTrackedAudioIndicators().allObjects;
+    NSArray<UIView *> *found = FQXTrackedVideoIndicators().allObjects;
     for (UIView *other in found) {
         if (other != departing && !other.hidden && FQXIndicatorCanDisplay(other)) {
             anyVisible = YES;
@@ -32316,134 +32321,37 @@ static void FQXRestoreSuppressedAudioIndicatorIfNeeded(UIView *departing, BOOL h
     if (!anyVisible) {
         for (UIView *other in found) {
             if (other != departing && FQXIndicatorCanDisplay(other) &&
-                [objc_getAssociatedObject(other, FQXAudioIndicatorDedupHiddenKey) boolValue] &&
+                [objc_getAssociatedObject(other, FQXVideoIndicatorDedupHiddenKey) boolValue] &&
                 !FQXIsViewInDisappearingReader(other)) {
-                objc_setAssociatedObject(other, FQXAudioIndicatorDedupHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(other, FQXVideoIndicatorDedupHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 other.hidden = NO;
                 break;
             }
         }
     }
-    FQXAudioDedupInFlight = NO;
-}
-
-// The adapter checks the reader when its toolbars change. The inline TTS
-// action can appear later, without another toolbar event.
-static __weak id FQXReaderAudioAdapter;
-
-static BOOL FQXShowInlineReaderIndicator(id adapter, id reader) {
-    id tts = FQXObjGet(reader, "ttsMgr");
-    if (!FQXBoolGet(tts, "isListenAndRead", NO) || !FQXBoolGet(tts, "isActiveForCurrentBook", NO) ||
-        FQXBoolGet(reader, "notShowIndicator", NO)) return NO;
-    id ui = FQXObjGet(reader, "UIMgr");
-    if (!FQXBoolGet(tts, "isSyncTTSBtnShow", NO) && !FQXBoolGet(ui, "isTabBarShow", NO) &&
-        !FQXBoolGet(ui, "isNavigationViewShow", NO)) return NO;
-    // Keep the same exclusions as the reader's shouldShowIndicator when
-    // only the text action (not both toolbars) is visible.
-    if (FQXBoolGet(ui, "isCatalogViewShow", NO) || FQXBoolGet(ui, "isSettingViewShow", NO) ||
-        FQXBoolGet(ui, "isMoreSettingShow", NO) || FQXBoolGet(ui, "isFontViewShow", NO) ||
-        FQXBoolGet(ui, "isLineSpaceShow", NO) || FQXBoolGet(ui, "isAutoReadRateViewShow", NO) ||
-        FQXBoolGet(ui, "isNightModePanelShow", NO)) return NO;
-    UIView *container = FQXObjGet(reader, "indicatorContainerView");
-    if (!container.window || FQXIsViewInDisappearingReader(container)) return NO;
-    Class audio = objc_lookUpClass("SSAudioPlayIndicatorView");
-    for (UIView *view in FQXTrackedAudioIndicators().allObjects) {
-        if ([view isKindOfClass:audio] && view.superview == container && FQXIndicatorCanDisplay(view)) {
-            FQXDeduplicateAudioIndicators(view);
-            return YES;
-        }
-    }
-    ((void (*)(id, SEL, id))objc_msgSend)(adapter, sel_registerName("showIndicatorInView:"), container);
-    ((void (*)(id, SEL))objc_msgSend)(adapter, sel_registerName("refreshIndicatorLayoutIfNeeded"));
-    return YES;
-}
-
-static void (*OrigReaderCheckIndicator)(id, SEL, id);
-static void HookReaderCheckIndicator(id self, SEL cmd, id reader) {
-    FQXReaderAudioAdapter = self;
-    if (!FQXBoolGet(reader, "shouldShowIndicator", NO) && FQXShowInlineReaderIndicator(self, reader)) return;
-    OrigReaderCheckIndicator(self, cmd, reader);
-}
-
-static void (*OrigReaderShowSyncButton)(id, SEL);
-static void HookReaderShowSyncButton(id self, SEL cmd) {
-    OrigReaderShowSyncButton(self, cmd);
-    id adapter = FQXReaderAudioAdapter;
-    if (adapter) FQXShowInlineReaderIndicator(adapter, self);
-}
-
-static void (*OrigAudioIndicatorShowInView)(id, SEL, id, CGRect);
-static void HookAudioIndicatorShowInView(UIView *self, SEL cmd, UIView *parent, CGRect pos) {
-    CGRect clamped = FQXClampAudioIndicatorFrame(self, parent, pos);
-    OrigAudioIndicatorShowInView(self, cmd, parent, clamped);
-    FQXDeduplicateAudioIndicators(self);
-}
-
-static void (*OrigAudioIndicatorShowInViewPoint)(id, SEL, id, CGPoint);
-static void HookAudioIndicatorShowInViewPoint(UIView *self, SEL cmd, UIView *parent, CGPoint pos) {
-    CGRect probe = CGRectMake(pos.x, pos.y, MAX(48.0, CGRectGetWidth(self.bounds)), MAX(40.0, CGRectGetHeight(self.bounds)));
-    CGRect clamped = FQXClampAudioIndicatorFrame(self, parent, probe);
-    OrigAudioIndicatorShowInViewPoint(self, cmd, parent, clamped.origin);
-    FQXDeduplicateAudioIndicators(self);
-}
-
-static void (*OrigAudioIndicatorSetHidden)(id, SEL, BOOL);
-static void HookAudioIndicatorSetHidden(UIView *self, SEL cmd, BOOL hidden) {
-    OrigAudioIndicatorSetHidden(self, cmd, hidden);
-    if (FQXAudioDedupInFlight) return;
-    if (!hidden && self.window) {
-        FQXDeduplicateAudioIndicators(self);
-    } else if (hidden) {
-        FQXRestoreSuppressedAudioIndicatorIfNeeded(self, YES);
-    }
-}
-
-static void (*OrigAudioIndicatorSetAlpha)(id, SEL, CGFloat);
-static void HookAudioIndicatorSetAlpha(UIView *self, SEL cmd, CGFloat alpha) {
-    OrigAudioIndicatorSetAlpha(self, cmd, alpha);
-    if (FQXAudioDedupInFlight) return;
-    if (alpha > 0.01 && self.window && (!self.hidden || FQXIndicatorHiddenByPlugin(self))) {
-        FQXDeduplicateAudioIndicators(self);
-    } else if (alpha <= 0.01) {
-        FQXRestoreSuppressedAudioIndicatorIfNeeded(self, NO);
-    }
+    FQXVideoDedupInFlight = NO;
 }
 
 static void FQXIndicatorDidMoveWindow(UIView *indicator) {
     if (indicator.window) {
-        [FQXTrackedAudioIndicators() addObject:indicator];
+        [FQXTrackedVideoIndicators() addObject:indicator];
         if (indicator.alpha > 0.01 && (!indicator.hidden || FQXIndicatorHiddenByPlugin(indicator))) {
-            FQXDeduplicateAudioIndicators(indicator);
+            FQXDeduplicateVideoIndicators(indicator);
         }
     } else {
-        [FQXTrackedAudioIndicators() removeObject:indicator];
-        FQXRestoreSuppressedAudioIndicatorIfNeeded(indicator, NO);
-    }
-}
-
-static void (*OrigAudioIndicatorDidMoveWindow)(id, SEL);
-static void HookAudioIndicatorDidMoveWindow(UIView *self, SEL cmd) {
-    OrigAudioIndicatorDidMoveWindow(self, cmd);
-    FQXIndicatorDidMoveWindow(self);
-}
-
-static void (*OrigAudioIndicatorDidMoveSuperview)(id, SEL);
-static void HookAudioIndicatorDidMoveSuperview(UIView *self, SEL cmd) {
-    OrigAudioIndicatorDidMoveSuperview(self, cmd);
-    if (FQXAudioDedupInFlight) return;
-    if (self.superview && self.window && !self.hidden && self.alpha > 0.01) {
-        FQXDeduplicateAudioIndicators(self);
+        [FQXTrackedVideoIndicators() removeObject:indicator];
+        FQXRestoreSuppressedVideoIndicatorIfNeeded(indicator, NO);
     }
 }
 
 static void (*OrigVideoIndicatorSetHidden)(id, SEL, BOOL);
 static void HookVideoIndicatorSetHidden(UIView *self, SEL cmd, BOOL hidden) {
     OrigVideoIndicatorSetHidden(self, cmd, hidden);
-    if (FQXAudioDedupInFlight) return;
+    if (FQXVideoDedupInFlight) return;
     if (!hidden && self.window && self.alpha > 0.01) {
-        FQXDeduplicateAudioIndicators(self);
+        FQXDeduplicateVideoIndicators(self);
     } else if (hidden) {
-        FQXRestoreSuppressedAudioIndicatorIfNeeded(self, YES);
+        FQXRestoreSuppressedVideoIndicatorIfNeeded(self, YES);
     }
 }
 
@@ -32459,7 +32367,7 @@ static void HookReaderViewWillDisappear(UIViewController *self, SEL cmd, BOOL an
     if (OrigReaderViewWillDisappear) OrigReaderViewWillDisappear(self, cmd, animated);
 
     // Suppress the outgoing reader on the first swipe frame, even before the shelf mounts.
-    FQXDeduplicateAudioIndicators(nil);
+    FQXDeduplicateVideoIndicators(nil);
 
     __weak UIViewController *weakSelf = self;
     id<UIViewControllerTransitionCoordinator> coord = self.transitionCoordinator;
@@ -32469,7 +32377,7 @@ static void HookReaderViewWillDisappear(UIViewController *self, SEL cmd, BOOL an
             if (!strongSelf) return;
             if (ctx.isCancelled) {
                 objc_setAssociatedObject(strongSelf, FQXReaderDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                FQXDeduplicateAudioIndicators(nil);
+                FQXDeduplicateVideoIndicators(nil);
             }
         }];
     }
@@ -32479,14 +32387,14 @@ static void (*OrigReaderViewDidAppearForDedup)(id, SEL, BOOL);
 static void HookReaderViewDidAppearForDedup(UIViewController *self, SEL cmd, BOOL animated) {
     objc_setAssociatedObject(self, FQXReaderDisappearingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (OrigReaderViewDidAppearForDedup) OrigReaderViewDidAppearForDedup(self, cmd, animated);
-    FQXDeduplicateAudioIndicators(nil);
+    FQXDeduplicateVideoIndicators(nil);
 }
 
-static void (*OrigShelfWillAppearAudioDedup)(id, SEL, BOOL);
-static void HookShelfWillAppearAudioDedup(UIViewController *self, SEL cmd, BOOL animated) {
+static void (*OrigShelfWillAppearVideoDedup)(id, SEL, BOOL);
+static void HookShelfWillAppearVideoDedup(UIViewController *self, SEL cmd, BOOL animated) {
     FQXShelfClearDisappearingFlag(self);
-    if (OrigShelfWillAppearAudioDedup) OrigShelfWillAppearAudioDedup(self, cmd, animated);
-    FQXDeduplicateAudioIndicators(nil);
+    if (OrigShelfWillAppearVideoDedup) OrigShelfWillAppearVideoDedup(self, cmd, animated);
+    FQXDeduplicateVideoIndicators(nil);
     if (self.isViewLoaded) {
         FQXEnsureActiveDockInteractiveAndExpanded(self.view.window, NO);
         __weak UIViewController *weakSelf = self;
@@ -32499,90 +32407,18 @@ static void HookShelfWillAppearAudioDedup(UIViewController *self, SEL cmd, BOOL 
     }
 }
 
-static void (*OrigAudioIndicatorSetFrame)(id, SEL, CGRect);
-static void HookAudioIndicatorSetFrame(UIView *self, SEL cmd, CGRect frame) {
-    if (FQXAudioFrameClampInFlight) {
-        if (OrigAudioIndicatorSetFrame) OrigAudioIndicatorSetFrame(self, cmd, frame);
-        return;
-    }
-    FQXAudioFrameClampInFlight = YES;
-    CGRect clamped = self.superview ? FQXClampAudioIndicatorFrame(self, self.superview, frame) : frame;
-    if (OrigAudioIndicatorSetFrame) OrigAudioIndicatorSetFrame(self, cmd, clamped);
-    FQXAudioFrameClampInFlight = NO;
-}
-
-static void (*OrigAudioIndicatorLayout)(id, SEL);
-static void HookAudioIndicatorLayout(UIView *self, SEL cmd) {
-    if (OrigAudioIndicatorLayout) OrigAudioIndicatorLayout(self, cmd);
-    if (!FQXAudioFrameClampInFlight && self.superview && !self.hidden && self.alpha > 0.01) {
-        CGRect cur = self.frame;
-        CGRect clamped = FQXClampAudioIndicatorFrame(self, self.superview, cur);
-        if (fabs(clamped.origin.y - cur.origin.y) > 0.5 || fabs(clamped.origin.x - cur.origin.x) > 0.5) {
-            FQXAudioFrameClampInFlight = YES;
-            if (OrigAudioIndicatorSetFrame) {
-                OrigAudioIndicatorSetFrame(self, @selector(setFrame:), clamped);
-            } else {
-                self.frame = clamped;
-            }
-            FQXAudioFrameClampInFlight = NO;
-        }
-        FQXDeduplicateAudioIndicators(self);
-    }
-}
-
-static void (*OrigAudioIndicatorWillMove)(id, SEL, id);
-static void HookAudioIndicatorWillMove(UIView *self, SEL cmd, UIView *newSuperview) {
-    OrigAudioIndicatorWillMove(self, cmd, newSuperview);
-    if (!newSuperview) FQXRestoreSuppressedAudioIndicatorIfNeeded(self, NO);
-}
-
-static void (*OrigAudioIndicatorLockPos)(id, SEL, CGPoint);
-static void HookAudioIndicatorLockPos(UIView *self, SEL cmd, CGPoint pos) {
-    UIView *parent = self.superview;
-    if (parent) {
-        CGRect probe = CGRectMake(pos.x, pos.y, MAX(48.0, CGRectGetWidth(self.bounds)), MAX(40.0, CGRectGetHeight(self.bounds)));
-        CGRect clamped = FQXClampAudioIndicatorFrame(self, parent, probe);
-        pos = clamped.origin;
-    }
-    OrigAudioIndicatorLockPos(self, cmd, pos);
-}
-
-static CGRect (*OrigAudioIndicatorHoverableArea)(id, SEL);
-static CGRect HookAudioIndicatorHoverableArea(UIView *self, SEL cmd) {
-    CGRect area = OrigAudioIndicatorHoverableArea(self, cmd);
-    UIView *parent = self.superview;
-    CGFloat ph = parent ? CGRectGetHeight(parent.bounds) : CGRectGetHeight(UIScreen.mainScreen.bounds);
-    UIEdgeInsets safe = parent ? parent.safeAreaInsets : UIEdgeInsetsZero;
-    if (safe.top < 1.0 && parent.window) safe = parent.window.safeAreaInsets;
-    CGFloat maxBottom = ph - safe.bottom - FQXAudioBottomClearanceForParent(self, parent);
-    if (CGRectGetMaxY(area) > maxBottom && maxBottom > area.origin.y + 60.0) {
-        area.size.height = maxBottom - area.origin.y;
-    }
-    return area;
-}
-
-static void (*OrigAudioIndicatorSetIsVisible)(id, SEL, BOOL);
-static void HookAudioIndicatorSetIsVisible(UIView *self, SEL cmd, BOOL visible) {
-    OrigAudioIndicatorSetIsVisible(self, cmd, visible);
-    if (visible && self.window && !self.hidden) {
-        FQXDeduplicateAudioIndicators(self);
-    } else if (!visible) {
-        FQXRestoreSuppressedAudioIndicatorIfNeeded(self, YES);
-    }
-}
-
 static void (*OrigVideoIndicatorSetIsVisible)(id, SEL, BOOL);
 static void HookVideoIndicatorSetIsVisible(UIView *self, SEL cmd, BOOL visible) {
     OrigVideoIndicatorSetIsVisible(self, cmd, visible);
     if (visible && self.window && !self.hidden) {
         if (self.superview) {
             CGRect cur = self.frame;
-            CGRect clamped = FQXClampAudioIndicatorFrame(self, self.superview, cur);
+            CGRect clamped = FQXClampVideoIndicatorFrame(self, self.superview, cur);
             if (fabs(clamped.origin.y - cur.origin.y) > 0.5) self.frame = clamped;
         }
-        FQXDeduplicateAudioIndicators(self);
+        FQXDeduplicateVideoIndicators(self);
     } else if (!visible) {
-        FQXRestoreSuppressedAudioIndicatorIfNeeded(self, YES);
+        FQXRestoreSuppressedVideoIndicatorIfNeeded(self, YES);
     }
 }
 
@@ -32591,15 +32427,15 @@ static void HookVideoIndicatorHoverMove(UIView *self, SEL cmd) {
     OrigVideoIndicatorHoverMove(self, cmd);
     if (self.superview && !self.hidden && self.alpha > 0.01) {
         CGRect cur = self.frame;
-        CGRect clamped = FQXClampAudioIndicatorFrame(self, self.superview, cur);
+        CGRect clamped = FQXClampVideoIndicatorFrame(self, self.superview, cur);
         if (fabs(clamped.origin.y - cur.origin.y) > 0.5) self.frame = clamped;
-        FQXDeduplicateAudioIndicators(self);
+        FQXDeduplicateVideoIndicators(self);
     }
 }
 
 static void (*OrigVideoIndicatorMoveToArea)(id, SEL, CGRect);
 static void HookVideoIndicatorMoveToArea(UIView *self, SEL cmd, CGRect area) {
-    CGRect clamped = self.superview ? FQXClampAudioIndicatorFrame(self, self.superview, area) : area;
+    CGRect clamped = self.superview ? FQXClampVideoIndicatorFrame(self, self.superview, area) : area;
     OrigVideoIndicatorMoveToArea(self, cmd, clamped);
 }
 
@@ -32610,57 +32446,11 @@ static CGRect HookVideoIndicatorHoverableArea(UIView *self, SEL cmd) {
     CGFloat ph = parent ? CGRectGetHeight(parent.bounds) : CGRectGetHeight(UIScreen.mainScreen.bounds);
     UIEdgeInsets safe = parent ? parent.safeAreaInsets : UIEdgeInsetsZero;
     if (safe.top < 1.0 && parent.window) safe = parent.window.safeAreaInsets;
-    CGFloat maxBottom = ph - safe.bottom - FQXAudioBottomClearanceForParent(self, parent);
+    CGFloat maxBottom = ph - safe.bottom - FQXVideoBottomClearanceForParent(self, parent);
     if (CGRectGetMaxY(area) > maxBottom && maxBottom > area.origin.y + 60.0) {
         area.size.height = maxBottom - area.origin.y;
     }
     return area;
-}
-
-static double (*OrigReaderLockedIndicatorTop)(id, SEL, id);
-static double HookReaderLockedIndicatorTop(id self, SEL cmd, id readerMgr) {
-    double top = OrigReaderLockedIndicatorTop(self, cmd, readerMgr);
-    CGFloat sh = CGRectGetHeight(UIScreen.mainScreen.bounds);
-    CGFloat safeBottom = 34.0;
-    CGFloat safeTop = 44.0;
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if ([scene isKindOfClass:UIWindowScene.class]) {
-            UIWindow *kw = ((UIWindowScene *)scene).windows.firstObject;
-            if (kw) {
-                safeBottom = kw.safeAreaInsets.bottom;
-                safeTop = kw.safeAreaInsets.top;
-                sh = CGRectGetHeight(kw.bounds);
-                break;
-            }
-        }
-    }
-    CGFloat maxTop = MAX(safeTop + 16.0, sh - safeBottom - 196.0);
-    if (top > maxTop) top = maxTop;
-    if (top < safeTop + 16.0) top = safeTop + 16.0;
-    return top;
-}
-
-static void (*OrigReaderLockIndicator)(id, SEL, CGPoint);
-static void HookReaderLockIndicator(id self, SEL cmd, CGPoint pos) {
-    CGRect probe = CGRectMake(pos.x, pos.y, 120.0, 44.0);
-    CGRect clamped = FQXClampAudioIndicatorFrame(nil, nil, probe);
-    CGFloat sh = CGRectGetHeight(UIScreen.mainScreen.bounds);
-    CGFloat maxReaderY = MAX(60.0, sh - 210.0);
-    if (clamped.origin.y > maxReaderY) clamped.origin.y = maxReaderY;
-    OrigReaderLockIndicator(self, cmd, clamped.origin);
-}
-
-static CGRect (*OrigAudioSettingFloatingFrame)(id, SEL);
-static CGRect HookAudioSettingFloatingFrame(id self, SEL cmd) {
-    CGRect saved = OrigAudioSettingFloatingFrame(self, cmd);
-    if (CGRectIsEmpty(saved)) return saved;
-    return FQXClampAudioIndicatorFrame(nil, nil, saved);
-}
-
-static void (*OrigAudioSettingSaveFloatingFrame)(id, SEL, CGRect);
-static void HookAudioSettingSaveFloatingFrame(id self, SEL cmd, CGRect frame) {
-    CGRect clamped = CGRectIsEmpty(frame) ? frame : FQXClampAudioIndicatorFrame(nil, nil, frame);
-    OrigAudioSettingSaveFloatingFrame(self, cmd, clamped);
 }
 
 static CGRect FQXComposerKeyboardFrame;
@@ -38441,10 +38231,7 @@ void FQXInstallMotionAndAudioHooks(void) {
                   "v32@0:8@16@24", OrigDramaReasonNavigate, HookDramaReasonNavigate);
         HOOK_INST("SSBookShelfFunctionCell", "layoutSubviews", "v16@0:8", OrigShelfFunctionCellLayout, HookShelfFunctionCellLayout);
         FQXHookInstValidated("SSBookShelf525ViewController", "viewWillAppear:", 3, "v", NULL,
-                             (IMP)HookShelfWillAppearAudioDedup, (IMP *)&OrigShelfWillAppearAudioDedup);
-        // Track both before the first shelf can appear, including restored playback on launch.
-        FQXHookInstValidated("SSAudioPlayIndicatorView", "didMoveToWindow", 2, "v", NULL,
-                             (IMP)HookAudioIndicatorDidMoveWindow, (IMP *)&OrigAudioIndicatorDidMoveWindow);
+                             (IMP)HookShelfWillAppearVideoDedup, (IMP *)&OrigShelfWillAppearVideoDedup);
         FQXHookInstValidated("SSShortVideoPlayIndicatorView", "didMoveToWindow", 2, "v", NULL,
                              (IMP)HookVideoIndicatorDidMoveWindow, (IMP *)&OrigVideoIndicatorDidMoveWindow);
         HOOK_INST("SSMyUser621ViewController", "tabbarControllerCurrentBtnDidTapAt:", "v20@0:8i16", OrigMineTabBarCurrentTap, HookMineTabBarCurrentTap);
@@ -38835,32 +38622,8 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQCCommentV1BottomToolBar", "layoutSubviews", "v16@0:8", OrigReaderCommentBarLayout, HookReaderCommentBarLayout);
             HOOK_INST("FQCParagraphCommentListViewController", "viewDidAppear:", "v20@0:8B16", OrigReaderCommentListAppeared, HookReaderCommentListAppeared);
 
-            // Reader, floating audio indicator & Mine sidebar filters
-            Class adapter = objc_lookUpClass("SSReaderAudioAdapter");
-            Method show = class_getInstanceMethod(adapter, sel_registerName("showIndicatorInView:"));
-            Method refresh = class_getInstanceMethod(adapter, sel_registerName("refreshIndicatorLayoutIfNeeded"));
-            if (show && refresh && !strcmp(method_getTypeEncoding(show), "v24@0:8@16") &&
-                !strcmp(method_getTypeEncoding(refresh), "v16@0:8")) {
-                HOOK_INST("SSReaderAudioAdapter", "checkIndicatorWithReaderManager:", "v24@0:8@16", OrigReaderCheckIndicator, HookReaderCheckIndicator);
-                HOOK_INST("FQReaderManager", "showSyncTTSBtn", "v16@0:8", OrigReaderShowSyncButton, HookReaderShowSyncButton);
-            }
-            HOOK_INST("SSAudioPlayIndicatorView", "showInView:position:", "v56@0:8@16{CGRect={CGPoint=dd}{CGSize=dd}}24", OrigAudioIndicatorShowInView, HookAudioIndicatorShowInView);
-            HOOK_INST("SSAudioPlayIndicatorView", "showInView:position:", "v40@0:8@16{CGPoint=dd}24", OrigAudioIndicatorShowInViewPoint, HookAudioIndicatorShowInViewPoint);
-            HOOK_INST("SSAudioPlayIndicatorView", "setFrame:", "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", OrigAudioIndicatorSetFrame, HookAudioIndicatorSetFrame);
-            HOOK_INST("SSAudioPlayIndicatorView", "layoutSubviews", "v16@0:8", OrigAudioIndicatorLayout, HookAudioIndicatorLayout);
-            HOOK_INST("SSAudioPlayIndicatorView", "willMoveToSuperview:", "v24@0:8@16", OrigAudioIndicatorWillMove, HookAudioIndicatorWillMove);
-            HOOK_INST("SSAudioPlayIndicatorView", "setHidden:", "v20@0:8B16", OrigAudioIndicatorSetHidden, HookAudioIndicatorSetHidden);
-            HOOK_INST("SSAudioPlayIndicatorView", "setAlpha:", "v24@0:8d16", OrigAudioIndicatorSetAlpha, HookAudioIndicatorSetAlpha);
-            HOOK_INST("SSAudioPlayIndicatorView", "didMoveToSuperview", "v16@0:8", OrigAudioIndicatorDidMoveSuperview, HookAudioIndicatorDidMoveSuperview);
-            HOOK_INST("SSAudioPlayIndicatorView", "lockInPosition:", "v32@0:8{CGPoint=dd}16", OrigAudioIndicatorLockPos, HookAudioIndicatorLockPos);
-            HOOK_INST("SSAudioPlayIndicatorView", "hoverableArea", "{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8", OrigAudioIndicatorHoverableArea, HookAudioIndicatorHoverableArea);
-            HOOK_INST("SSAudioPlayIndicatorView", "setIsVisible:", "v20@0:8B16", OrigAudioIndicatorSetIsVisible, HookAudioIndicatorSetIsVisible);
             HOOK_INST("BDReaderViewController", "viewWillDisappear:", "v20@0:8B16", OrigReaderViewWillDisappear, HookReaderViewWillDisappear);
             HOOK_INST("BDReaderViewController", "viewDidAppear:", "v20@0:8B16", OrigReaderViewDidAppearForDedup, HookReaderViewDidAppearForDedup);
-            HOOK_INST("SSReaderAudioAdapter", "lockedIndicatorTopWithReaderManager:", "d24@0:8@16", OrigReaderLockedIndicatorTop, HookReaderLockedIndicatorTop);
-            HOOK_INST("SSReaderAudioAdapter", "lockIndicator:", "v32@0:8{CGPoint=dd}16", OrigReaderLockIndicator, HookReaderLockIndicator);
-            HOOK_INST("SSAudioSettingManager", "audioFloatingViewFrame", "{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8", OrigAudioSettingFloatingFrame, HookAudioSettingFloatingFrame);
-            HOOK_INST("SSAudioSettingManager", "saveAudioFloatingViewFrame:", "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", OrigAudioSettingSaveFloatingFrame, HookAudioSettingSaveFloatingFrame);
             HOOK_INST("FQReaderSaasNavigationView", "layoutSubviews", "v16@0:8", OrigReaderNavLayoutMotion, HookReaderNavLayoutMotion);
             HOOK_INST("SSReaderNavigationBarCommunitySwitchBtnInsertObject", "updateHotCommentBubble:", "v20@0:8B16", OrigUpdateReaderHotCommentBubble, HookUpdateReaderHotCommentBubble);
 
@@ -39089,6 +38852,7 @@ static const char FQXK_FQXCategoryCenteringResetKey = 0;
 @property(nonatomic, assign) CGFloat targetInkSpan;
 @property(nonatomic, assign) BOOL tintToLabelColor;
 @property(nonatomic, assign) BOOL suppressForeignGlass;
+@property(nonatomic, assign) BOOL readerBack;
 @property(nonatomic, assign) BOOL active;
 @end
 @implementation FQXManagedGlyphSpec
@@ -39100,6 +38864,20 @@ static void FQXSetControlHitTestEdgeInsetsIfSupported(UIView *ctrl, UIEdgeInsets
 
 static void FQXApplyManagedGlyphSpecImmediate(UIView *ctrl, FQXManagedGlyphSpec *spec) {
     if (![ctrl isKindOfClass:UIView.class] || !spec || !spec.active) return;
+    if (spec.readerBack) {
+        // AlignedGlass already measured the chevron. Reuse that exact frame
+        // after UIButton lays out, without moving the button or its toolbar.
+        UIImageView *glyph = ((UIButton *)ctrl).imageView;
+        if (!glyph.superview) return;
+        CGRect frame = glyph.superview == ctrl ? spec.targetRectInCtrl
+                                              : [ctrl convertRect:spec.targetRectInCtrl toView:glyph.superview];
+        if (!CGRectEqualToRect(glyph.frame, frame)) {
+            [UIView performWithoutAnimation:^{ glyph.frame = frame; }];
+            [glyph.layer removeAnimationForKey:@"position"];
+            [glyph.layer removeAnimationForKey:@"bounds"];
+        }
+        return;
+    }
     if (spec.suppressForeignGlass) {
         FQXSuppressForeignGlassInControl(ctrl, YES);
     }
@@ -39238,6 +39016,23 @@ static void FQXInstallManagedGlyphLayoutHookIfNeeded(UIView *ctrl) {
     } else {
         imp_removeBlock(hookImp);
     }
+}
+
+static void FQXSetReaderBackFrame(UIButton *button, CGRect frame) {
+    FQXManagedGlyphSpec *spec = objc_getAssociatedObject(button, FQXManagedGlyphSpecKey);
+    if (CGRectIsEmpty(frame)) {
+        if (spec.readerBack) objc_setAssociatedObject(button, FQXManagedGlyphSpecKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!spec.readerBack) {
+        spec = [FQXManagedGlyphSpec new];
+        spec.readerBack = YES;
+        spec.active = YES;
+        objc_setAssociatedObject(button, FQXManagedGlyphSpecKey, spec, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        FQXInstallManagedGlyphLayoutHookIfNeeded(button);
+    }
+    spec.targetRectInCtrl = frame;
+    FQXApplyManagedGlyphSpecImmediate(button, spec);
 }
 
 static void FQXOpticallyPlaceButtonGlyph(UIView *ctrl,
