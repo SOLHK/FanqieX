@@ -2444,6 +2444,11 @@ static void FQXApplyBackdropBlur(UIView *owner, UIView *container, UIView *ancho
     FQXApplyDockBackdropBlur(owner, container, anchor, frame, radius, dark, FQXDockMaterialNewGlass, preference);
 }
 
+static BOOL FQXDockDarkTintEnabled(void) {
+    // A video needs contrasting icons even when the app is in day mode.
+    return FQXGlassDarkTintEnabled() && FQXAppIsInNightMode();
+}
+
 static UIVisualEffect *FQXMakeDockEffectForMode(FQXDockMaterialMode mode, BOOL isDark, BOOL interactive, BOOL reduceTrans) {
     if (mode == FQXDockMaterialVideoBase) return nil;
     if (mode == FQXDockMaterialRoseMistGlass) {
@@ -2468,7 +2473,7 @@ static UIVisualEffect *FQXMakeDockEffectForMode(FQXDockMaterialMode mode, BOOL i
             return FQXMakeGlassEffect(1, interactive, nil);
         case FQXDockMaterialNewGlass:
         default: {
-            UIColor *tint = (isDark && FQXGlassDarkTintEnabled()) ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil;
+            UIColor *tint = (isDark && FQXDockDarkTintEnabled()) ? [UIColor colorWithWhite:0.0 alpha:0.30] : nil;
             return FQXMakeGlassEffect(1, interactive, tint);
         }
     }
@@ -2591,7 +2596,7 @@ static void FQXApplyDockProxyMaterial(UIView *bar, UIVisualEffectView *proxy, UI
     BOOL isRoseMistGlass = (mode == FQXDockMaterialRoseMistGlass);
     BOOL lightBase = isVideoBase || isRoseMistGlass;
     NSInteger surfaceStyle = isVideoBase ? 1 : (isRoseMistGlass ? 2 : 0);
-    BOOL darkTint = FQXGlassDarkTintEnabled();
+    BOOL darkTint = FQXDockDarkTintEnabled();
     UIUserInterfaceStyle dockStyle = lightBase ? UIUserInterfaceStyleLight : proxy.overrideUserInterfaceStyle;
     BOOL darkDock = !lightBase && (dockStyle == UIUserInterfaceStyleDark ||
         (dockStyle == UIUserInterfaceStyleUnspecified && proxy.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark));
@@ -2940,15 +2945,39 @@ static BOOL FQXSetPlatterGlassEffect(UIView *platter, id effect) {
 
 static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMaterialMode mode) {
     if (!platter) return;
-    NSNumber *applied = objc_getAssociatedObject(platter, FQXPlatterAppliedStyleKey);
-    id appliedEffect = objc_getAssociatedObject(platter, FQXPlatterAppliedEffectKey);
     BOOL reduce = UIAccessibilityIsReduceTransparencyEnabled();
     BOOL isVideoBase = (mode == FQXDockMaterialVideoBase);
     BOOL isRoseMistGlass = (mode == FQXDockMaterialRoseMistGlass);
     NSInteger surfaceStyle = isVideoBase ? 1 : (isRoseMistGlass ? 2 : 0);
+    id current = nil;
+    if (![platter isKindOfClass:UIVisualEffectView.class]) {
+        BOOL supported = NO;
+        current = FQXGetPlatterGlassEffect(platter, &supported);
+        if (!supported) {
+            // Some item platters own a full-size effect instead of exposing
+            // glassEffect. Reuse it, including for restoration on mode changes.
+            UIVisualEffectView *surface = nil;
+            for (UIView *child in platter.subviews) {
+                if (![child isKindOfClass:UIVisualEffectView.class] || child.hidden ||
+                    [child isKindOfClass:FQXBackdropBlurView.class] ||
+                    !CGRectContainsRect(child.frame, CGRectInset(platter.bounds, 1.0, 1.0))) continue;
+                if (objc_getAssociatedObject(child, FQXPlatterOriginalGlassKey) ||
+                    (mode == FQXDockMaterialNewGlass && ((UIVisualEffectView *)child).effect)) {
+                    surface = (UIVisualEffectView *)child;
+                    break;
+                }
+            }
+            FQXSyncPlatterSurfaceBacking(platter, surface ? 0 : surfaceStyle);
+            if (!surface) return;
+            platter = surface;
+        }
+    }
+    BOOL darkTint = FQXDockDarkTintEnabled();
+    NSNumber *applied = objc_getAssociatedObject(platter, FQXPlatterAppliedStyleKey);
+    id appliedEffect = objc_getAssociatedObject(platter, FQXPlatterAppliedEffectKey);
     if ([platter isKindOfClass:UIVisualEffectView.class]) {
         UIVisualEffectView *surface = (UIVisualEffectView *)platter;
-        UIVisualEffect *current = surface.effect;
+        current = surface.effect;
         id original = objc_getAssociatedObject(surface, FQXPlatterOriginalGlassKey);
         if (reduce && !isVideoBase && !isRoseMistGlass) {
             FQXSyncPlatterSurfaceBacking(surface, 0);
@@ -2964,7 +2993,7 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
             objc_setAssociatedObject(surface, FQXPlatterOriginalGlassKey, current ?: NSNull.null,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        NSInteger desired = (reduce ? 200 : 0) + (FQXGlassDarkTintEnabled() ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
+        NSInteger desired = (reduce ? 200 : 0) + (darkTint ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
         if (!applied || applied.integerValue != desired || hostReset) {
             UIVisualEffect *newEffect = wantsClear ? nil : FQXMakeDockEffectForMode(mode, isDark, YES, reduce);
             surface.effect = newEffect;
@@ -2977,9 +3006,9 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
                 FQXDiagRecordEvent(FQXDiagCategoryUI, @"dock_glass_material", @{
                     @"mode": @((NSInteger)mode),
                     @"isDark": @(isDark),
-                    @"darkTint": @(FQXGlassDarkTintEnabled()),
+                    @"darkTint": @(darkTint),
                     @"platterClass": NSStringFromClass(surface.class) ?: @"",
-                    @"hasTint": @(((mode == FQXDockMaterialNewGlass && isDark && FQXGlassDarkTintEnabled()) || isRoseMistGlass) ? YES : NO),
+                    @"hasTint": @(((mode == FQXDockMaterialNewGlass && isDark && darkTint) || isRoseMistGlass) ? YES : NO),
                     @"interactive": @YES,
                     @"hostReset": @(hostReset),
                 }, NO);
@@ -2999,14 +3028,7 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
         [platter setNeedsLayout];
         return;
     }
-    BOOL supported = NO;
-    id current = FQXGetPlatterGlassEffect(platter, &supported);
-    if (!supported) {
-        FQXSyncPlatterSurfaceBacking(platter, surfaceStyle);
-        return;
-    }
-
-    NSInteger desiredStamp = (reduce ? 200 : 0) + (FQXGlassDarkTintEnabled() ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
+    NSInteger desiredStamp = (reduce ? 200 : 0) + (darkTint ? 100 : 0) + (isDark ? 10 : 0) + (NSInteger)mode + 1;
     // Gaussian still uses the private platter's native interactive glass for selection; VideoBase clears glass.
     BOOL hostReset = (applied != nil) && FQXGlassEffectNeedsStyleReapply(current, appliedEffect, isVideoBase);
     if (applied && applied.integerValue == desiredStamp && !hostReset) {
@@ -3048,9 +3070,9 @@ static void FQXApplyDockPlatterGlass(UIView *platter, BOOL isDark, FQXDockMateri
         FQXDiagRecordEvent(FQXDiagCategoryUI, @"dock_glass_material", @{
             @"mode": @((NSInteger)mode),
             @"isDark": @(isDark),
-            @"darkTint": @(FQXGlassDarkTintEnabled()),
+            @"darkTint": @(darkTint),
             @"platterClass": NSStringFromClass(platter.class) ?: @"",
-            @"hasTint": @(((mode == FQXDockMaterialNewGlass && isDark && FQXGlassDarkTintEnabled()) || isRoseMistGlass) ? YES : NO),
+            @"hasTint": @(((mode == FQXDockMaterialNewGlass && isDark && darkTint) || isRoseMistGlass) ? YES : NO),
             @"interactive": @(interactive),
             @"hostReset": @(hostReset),
         }, NO);
@@ -7189,11 +7211,9 @@ static BOOL FQXResolveActiveTabPageDarkPolarity(UIView *bar,
 }
 
 - (UIUserInterfaceStyle)desiredDockGlassStyleForDarkPage:(BOOL)darkPage {
-    FQXDockMaterialMode mode = FQXCurrentDockMaterialMode();
-    // Keep the untinted platter stable across a video -> light page switch.
-    // Page contrast still drives the icons, independently of the selection lens.
-    if (FQXDockMaterialUsesVideoLightBase((int)mode) ||
-        (mode == FQXDockMaterialNewGlass && !FQXGlassDarkTintEnabled() && !UIAccessibilityIsReduceTransparencyEnabled())) {
+    // Match the host backdrop. Forcing Light over video gives even clear
+    // glass a white veil. The app theme controls tint independently.
+    if (FQXDockMaterialUsesVideoLightBase((int)FQXCurrentDockMaterialMode())) {
         return UIUserInterfaceStyleLight;
     }
     return darkPage ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
@@ -7313,6 +7333,11 @@ static void FQXInvalidatePlatterStyleCacheOnBar(UITabBar *tabBar, UIView *curPla
         if (idx >= 0 && (NSUInteger)idx < self->_buttons.count) return (NSUInteger)idx;
     }
     if (self->_bar) {
+        // SSTabBar can update its selected item before the page switches.
+        // Use the controller's committed index for the lens and page contrast.
+        id barDelegate = FQXObjGet(self->_bar, "delegate");
+        NSInteger delIdx = FQXIntGet(barDelegate, "selectedIndex", -1);
+        if (delIdx >= 0 && (NSUInteger)delIdx < self->_buttons.count) return (NSUInteger)delIdx;
         SEL selItemSel = @selector(selectedItem);
         SEL itemsSel = @selector(items);
         if ([self->_bar respondsToSelector:selItemSel] && [self->_bar respondsToSelector:itemsSel]) {
@@ -7322,11 +7347,6 @@ static void FQXInvalidatePlatterStyleCacheOnBar(UITabBar *tabBar, UIView *curPla
                 NSUInteger idx = [barItems indexOfObjectIdenticalTo:selItem];
                 if (idx != NSNotFound && idx < self->_buttons.count) return idx;
             }
-        }
-        id barDelegate = FQXObjGet(self->_bar, "delegate");
-        if (barDelegate) {
-            NSInteger delIdx = FQXIntGet(barDelegate, "selectedIndex", -1);
-            if (delIdx >= 0 && (NSUInteger)delIdx < self->_buttons.count) return (NSUInteger)delIdx;
         }
     }
     for (NSUInteger i = 0; i < self->_buttons.count; ++i) {
@@ -7518,9 +7538,24 @@ static void FQXInvalidatePlatterStyleCacheOnBar(UITabBar *tabBar, UIView *curPla
     Method selectMethod = class_getInstanceMethod(object_getClass(bar), select);
     if (hasItem && selectMethod && strcmp(method_getTypeEncoding(selectMethod), "v24@0:8q16") == 0) {
         // The host's own button tap uses this entry point, including native interception.
+        NSInteger oldIndex = FQXIntGet(bar, "selectIndex", -1);
         ((void (*)(id, SEL, NSInteger))objc_msgSend)(bar, select, (NSInteger)hostIdx);
         methodUsed = @"host_bar_select_index";
         triggered = YES;
+        // The host writes selectIndex only after willSelect accepts the tap.
+        // Finish an accepted drama selection if only the bar advanced on first load.
+        if (oldIndex >= 0 && (NSUInteger)oldIndex != hostIdx && beforeSel != hostIdx &&
+            FQXIntGet(bar, "selectIndex", -1) == (NSInteger)hostIdx) {
+            UITabBarController *tabs = FQXObjGet(bar, "delegate");
+            if ([tabs isKindOfClass:UITabBarController.class] && tabs.selectedIndex == beforeSel &&
+                hostIdx < tabs.viewControllers.count && !tabs.presentedViewController) {
+                NSString *title = FQXDockButtonTitle(hostBtn, bar, hostIdx);
+                if ([title isEqualToString:@"短剧"] || [title isEqualToString:@"视频"]) {
+                    tabs.selectedIndex = hostIdx;
+                    methodUsed = @"drama_controller_select";
+                }
+            }
+        }
     } else if (hostBtn && (hostBtn.allControlEvents & UIControlEventTouchUpInside)) {
         [hostBtn sendActionsForControlEvents:UIControlEventTouchUpInside];
         methodUsed = @"host_button_touch_up_inside";
@@ -7731,7 +7766,7 @@ static void FQXInvalidatePlatterStyleCacheOnBar(UITabBar *tabBar, UIView *curPla
     NSInteger effSel = FQXEffectiveDockSelectionTintStyle();
     BOOL wantsClear = (mode == FQXDockMaterialIOS18Gaussian || isVideoBase) && !reduce;
     UIVisualEffect *effect = wantsClear ? nil : FQXMakeDockEffectForMode(mode, glassDark, YES, reduce);
-    NSInteger stamp = (reduce ? 8000 : 0) + (effSel * 2000) + (FQXGlassDarkTintEnabled() ? 1000 : 0) + (glassDark ? 100 : 0) + (NSInteger)mode + 1;
+    NSInteger stamp = (reduce ? 8000 : 0) + (effSel * 2000) + (FQXDockDarkTintEnabled() ? 1000 : 0) + (glassDark ? 100 : 0) + (NSInteger)mode + 1;
     UIColor *selColor = FQXDockSelectionColorForMode(mode, [self isDarkDock]);
     [self->_detachedButton applySurfaceStyle:surfaceStyle selectionTintStyle:effSel];
     [self->_detachedButton applyGlassEffect:effect
@@ -8586,6 +8621,18 @@ static const char FQXDockTouchBeganKey = 0;
     if (tappedHostIdx >= self->_buttons.count) return;
 
     UITabBarItem *tappedItem = items[slotIdx];
+    NSString *title = tappedItem.accessibilityLabel;
+    if (([title isEqualToString:@"短剧"] || [title isEqualToString:@"视频"]) &&
+        [self currentSelectedIndex] != tappedHostIdx) {
+        // An initial layout can replace the item before the deferred rescue
+        // runs. Let the first completed tap or delegate callback own this touch.
+        if (self->_lastNativeTabSelectTime >= touchBegan.doubleValue) return;
+        self->_lastNativeTabSelectTime = CACurrentMediaTime();
+        [self triggerHostNavigationForHostIndex:tappedHostIdx fallbackButton:nil source:@"dock_tap_rescue"];
+        // Cold creation of the feed can outlast the duplicate callback window.
+        self->_lastNativeTabSelectTime = CACurrentMediaTime();
+        return;
+    }
     CGPoint pointInWindow = [bar convertPoint:ptInBar toView:window];
     __weak FQXTabBarInteraction *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.016 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -12001,7 +12048,10 @@ static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling);
 }
 @end
 
+static CGRect FQXMeasureImageNormalizedInkRect(UIImage *img);
+
 @interface FQXDockMotion : NSObject
++ (CGPoint)readerBackInkCenter:(UIImageView *)glyph;
 + (void)prepareDock:(UIView *)dock inBar:(UIView *)bar;
 + (void)animateDock:(UIView *)dock fromFrame:(CGRect)frame compact:(BOOL)compact button:(UIView *)button;
 + (double)beginScrollZoomTracking:(UIView *)dock expandedFrame:(CGRect)expanded compactFrame:(CGRect)compact;
@@ -12051,6 +12101,11 @@ static void FQXReleaseTrackingLayers(FQXDockTracking *track, BOOL settling);
 @end
 
 @implementation FQXDockMotion
++ (CGPoint)readerBackInkCenter:(UIImageView *)glyph {
+    CGRect ink = FQXMeasureImageNormalizedInkRect(glyph.image);
+    return CGPointMake(CGRectGetMidX(ink), CGRectGetMidY(ink));
+}
+
 + (UIImage *)roundedDramaIconNamed:(NSString *)name size:(CGFloat)size {
     UIBezierPath *outline = [UIBezierPath bezierPath];
     BOOL comment = [name isEqualToString:@"ellipsis.bubble"];
@@ -19577,40 +19632,7 @@ static void HookSeriesSubVCAddGridMore(id self, SEL cmd) {
     if (OrigSeriesSubVCAddGridMore) OrigSeriesSubVCAddGridMore(self, cmd);
 }
 
-#pragma mark - Reader Top-Left Back Button Optical Centering & Inline Paragraph Comment Bubbles
-
-static void FQXCenterReaderBackButton(UIButton *self) {
-    if (!FQXGlassEnabled()) return;
-    UIImageView *img = self.imageView;
-    if (![img isKindOfClass:UIImageView.class] || img.hidden || img.superview != self) return;
-
-    // Locate the circular Liquid Glass backing mounted inside backBtn.
-    UIView *glass = nil;
-    for (UIView *sub in self.subviews) {
-        if (sub == img || sub == self.titleLabel || sub.hidden) continue;
-        if ([sub isKindOfClass:UIButton.class] || [sub isKindOfClass:UIVisualEffectView.class]) {
-            glass = sub;
-            break;
-        }
-    }
-    if (!glass) return;
-
-    CGRect gf = glass.frame;
-    if (CGRectGetWidth(gf) < 20.0 || CGRectGetHeight(gf) < 20.0) return;
-    CGFloat centerX = CGRectGetMidX(gf);
-    CGFloat centerY = CGRectGetMidY(gf);
-    CGFloat side = 18.0;
-    // reading_navigation_button_back_opt draws its `<` chevron centered at 5.5 / 24.0
-    // on a left-aligned 24pt canvas. Override UIKit's bounds-clamped imageView frame
-    // after [super layoutSubviews] so `<` sits optically dead-center inside the circle.
-    CGRect target = CGRectMake(centerX - side * (5.5 / 24.0),
-                               centerY - side * 0.5,
-                               side,
-                               side);
-    if (!CGRectEqualToRect(img.frame, target)) {
-        img.frame = target;
-    }
-}
+#pragma mark - Reader Inline Paragraph Comment Bubbles
 
 static NSHashTable<UILabel *> *FQXReaderHotCommentBadges(void) {
     static NSHashTable<UILabel *> *badges;
@@ -19662,8 +19684,6 @@ static void (*OrigReaderNavLayoutMotion)(id, SEL);
 static void HookReaderNavLayoutMotion(UIView *self, SEL cmd) {
     OrigReaderNavLayoutMotion(self, cmd);
     FQXSyncReaderHotCommentBadge(self);
-    UIButton *button = FQXObjGet(self, "backBtn");
-    if ([button isKindOfClass:UIButton.class]) FQXCenterReaderBackButton(button);
 }
 
 #pragma mark - Mine shortcut viewport and native flow layout
@@ -32218,6 +32238,15 @@ static BOOL FQXIndicatorHiddenByPlugin(UIView *indicator) {
            [objc_getAssociatedObject(indicator, FQXReaderSwipeHiddenIndicatorKey) boolValue];
 }
 
+static BOOL FQXIndicatorCanDisplay(UIView *indicator) {
+    if (!indicator.window || !indicator.superview || indicator.alpha <= 0.01 ||
+        (indicator.hidden && !FQXIndicatorHiddenByPlugin(indicator))) return NO;
+    for (UIView *parent = indicator.superview; parent; parent = parent.superview) {
+        if (parent.hidden || parent.alpha <= 0.01) return NO;
+    }
+    return YES;
+}
+
 static void FQXDeduplicateAudioIndicators(UIView *preferred) {
     if (FQXAudioDedupInFlight) return;
     // Both indicator classes register at window attachment, including hidden views.
@@ -32231,8 +32260,7 @@ static void FQXDeduplicateAudioIndicators(UIView *preferred) {
     UIView *activeReaderIndicator = nil;
     UIView *outsideReaderIndicator = nil;
     for (UIView *cand in found) {
-        if (!cand.window || !cand.superview) continue;
-        if (cand.hidden && !FQXIndicatorHiddenByPlugin(cand)) continue;
+        if (!FQXIndicatorCanDisplay(cand)) continue;
         UIViewController *rvc = FQXEnclosingReaderController(cand);
         if (rvc) {
             if (![objc_getAssociatedObject(rvc, FQXReaderDisappearingKey) boolValue] &&
@@ -32254,10 +32282,11 @@ static void FQXDeduplicateAudioIndicators(UIView *preferred) {
 
     for (UIView *other in found) {
         if (other == winner || !other.window) continue;
-        // Unconditionally suppress any duplicate indicator (including mid-animation fade-ins/outs).
-        if (!other.hidden) {
+        // A transparent or covered view cannot displace a live reader capsule.
+        BOOL departing = FQXIsViewInDisappearingReader(other);
+        if (!other.hidden && (departing || (winner && FQXIndicatorCanDisplay(other)))) {
             [other.layer removeAllAnimations];
-            const void *key = FQXIsViewInDisappearingReader(other) ?
+            const void *key = departing ?
                 FQXReaderSwipeHiddenIndicatorKey : FQXAudioIndicatorDedupHiddenKey;
             objc_setAssociatedObject(other, key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             other.hidden = YES;
@@ -32279,14 +32308,14 @@ static void FQXRestoreSuppressedAudioIndicatorIfNeeded(UIView *departing, BOOL h
     BOOL anyVisible = NO;
     NSArray<UIView *> *found = FQXTrackedAudioIndicators().allObjects;
     for (UIView *other in found) {
-        if (other != departing && other.superview && other.window && !other.hidden && other.alpha > 0.01) {
+        if (other != departing && !other.hidden && FQXIndicatorCanDisplay(other)) {
             anyVisible = YES;
             break;
         }
     }
     if (!anyVisible) {
         for (UIView *other in found) {
-            if (other != departing && other.superview && other.window &&
+            if (other != departing && FQXIndicatorCanDisplay(other) &&
                 [objc_getAssociatedObject(other, FQXAudioIndicatorDedupHiddenKey) boolValue] &&
                 !FQXIsViewInDisappearingReader(other)) {
                 objc_setAssociatedObject(other, FQXAudioIndicatorDedupHiddenKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -32296,6 +32325,51 @@ static void FQXRestoreSuppressedAudioIndicatorIfNeeded(UIView *departing, BOOL h
         }
     }
     FQXAudioDedupInFlight = NO;
+}
+
+// The adapter checks the reader when its toolbars change. The inline TTS
+// action can appear later, without another toolbar event.
+static __weak id FQXReaderAudioAdapter;
+
+static BOOL FQXShowInlineReaderIndicator(id adapter, id reader) {
+    id tts = FQXObjGet(reader, "ttsMgr");
+    if (!FQXBoolGet(tts, "isListenAndRead", NO) || !FQXBoolGet(tts, "isActiveForCurrentBook", NO) ||
+        FQXBoolGet(reader, "notShowIndicator", NO)) return NO;
+    id ui = FQXObjGet(reader, "UIMgr");
+    if (!FQXBoolGet(tts, "isSyncTTSBtnShow", NO) && !FQXBoolGet(ui, "isTabBarShow", NO) &&
+        !FQXBoolGet(ui, "isNavigationViewShow", NO)) return NO;
+    // Keep the same exclusions as the reader's shouldShowIndicator when
+    // only the text action (not both toolbars) is visible.
+    if (FQXBoolGet(ui, "isCatalogViewShow", NO) || FQXBoolGet(ui, "isSettingViewShow", NO) ||
+        FQXBoolGet(ui, "isMoreSettingShow", NO) || FQXBoolGet(ui, "isFontViewShow", NO) ||
+        FQXBoolGet(ui, "isLineSpaceShow", NO) || FQXBoolGet(ui, "isAutoReadRateViewShow", NO) ||
+        FQXBoolGet(ui, "isNightModePanelShow", NO)) return NO;
+    UIView *container = FQXObjGet(reader, "indicatorContainerView");
+    if (!container.window || FQXIsViewInDisappearingReader(container)) return NO;
+    Class audio = objc_lookUpClass("SSAudioPlayIndicatorView");
+    for (UIView *view in FQXTrackedAudioIndicators().allObjects) {
+        if ([view isKindOfClass:audio] && view.superview == container && FQXIndicatorCanDisplay(view)) {
+            FQXDeduplicateAudioIndicators(view);
+            return YES;
+        }
+    }
+    ((void (*)(id, SEL, id))objc_msgSend)(adapter, sel_registerName("showIndicatorInView:"), container);
+    ((void (*)(id, SEL))objc_msgSend)(adapter, sel_registerName("refreshIndicatorLayoutIfNeeded"));
+    return YES;
+}
+
+static void (*OrigReaderCheckIndicator)(id, SEL, id);
+static void HookReaderCheckIndicator(id self, SEL cmd, id reader) {
+    FQXReaderAudioAdapter = self;
+    if (!FQXBoolGet(reader, "shouldShowIndicator", NO) && FQXShowInlineReaderIndicator(self, reader)) return;
+    OrigReaderCheckIndicator(self, cmd, reader);
+}
+
+static void (*OrigReaderShowSyncButton)(id, SEL);
+static void HookReaderShowSyncButton(id self, SEL cmd) {
+    OrigReaderShowSyncButton(self, cmd);
+    id adapter = FQXReaderAudioAdapter;
+    if (adapter) FQXShowInlineReaderIndicator(adapter, self);
 }
 
 static void (*OrigAudioIndicatorShowInView)(id, SEL, id, CGRect);
@@ -38762,6 +38836,14 @@ void FQXInstallMotionAndAudioHooks(void) {
             HOOK_INST("FQCParagraphCommentListViewController", "viewDidAppear:", "v20@0:8B16", OrigReaderCommentListAppeared, HookReaderCommentListAppeared);
 
             // Reader, floating audio indicator & Mine sidebar filters
+            Class adapter = objc_lookUpClass("SSReaderAudioAdapter");
+            Method show = class_getInstanceMethod(adapter, sel_registerName("showIndicatorInView:"));
+            Method refresh = class_getInstanceMethod(adapter, sel_registerName("refreshIndicatorLayoutIfNeeded"));
+            if (show && refresh && !strcmp(method_getTypeEncoding(show), "v24@0:8@16") &&
+                !strcmp(method_getTypeEncoding(refresh), "v16@0:8")) {
+                HOOK_INST("SSReaderAudioAdapter", "checkIndicatorWithReaderManager:", "v24@0:8@16", OrigReaderCheckIndicator, HookReaderCheckIndicator);
+                HOOK_INST("FQReaderManager", "showSyncTTSBtn", "v16@0:8", OrigReaderShowSyncButton, HookReaderShowSyncButton);
+            }
             HOOK_INST("SSAudioPlayIndicatorView", "showInView:position:", "v56@0:8@16{CGRect={CGPoint=dd}{CGSize=dd}}24", OrigAudioIndicatorShowInView, HookAudioIndicatorShowInView);
             HOOK_INST("SSAudioPlayIndicatorView", "showInView:position:", "v40@0:8@16{CGPoint=dd}24", OrigAudioIndicatorShowInViewPoint, HookAudioIndicatorShowInViewPoint);
             HOOK_INST("SSAudioPlayIndicatorView", "setFrame:", "v48@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16", OrigAudioIndicatorSetFrame, HookAudioIndicatorSetFrame);

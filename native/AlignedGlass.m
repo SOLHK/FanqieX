@@ -1143,6 +1143,7 @@ static void Icon(Obj view,IconRole role) {
     }
     B back=role==IconReaderBack;
     B shelf=role==IconShelfSearch || role==IconShelfStandaloneSearch || role==IconShelfMore;
+    double centerX=bounds.x+bounds.width*0.5+(back ? 6 : 0)-(role==IconShelfSearch ? 12 : 0);
     B readerIcon=back || role==IconReaderMore || role==IconReaderSearch || role==IconReaderDownload ||
                  role==IconReaderCommunity || role==IconReaderShare;
     if ((readerIcon || shelf) && glyph && Belongs(glyph,view)) {
@@ -1163,12 +1164,14 @@ static void Icon(Obj view,IconRole role) {
             adjusted.x+=(base.width-adjusted.width)*0.5;
             adjusted.y+=(base.height-adjusted.height)*0.5;
             if (back) {
-                // The host's reading_navigation_button_back_opt is a 24pt
-                // canvas with left-aligned artwork. Its alpha bounds at both
-                // @2x and @3x have their horizontal center at 5.5pt. Center
-                // that artwork, not the transparent image-view canvas.
-                adjusted.x=bounds.x+bounds.width*0.5+6-adjusted.width*(5.5/24.0);
-                adjusted.y=bounds.y+bounds.height*0.5-adjusted.height*0.5;
+                // The reader ships both left-padded and centered chevrons.
+                // Persist the same visible center through UIButton's own layout.
+                Point ink={0.5,0.5};
+                Obj motion=Lookup("FQXDockMotion");
+                if (Responds(motion,"readerBackInkCenter:"))
+                    ink=((Point(*)(Obj,Sel,Obj))Message)(motion,sel_registerName("readerBackInkCenter:"),glyph);
+                adjusted.x=centerX-adjusted.width*ink.x;
+                adjusted.y=bounds.y+bounds.height*0.5-adjusted.height*ink.y;
                 ReaderBackImageInsets(view,base,adjusted);
             }
         } else {
@@ -1185,7 +1188,6 @@ static void Icon(Obj view,IconRole role) {
         if (newGlyph) objc_setAssociatedObject(view,GlyphViewKey,glyph,1);
     }
     double diameter=shelf ? 32 : (readerIcon ? 34 : 36);
-    double centerX=bounds.x+bounds.width*0.5+(back ? 6 : 0)-(role==IconShelfSearch ? 12 : 0);
     Rect material={centerX-diameter*0.5,bounds.y+bounds.height*0.5-diameter*0.5,diameter,diameter};
     B readerText=(role==IconReaderDownload || role==IconReaderShelf) && Kind(view,"UILabel");
     Obj holder=readerText ? O0(view,"superview") : view;
