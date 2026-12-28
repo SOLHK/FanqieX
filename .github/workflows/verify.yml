@@ -96,7 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           fast_flag=()
-          if [ "${GITHUB_REF:-}" = "refs/heads/test" ] && [ "$FULL_VERIFY_INPUT" != "true" ] && [[ "$COMMIT_MSG" != *"[full-ci]"* ]]; then
+          if [[ "${GITHUB_REF:-}" == refs/heads/ai/* || "${GITHUB_REF:-}" == refs/heads/test ]] && [ "$FULL_VERIFY_INPUT" != "true" ] && [[ "$COMMIT_MSG" != *"[full-ci]"* ]]; then
             fast_flag=(--fast)
           fi
           python3 scripts/verify162.py --version 2.2.0 --output build/ci220 --xcode-candidate build/xcode27-artifact/build/xcode27/core-stage/FanqieX-2.2.0.dylib "${fast_flag[@]}"
@@ -179,9 +179,10 @@ jobs:
           out_path.write_text(body + "\n", encoding="utf-8")
           PY
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            echo "Existing release, use a new version" >&2
+            exit 1
           fi
-          gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" >/dev/null 2>&1 || true
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then exit 1; fi
           gh release create "$tag" \
             "$stage/FanqieX-${version}-arm64.dylib" \
             "$stage/FanqieX-${version}-arm64e.dylib" \

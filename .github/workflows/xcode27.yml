@@ -2,7 +2,7 @@ name: Xcode 26+ plugin build
 
 on:
   push:
-    branches: [main, test, 'work/162-*', 'work/163-*', 'work/164-*', 'work/178r11-*', 'work/178r12-*', 'work/178r13-*', 'work/178r14-*', 'work/178r15-*', 'work/178r16-*', 'work/179r1-*']
+    branches: [main, test, 'ai/*', 'work/162-*', 'work/163-*', 'work/164-*', 'work/178r11-*', 'work/178r12-*', 'work/178r13-*', 'work/178r14-*', 'work/178r15-*', 'work/178r16-*', 'work/179r1-*']
   workflow_dispatch:
 
 permissions:
