@@ -44,23 +44,23 @@ extern void objc_autoreleasePoolPop(Obj);
 #define VB(o,s,a) ((void(*)(Obj,Sel,B))Message)(o,sel_registerName(s),a)
 #define Q1(o,s,a) ((void(*)(Obj,Sel,I))Message)(o,sel_registerName(s),a)
 static void SurfaceKey(void) {}
-static void BackgroundKey(void) {}
-static void BusyKey(void) {}
+#define BackgroundKey ((const void *)"~k00")
+#define BusyKey ((const void *)"~k01")
 static void ClipsKey(void) {}
 static void OpaqueKey(void) {}
-static void OwnerBusyKey(void) {}
-static void ReaderGlassKey(void) {}
+#define OwnerBusyKey ((const void *)"~k02")
+#define ReaderGlassKey ((const void *)"~k03")
 static void ReaderDownloadLabelKey(void) {}
 static void ReaderShelfLabelKey(void) {}
-static void ReaderShelfStockFrameKey(void) {}
-static void ReaderShelfStyledFrameKey(void) {}
-static void IconGlassKey(void) {}
-static void IconRectKey(void) {}
-static void ShelfRoleKey(void) {}
-static void GlyphOriginalKey(void) {}
-static void GlyphAppliedKey(void) {}
+#define ReaderShelfStockFrameKey ((const void *)"~k04")
+#define ReaderShelfStyledFrameKey ((const void *)"~k05")
+#define IconGlassKey ((const void *)"~k06")
+#define IconRectKey ((const void *)"~k07")
+#define ShelfRoleKey ((const void *)"~k08")
+#define GlyphOriginalKey ((const void *)"~k09")
+#define GlyphAppliedKey ((const void *)"~k10")
 static void GlyphViewKey(void) {}
-static void GlassPreferenceKey(void) {}
+#define GlassPreferenceKey ((const void *)"~k11")
 static void RestoreGlyph(Obj owner) {
     Obj glyph=objc_getAssociatedObject(owner,GlyphViewKey);
     Obj original=objc_getAssociatedObject(glyph,GlyphOriginalKey);
@@ -77,10 +77,10 @@ static void RestoreGlyph(Obj owner) {
     objc_setAssociatedObject(glyph,GlyphAppliedKey,0,1);
     objc_setAssociatedObject(owner,GlyphViewKey,0,1);
 }
-static void HitInsetsKey(void) {}
-static void AppliedHitInsetsKey(void) {}
-static void LayoutKey(void) {}
-static void LayoutTimeKey(void) {}
+#define HitInsetsKey ((const void *)"~k12")
+#define AppliedHitInsetsKey ((const void *)"~k13")
+#define LayoutKey ((const void *)"~k14")
+#define LayoutTimeKey ((const void *)"~k15")
 static B Responds(Obj o,const char *s) {
     return o && ((B(*)(Obj,Sel,Sel))Message)(o,sel_registerName("respondsToSelector:"),sel_registerName(s));
 }
@@ -152,13 +152,13 @@ static Obj BoolBox(B value) {
 // Disabling its clipping lets the next word draw over the navigation row. Keep
 // that viewport clipped, but give its layer the same capsule as the material.
 // Only the two header owners use this path; reader/shelf icon optics are unchanged.
-static void HeaderKey(void) {}
-static void HeaderClipsKey(void) {}
-static void HeaderOpaqueKey(void) {}
-static void HeaderRadiusKey(void) {}
-static void HeaderAppliedRadiusKey(void) {}
-static void HeaderLogKey(void) {}
-static void HeaderLogTimeKey(void) {}
+#define HeaderKey ((const void *)"~k16")
+#define HeaderClipsKey ((const void *)"~k17")
+#define HeaderOpaqueKey ((const void *)"~k18")
+#define HeaderRadiusKey ((const void *)"~k19")
+#define HeaderAppliedRadiusKey ((const void *)"~k20")
+#define HeaderLogKey ((const void *)"~k21")
+#define HeaderLogTimeKey ((const void *)"~k22")
 static Obj Number(double value);
 static void HeaderDiagnostics(Obj view);
 static double Radius(Obj view) {
@@ -393,23 +393,23 @@ static inline __attribute__((always_inline)) B Belongs(Obj view,Obj owner) {
         if (view==owner) return 1;
     return 0;
 }
-static void TopChromeSurfaceKey(void) {}
-static void TopChromeAnchorKey(void) {}
-static void TopChromeTintKey(void) {}
-static void TopChromeColorKey(void) {}
-static void TopChromeOpaqueKey(void) {}
-static void TopChromeArtworkAlphaKey(void) {}
-static void TopChromeArtworkAppliedKey(void) {}
-static void TopChromeGeometryKey(void) {}
-static void BookstoreViewportKey(void) {}
-static void BookstoreUnexpandedFrameKey(void) {}
-static void BookstoreUnexpandedScrollKey(void) {}
-static void TopChromeStockFrameKey(void) {}
-static void TopChromeFrameKey(void) {}
-static void TopChromeScrollKey(void) {}
-static void TopChromeStockInsetKey(void) {}
-static void TopChromeInsetKey(void) {}
-static void TopChromeOwnerKey(void) {}
+#define TopChromeSurfaceKey ((const void *)"~k23")
+#define TopChromeAnchorKey ((const void *)"~k24")
+#define TopChromeTintKey ((const void *)"~k25")
+#define TopChromeColorKey ((const void *)"~k26")
+#define TopChromeOpaqueKey ((const void *)"~k27")
+#define TopChromeArtworkAlphaKey ((const void *)"~k28")
+#define TopChromeArtworkAppliedKey ((const void *)"~k29")
+#define TopChromeGeometryKey ((const void *)"~k30")
+#define BookstoreViewportKey ((const void *)"~k31")
+#define BookstoreUnexpandedFrameKey ((const void *)"~k32")
+#define BookstoreUnexpandedScrollKey ((const void *)"~k33")
+#define TopChromeStockFrameKey ((const void *)"~k34")
+#define TopChromeFrameKey ((const void *)"~k35")
+#define TopChromeScrollKey ((const void *)"~k36")
+#define TopChromeStockInsetKey ((const void *)"~k37")
+#define TopChromeInsetKey ((const void *)"~k38")
+#define TopChromeOwnerKey ((const void *)"~k39")
 static void TopChromeEdgeHiddenKey(void) {}
 static void TopChromeFill(Obj view,B enabled);
 static void MountTopChrome(Obj root,Obj surface,Obj anchor,Rect material) {
@@ -1009,41 +1009,18 @@ static void RestoreReaderShelfFrame(Obj label) {
     objc_setAssociatedObject(label,ReaderShelfStockFrameKey,0,1);
     objc_setAssociatedObject(label,ReaderShelfStyledFrameKey,0,1);
 }
-static void ReaderBackInsetsKey(void) {}
-static void ReaderBackAppliedInsetsKey(void) {}
-static void RestoreReaderBackInsets(Obj button) {
-    Obj applied=objc_getAssociatedObject(button,ReaderBackAppliedInsetsKey);
-    if (!applied) return;
-    Rect current=((Rect(*)(Obj,Sel))Message)(button,sel_registerName("imageEdgeInsets"));
-    if (SameRect(current,UnboxRect(applied)))
-        ((void(*)(Obj,Sel,Rect))Message)(button,sel_registerName("setImageEdgeInsets:"),
-            UnboxRect(objc_getAssociatedObject(button,ReaderBackInsetsKey)));
-    objc_setAssociatedObject(button,ReaderBackInsetsKey,0,1);
-    objc_setAssociatedObject(button,ReaderBackAppliedInsetsKey,0,1);
+// A later UIButton layout can ignore imageEdgeInsets and restore the full
+// 24pt canvas. Keep one absolute image frame for both layout passes.
+static B ReaderBackFrame(Obj button,Rect frame) {
+    Obj motion=Lookup("FQXDockMotion");
+    if (!Responds(motion,"setReaderBackButton:imageFrame:")) return 0;
+    ((void(*)(Obj,Sel,Obj,Rect))Message)(motion,sel_registerName("setReaderBackButton:imageFrame:"),button,frame);
+    return 1;
 }
-static void ReaderBackImageInsets(Obj button,Rect base,Rect target) {
-    Rect current=((Rect(*)(Obj,Sel))Message)(button,sel_registerName("imageEdgeInsets"));
-    Obj applied=objc_getAssociatedObject(button,ReaderBackAppliedInsetsKey);
-    Obj original=objc_getAssociatedObject(button,ReaderBackInsetsKey);
-    if (!original || !applied || !SameRect(current,UnboxRect(applied))) {
-        original=RectBox(current);
-        objc_setAssociatedObject(button,ReaderBackInsetsKey,original,1);
-    }
-    Rect stock=UnboxRect(original);
-    // UIEdgeInsets are top, left, bottom, right. The actual plain UIButton
-    // reuses these in its own late layout, after the navigation parent lays out.
-    Rect wanted={stock.x+target.y-base.y,stock.y+target.x-base.x,
-        stock.width+base.y+base.height-target.y-target.height,
-        stock.height+base.x+base.width-target.x-target.width};
-    if (!SameRect(current,wanted))
-        ((void(*)(Obj,Sel,Rect))Message)(button,sel_registerName("setImageEdgeInsets:"),wanted);
-    if (!applied || !SameRect(UnboxRect(applied),wanted))
-        objc_setAssociatedObject(button,ReaderBackAppliedInsetsKey,RectBox(wanted),1);
-}
-static void RestoreIcon(Obj view,Obj glass) {
+static void RestoreIcon(Obj view,Obj glass,B back) {
     TrackAppearanceLabel(view,0,0);
     RestoreReaderShelfFrame(view);
-    RestoreReaderBackInsets(view);
+    if (back && objc_getAssociatedObject(view,GlyphViewKey)) ReaderBackFrame(view,(Rect){0,0,0,0});
     RestoreGlyph(view);
     if (glass) { ObservePress(view,glass,0); V0(glass,"removeFromSuperview"); }
     objc_setAssociatedObject(view,IconGlassKey,0,1);
@@ -1119,9 +1096,10 @@ static void Icon(Obj view,IconRole role) {
     if (!Kind(view,"UIView") || objc_getAssociatedObject(view,BusyKey)) return;
     objc_setAssociatedObject(view,BusyKey,view,0);
     Obj glass=FQHIconGlass(view);
+    B back=role==IconReaderBack;
     Rect bounds=Bounds(view);
     if (!Enabled() || !FQHButtonAvailable() || !VisibleRect(bounds)) {
-        RestoreIcon(view,glass); objc_setAssociatedObject(view,BusyKey,0,0); return;
+        RestoreIcon(view,glass,back); objc_setAssociatedObject(view,BusyKey,0,0); return;
     }
     Rect image=bounds;
     Obj glyph=Kind(view,"UIButton") ? Get(view,"imageView") : (Obj)0;
@@ -1141,8 +1119,8 @@ static void Icon(Obj view,IconRole role) {
         Rect measured=Convert(glyph,Bounds(glyph),view);
         if (VisibleRect(measured)) image=measured;
     }
-    B back=role==IconReaderBack;
     B shelf=role==IconShelfSearch || role==IconShelfStandaloneSearch || role==IconShelfMore;
+    double centerX=bounds.x+bounds.width*0.5+(back ? 6 : 0)-(role==IconShelfSearch ? 12 : 0);
     B readerIcon=back || role==IconReaderMore || role==IconReaderSearch || role==IconReaderDownload ||
                  role==IconReaderCommunity || role==IconReaderShare;
     if ((readerIcon || shelf) && glyph && Belongs(glyph,view)) {
@@ -1156,21 +1134,20 @@ static void Icon(Obj view,IconRole role) {
             old=RectBox(current);objc_setAssociatedObject(glyph,GlyphOriginalKey,old,1);
         }
         Rect base=UnboxRect(old),adjusted=base;
-        if (readerIcon) {
+        if (back) {
+            // Size the square chevron independently of UIButton's transient
+            // image frame, including a zero frame before its first layout.
+            Point ink={0.5,0.5};
+            Obj motion=Lookup("FQXDockMotion");
+            if (Responds(motion,"readerBackInkCenter:"))
+                ink=((Point(*)(Obj,Sel,Obj))Message)(motion,sel_registerName("readerBackInkCenter:"),glyph);
+            adjusted=(Rect){centerX-18*ink.x,bounds.y+bounds.height*0.5-18*ink.y,18,18};
+        } else if (readerIcon) {
             double longest=__builtin_fmax(base.width,base.height);
             double scale=longest>18 ? 18/longest : 1;
             adjusted.width=base.width*scale; adjusted.height=base.height*scale;
             adjusted.x+=(base.width-adjusted.width)*0.5;
             adjusted.y+=(base.height-adjusted.height)*0.5;
-            if (back) {
-                // The host's reading_navigation_button_back_opt is a 24pt
-                // canvas with left-aligned artwork. Its alpha bounds at both
-                // @2x and @3x have their horizontal center at 5.5pt. Center
-                // that artwork, not the transparent image-view canvas.
-                adjusted.x=bounds.x+bounds.width*0.5+6-adjusted.width*(5.5/24.0);
-                adjusted.y=bounds.y+bounds.height*0.5-adjusted.height*0.5;
-                ReaderBackImageInsets(view,base,adjusted);
-            }
         } else {
             double scale=__builtin_fmin(1,20/__builtin_fmax(base.width,base.height));
             adjusted.width=base.width*scale; adjusted.height=base.height*scale;
@@ -1180,17 +1157,19 @@ static void Icon(Obj view,IconRole role) {
             // at @3x: the three dots occupy the right of a transparent canvas.
             if (role==IconShelfMore) adjusted.x-=adjusted.width*0.325;
         }
-        if (!SameRect(current,adjusted)) SetFrame(glyph,adjusted);
-        if (!applied || !SameRect(previous,adjusted)) objc_setAssociatedObject(glyph,GlyphAppliedKey,RectBox(adjusted),1);
+        B changed=!applied || !SameRect(previous,adjusted);
+        B moveGlyph=!SameRect(current,adjusted);
+        B pinned=back && (changed || moveGlyph || newGlyph) && ReaderBackFrame(view,adjusted);
+        if (moveGlyph && !pinned) SetFrame(glyph,adjusted);
+        if (changed) objc_setAssociatedObject(glyph,GlyphAppliedKey,RectBox(adjusted),1);
         if (newGlyph) objc_setAssociatedObject(view,GlyphViewKey,glyph,1);
     }
     double diameter=shelf ? 32 : (readerIcon ? 34 : 36);
-    double centerX=bounds.x+bounds.width*0.5+(back ? 6 : 0)-(role==IconShelfSearch ? 12 : 0);
     Rect material={centerX-diameter*0.5,bounds.y+bounds.height*0.5-diameter*0.5,diameter,diameter};
     B readerText=(role==IconReaderDownload || role==IconReaderShelf) && Kind(view,"UILabel");
     Obj holder=readerText ? O0(view,"superview") : view;
     if (!holder || !CanExpandHit(view) || (readerText && Flag(view,"isHidden"))) {
-        RestoreIcon(view,glass); objc_setAssociatedObject(view,BusyKey,0,0); return;
+        RestoreIcon(view,glass,back); objc_setAssociatedObject(view,BusyKey,0,0); return;
     }
     if (readerText) {
         // The label draws its text in its own layer. A child glass would cover it.
@@ -1199,11 +1178,11 @@ static void Icon(Obj view,IconRole role) {
         double height=__builtin_fmax(30,bounds.height+2);
         material=(Rect){bounds.x-4,bounds.y+(bounds.height-height)*0.5,bounds.width+8,height};
     }
-    if (!VisibleRect(material)) { RestoreIcon(view,glass); objc_setAssociatedObject(view,BusyKey,0,0); return; }
+    if (!VisibleRect(material)) { RestoreIcon(view,glass,back); objc_setAssociatedObject(view,BusyKey,0,0); return; }
     if (!glass) {
         Obj config=O0(Lookup("UIButtonConfiguration"),"glassButtonConfiguration");
         if (config) glass=O0(GlassClass(),"new");
-        if (!glass) { RestoreIcon(view,0); objc_setAssociatedObject(view,BusyKey,0,0); return; }
+        if (!glass) { RestoreIcon(view,0,back); objc_setAssociatedObject(view,BusyKey,0,0); return; }
         V1(glass,"setConfiguration:",config);
         VB(glass,"setUserInteractionEnabled:",0); VB(glass,"setAccessibilityElementsHidden:",1);
         VB(glass,"setIsAccessibilityElement:",0); VB(glass,"setOpaque:",0);
@@ -1389,7 +1368,7 @@ static void ReaderShareDiagnostics(Obj owner,Obj share,U inspected,I strategy) {
 static void TrackReaderLabel(Obj owner,const void *key,Obj label) {
     Obj previous=objc_getAssociatedObject(owner,key);
     if (previous==label) return;
-    if (previous) RestoreIcon(previous,FQHIconGlass(previous));
+    if (previous) RestoreIcon(previous,FQHIconGlass(previous),0);
     objc_setAssociatedObject(owner,key,label,1);
 }
 static void ReaderShareHitParents(Obj owner,Obj share) {
@@ -2378,7 +2357,9 @@ static void RemoveDramaGlass(Obj owner) {
 static Obj PlaceDramaGlass(Obj owner,Obj parent,Obj foreground,Rect frame) {
     Obj glass=objc_getAssociatedObject(owner,DramaGlassKey);
     if (!glass) {
-        Obj config=Get(Lookup("UIButtonConfiguration"),"glassButtonConfiguration");
+        B episode=Kind(owner,"SSShortVideoDistributionContentView") ||
+            Kind(Get(owner,"superview"),"SSShortVideoAlbumSeriesBottomInsertView");
+        Obj config=Get(Lookup("UIButtonConfiguration"),episode ? "clearGlassButtonConfiguration" : "glassButtonConfiguration");
         if (!config) return 0;
         glass=((Obj(*)(Obj,Sel,Rect))Message)(O0(Lookup("UIButton"),"alloc"),sel_registerName("initWithFrame:"),frame);
         if (!glass) return 0;
@@ -4429,6 +4410,11 @@ static void DramaVisibilityHeaderLayout(Obj self,Sel cmd) {
     DramaVisibilityApplyHeader(Get(self,"headerView"));
 }
 
+static void DramaVisibilityHeaderLayoutWithDelta(Obj self,Sel cmd,double delta) {
+    ((void(*)(Obj,Sel,double))Original("SSVideoSeriesFeedViewController","fqx_originalDramaHeaderLayoutWithDelta:"))(self,cmd,delta);
+    DramaVisibilityApplyHeader(Get(self,"headerView"));
+}
+
 static void DramaVisibilityFeedAppeared(Obj self,Sel cmd,B animated) {
     ((void(*)(Obj,Sel,B))Original("SSVideoSeriesFeedViewController","fqx_originalDramaSearchFeedAppeared:"))(self,cmd,animated);
     objc_setAssociatedObject(self,DramaSearchFeedAppearedKey,self,0);
@@ -4745,6 +4731,8 @@ static void DramaVisibilityInstall(void) {
          "v28@0:8B16d20",(Imp)DramaVisibilitySearchIcon);
     Hook("SSVideoSeriesFeedViewController","relayoutHeaderView","fqx178r7_originalDramaHeaderLayout",
          "v16@0:8",(Imp)DramaVisibilityHeaderLayout);
+    Hook(feed,"relayoutHeaderViewWithAdditionalContentWidthDelta:","fqx_originalDramaHeaderLayoutWithDelta:",
+         "v24@0:8d16",(Imp)DramaVisibilityHeaderLayoutWithDelta);
     Hook(feed,"viewDidAppear:","fqx_originalDramaSearchFeedAppeared:","v20@0:8B16",(Imp)DramaVisibilityFeedAppeared);
     const char *manager="SSShortVideoBelowLeftContainerViewManager";
     if (Signature(manager,"updateSubViews","v16@0:8"))

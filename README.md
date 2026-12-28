@@ -1,8 +1,24 @@
 # FanqieX
 
-番茄小说 7.4.3–7.4.9 液态玻璃与精准广告移除插件修补工程。
+番茄小说 7.4.3–7.5.1 液态玻璃与精准广告移除插件修补工程。
 
 [Naloia 官网](https://naloia.com/) · [Telegram 频道：Naloiafeed](https://t.me/Naloiafeed)
+
+## FanqieX 2.2.0
+
+main 分支已同步 2.2.0 的完整源码。修复边听边读工具栏显隐及阅读页返回箭头位置和大小跳动；支持番茄小说 7.5.1 的适配更新。
+
+[本版变更与真机复测](docs/REPAIR_2.2.0.md) · [GitHub Releases](https://github.com/SOLHK/FanqieX/releases) · [构建验证](https://github.com/SOLHK/FanqieX/actions)
+
+2.2.0 的 test 构建产物已发布，正式版由 main 完整验证通过后发布。
+
+- [测试版 arm64 dylib](https://github.com/SOLHK/FanqieX/releases/download/v2.2.0-test/FanqieX-2.2.0-arm64.dylib)
+- [测试版 arm64e dylib](https://github.com/SOLHK/FanqieX/releases/download/v2.2.0-test/FanqieX-2.2.0-arm64e.dylib)
+- [测试版 SHA-256 校验文件](https://github.com/SOLHK/FanqieX/releases/download/v2.2.0-test/SHA256SUMS.txt)
+
+### 2.1.5–2.1.9 更新记录
+
+- [2.1.9](docs/REPAIR_2.1.9.md) · [2.1.8](docs/REPAIR_2.1.8.md) · [2.1.7](docs/REPAIR_2.1.7.md) · [2.1.6](docs/REPAIR_2.1.6.md) · [2.1.5](docs/REPAIR_2.1.5.md)
 
 ## FanqieX 2.1.4 正式版
 

@@ -106,6 +106,7 @@ static NSDictionary<NSString *, id> *BuiltInSettings(void) {
         @"FanqieX.DramaHideEpisodeSameSeries.1": @NO,
         @"FanqieX.DramaHideEpisodeRecommend.1": @NO,
         @"FanqieX.DramaHideDetailBackButton.1": @NO,
+        @"FanqieX.DramaHideForumEntry.1": @NO,
         @"FanqieX.DramaHideDetailMoreButton.1": @NO,
         @"FanqieX.DramaDetailTopButtonsKeepTap.1": @NO,
         @"FanqieX.DramaUnlockDanmaku.1": @YES,

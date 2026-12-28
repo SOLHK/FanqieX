@@ -760,6 +760,23 @@ static BOOL FQXShouldSuppressBookstorePromoDialog(id dialog, id contentView) {
     return NO;
 }
 
+static void AddExcerptCloseButton(UIView *guide, SEL cancel) {
+    static char closeKey;
+    if (objc_getAssociatedObject(guide, &closeKey)) return;
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeClose];
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    button.accessibilityLabel = @"关闭书摘小组件提示";
+    [button addTarget:guide action:cancel forControlEvents:UIControlEventTouchUpInside];
+    [guide addSubview:button];
+    [NSLayoutConstraint activateConstraints:@[
+        [button.topAnchor constraintEqualToAnchor:guide.topAnchor],
+        [button.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor],
+        [button.widthAnchor constraintEqualToConstant:44],
+        [button.heightAnchor constraintEqualToConstant:44],
+    ]];
+    objc_setAssociatedObject(guide, &closeKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 static BOOL SuppressWidgetDialog(id dialog) {
  id view=Get(dialog,"contentView");
  // Never suppress or interfere with any security verification / BDTuring / Passport dialog.
@@ -777,9 +794,14 @@ static BOOL SuppressWidgetDialog(id dialog) {
   return YES;
  }
  Class excerpt=objc_lookUpClass("SSBookExcerptWidgetGuideView");
- if(On(KEY("ExcerptWidgetGuide"))&&excerpt&&[view isKindOfClass:excerpt]){
+ if(excerpt&&[view isKindOfClass:excerpt]){
   SEL cancel=Sel("cancelButtonClicked");
-  if([view respondsToSelector:cancel])((void(*)(id,SEL))objc_msgSend)(view,cancel);
+  if(![view respondsToSelector:cancel])return NO;
+  if(!On(KEY("ExcerptWidgetGuide"))){
+   AddExcerptCloseButton(view,cancel);
+   return NO;
+  }
+  ((void(*)(id,SEL))objc_msgSend)(view,cancel);
   FQXDiagRecordHook("SSDialogView","showInView:enqueue:","FanqieX.ExcerptWidgetGuide.1","book_excerpt_guide","blocked",0.0);
   return YES;
  }
@@ -797,7 +819,7 @@ static void(*OriginalDialogInnerShow)(id,SEL,id);
 static void DialogInnerShow(id o,SEL cmd,id view){if(!SuppressWidgetDialog(o))OriginalDialogInnerShow(o,cmd,view);}
 static void InstallWidgetDialogHooks(void){
  Class c=objc_lookUpClass("SSDialogView");SEL s=Sel("showInView:enqueue:");IMP old=NULL;
- if(FQXInstallOwnedHook(c,s,NO,"v32@0:8@16B24",(IMP)DialogShow,&old))OriginalDialogShow=(void*)old;
+ if(FQXInstallOwnedHook(c,s,NO,"v28@0:8@16B24",(IMP)DialogShow,&old))OriginalDialogShow=(void*)old;
  s=Sel("innerShowInView:");old=NULL;
  if(FQXInstallOwnedHook(c,s,NO,"v24@0:8@16",(IMP)DialogInnerShow,&old))OriginalDialogInnerShow=(void*)old;
 }
